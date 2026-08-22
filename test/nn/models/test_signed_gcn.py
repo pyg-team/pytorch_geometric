@@ -40,3 +40,15 @@ def test_signed_gcn():
         auc, f1 = model.test(z, test_pos_index, test_neg_index)
         assert auc >= 0
         assert f1 >= 0
+
+
+def test_signed_gcn_bias():
+    model = SignedGCN(8, 16, num_layers=2, bias=True)
+    assert model.conv1.lin_pos_r.bias is not None
+    assert model.convs[0].lin_pos_r.bias is not None
+    assert model.lin.bias is not None
+
+    model = SignedGCN(8, 16, num_layers=2, bias=False)
+    assert model.conv1.lin_pos_r.bias is None
+    assert model.convs[0].lin_pos_r.bias is None
+    assert model.lin.bias is None
