@@ -88,8 +88,15 @@ def test_kuramoto_conv():
         adj3 = SparseTensor.from_edge_index(edge_index, sparse_sizes=(6, 6))
         assert torch.allclose(conv(x, adj3.t()), out, atol=1e-6)
 
-    with pytest.raises(ValueError, match="does not support 'edge_weight'"):
-        conv(x, edge_index, torch.rand(edge_index.size(1)))
+    # Given edge weights are used in place of attention coefficients:
+    edge_weight = torch.rand(edge_index.size(1))
+    conv2 = KuramotoConv(8, time=2.0, step_size=0.5, attention=False)
+    out = conv(x, edge_index, edge_weight)
+    assert torch.allclose(out, conv2(x, edge_index, edge_weight))
+    assert not torch.allclose(out, conv(x, edge_index))
+
+    with pytest.raises(ValueError, match='as their values'):
+        conv(x, adj1.t(), edge_weight)
 
 
 @pytest.mark.parametrize('method', ['euler', 'rk4'])

@@ -110,8 +110,8 @@ class KuramotoGNN(torch.nn.Module):
         Args:
             x (torch.Tensor): The input node features.
             edge_index (torch.Tensor or SparseTensor): The edge indices.
-            edge_weight (torch.Tensor, optional): The edge weights, which are
-                only supported if :obj:`attention=False`.
+            edge_weight (torch.Tensor, optional): The edge weights. If given,
+                they are used as coupling coefficients in place of attention.
                 (default: :obj:`None`)
         """
         x = F.dropout(x, p=self.input_dropout, training=self.training)

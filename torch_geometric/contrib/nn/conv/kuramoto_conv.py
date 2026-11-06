@@ -85,9 +85,12 @@ class KuramotoConv(MessagePassing):
         (\mathbf{W}^{(h)}_K \mathbf{x}_j(0))}{\sqrt{d}} \right),
 
     where :math:`d` denotes the number of attention channels per head.
-    If :obj:`attention=False`, :math:`a_{i,j}` is instead given by the edge
-    weights (or one if no edge weights are given), which recovers the
-    classical Kuramoto model on a (weighted) graph.
+    Users may instead pass :obj:`edge_weight`, in which case :math:`a_{i,j}`
+    is given by the edge weights. If :obj:`attention=False`, the edge weights
+    (or one if no edge weights are given) are always used, which recovers the
+    classical Kuramoto model on a (weighted) graph. For sparse adjacency
+    inputs, the edge weights are given by the values of the matrix and require
+    :obj:`attention=False`.
 
     For sparse adjacency inputs, each evaluation of the vector field reduces
     to a single sparse-dense matrix product
@@ -149,10 +152,10 @@ class KuramotoConv(MessagePassing):
         step_size (float, optional): The step size of fixed-step solvers.
             The last step is shortened to end exactly at :obj:`time`.
             (default: :obj:`1.0`)
-        attention (bool, optional): If set to :obj:`False`, will use edge
-            weights instead of learned attention coefficients. If set to
-            :obj:`True`, edge weights are not supported and the values of
-            sparse input matrices are ignored. (default: :obj:`True`)
+        attention (bool, optional): If set to :obj:`False`, will always use
+            edge weights instead of learned attention coefficients. If set to
+            :obj:`True`, the values of sparse input matrices are ignored.
+            (default: :obj:`True`)
         heads (int, optional): Number of attention heads :math:`H`.
             (default: :obj:`1`)
         attention_channels (int, optional): Size of the query and key
@@ -281,18 +284,22 @@ class KuramotoConv(MessagePassing):
         Args:
             x (torch.Tensor): The initial phases :math:`\mathbf{X}(0)`.
             edge_index (torch.Tensor or SparseTensor): The edge indices.
-            edge_weight (torch.Tensor, optional): The edge weights, which are
-                only supported if :obj:`attention=False`.
-                (default: :obj:`None`)
+            edge_weight (torch.Tensor, optional): The edge weights. If given,
+                they are used as coupling coefficients :math:`a_{i,j}` in place
+                of attention. (default: :obj:`None`)
             omega (torch.Tensor, optional): The natural frequencies
                 :math:`\boldsymbol{\Omega}`. If set to :obj:`None`, will use
                 :math:`\mathbf{X}(0)`. (default: :obj:`None`)
         """
-        if self.attention and edge_weight is not None:
-            raise ValueError(f"'{self.__class__.__name__}' does not support "
-                             f"'edge_weight' when 'attention=True'. Set "
-                             f"'attention=False' to use edge weights as "
-                             f"coupling coefficients")
+        is_sparse_tensor = isinstance(edge_index, SparseTensor)
+        is_torch_sparse = is_torch_sparse_tensor(edge_index)
+        if (is_sparse_tensor or is_torch_sparse) and edge_weight is not None:
+            raise ValueError(f"'{self.__class__.__name__}' expects the edge "
+                             f"weights of sparse adjacency matrices as their "
+                             f"values (with 'attention=False')")
+
+        # Given edge weights are used in place of attention coefficients:
+        use_attention = self.attention and edge_weight is None
 
         num_nodes = x.size(0)
         omega = x if omega is None else omega
@@ -302,8 +309,6 @@ class KuramotoConv(MessagePassing):
         # Self-loops and coupling coefficients are computed on the edge list.
         # Sparse inputs are converted back afterwards, such that each
         # evaluation of the vector field is a single sparse matrix product:
-        is_sparse_tensor = isinstance(edge_index, SparseTensor)
-        is_torch_sparse = is_torch_sparse_tensor(edge_index)
         if is_sparse_tensor:
             row, col, edge_weight = edge_index.coo()
             edge_index = torch.stack([col, row], dim=0)
@@ -316,14 +321,14 @@ class KuramotoConv(MessagePassing):
             edge_index, edge_weight = to_edge_index(edge_index)
             edge_index = edge_index.flip([0])
 
-        if self.attention:  # Values of sparse inputs are ignored.
+        if use_attention:  # Values of sparse inputs are ignored.
             edge_weight = None
 
         if self.add_self_loops:
             edge_index, edge_weight = add_remaining_self_loops(
                 edge_index, edge_weight, fill_value=1.0, num_nodes=num_nodes)
 
-        if self.attention:
+        if use_attention:
             assert self.lin_query is not None and self.lin_key is not None
             H, C = self.heads, self.attention_channels // self.heads
             query = self.lin_query(x).view(-1, H, C)
