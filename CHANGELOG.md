@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Added `torch_geometric.contrib.nn.attention.RelGTLayer` (local all-pair transformer layer from RelGT) ([#10927](https://github.com/pyg-team/pytorch_geometric/pull/10927))
+- Added `torch_geometric.contrib.nn.attention.GlobalCentroidAttention` (global attention to EMA k-means centroids from RelGT) ([#10927](https://github.com/pyg-team/pytorch_geometric/pull/10927))
 - Added `torch_geometric.contrib.nn.encoding.RelGTTokenizer` (multi-element tokenizer from RelGT) ([#10926](https://github.com/pyg-team/pytorch_geometric/pull/10926))
 - Added `torch_geometric.contrib.nn.encoding.SubgraphGNNPE` (subgraph GNN positional encoding with random node features from RelGT) ([#10926](https://github.com/pyg-team/pytorch_geometric/pull/10926))
 - Added `torch_geometric.contrib.transforms.RelGTTokenSampler` (fixed-size temporal token sampler from RelGT) ([#10925](https://github.com/pyg-team/pytorch_geometric/pull/10925))
