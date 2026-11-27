@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Added `torch_geometric.contrib.nn.attention.RelGTLayer` (local all-pair transformer layer from RelGT) ([#10927](https://github.com/pyg-team/pytorch_geometric/pull/10927))
+- Added `torch_geometric.contrib.nn.attention.GlobalCentroidAttention` (global attention to EMA k-means centroids from RelGT) ([#10927](https://github.com/pyg-team/pytorch_geometric/pull/10927))
 - Added `torch_geometric.contrib.nn.models.MGNAN` (M-GNAN, an extension of `GNAN` to multivariate shape functions) model plus an example ([#10371](https://github.com/pyg-team/pytorch_geometric/pull/10371))
 
 ### Changed
