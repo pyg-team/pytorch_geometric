@@ -134,9 +134,25 @@ class GPSConv(torch.nn.Module):
         x: Tensor,
         edge_index: Adj,
         batch: Optional[torch.Tensor] = None,
+        attn_bias: Optional[Tensor] = None,
         **kwargs,
     ) -> Tensor:
-        r"""Runs the forward pass of the module."""
+        r"""Runs the forward pass of the module.
+
+        Args:
+            x (torch.Tensor): The node feature matrix.
+            edge_index (torch.Tensor or SparseTensor): The edge indices.
+            batch (torch.Tensor, optional): The batch vector.
+                (default: :obj:`None`)
+            attn_bias (torch.Tensor, optional): A boolean or additive attention
+                bias of shape :obj:`[N, N]` or :obj:`[B * H, N, N]`, where
+                :obj:`N` is the maximum number of nodes per graph, :obj:`B` is
+                the batch size, and :obj:`H` is the number of attention heads.
+                Only supported for multi-head attention.
+                (default: :obj:`None`)
+            **kwargs (optional): Additional arguments of the local message
+                passing layer.
+        """
         hs = []
         if self.conv is not None:  # Local MPNN.
             h = self.conv(x, edge_index, **kwargs)
@@ -153,9 +169,17 @@ class GPSConv(torch.nn.Module):
         h, mask = to_dense_batch(x, batch)
 
         if isinstance(self.attn, torch.nn.MultiheadAttention):
-            h, _ = self.attn(h, h, h, key_padding_mask=~mask,
+            key_padding_mask = ~mask
+            if attn_bias is not None and torch.is_floating_point(attn_bias):
+                key_padding_mask = torch.zeros_like(
+                    mask, dtype=h.dtype).masked_fill_(~mask, float('-inf'))
+            h, _ = self.attn(h, h, h, attn_mask=attn_bias,
+                             key_padding_mask=key_padding_mask,
                              need_weights=False)
         elif isinstance(self.attn, PerformerAttention):
+            if attn_bias is not None:
+                raise ValueError("'attn_bias' is not supported for "
+                                 "'performer' attention")
             h = self.attn(h, mask=mask)
 
         h = h[mask]
