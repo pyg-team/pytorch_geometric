@@ -49,7 +49,15 @@ class Aggregation(torch.nn.Module):
 
        output = aggr(x, ptr=ptr)  #  Output shape: [3, 64]
 
-    Note that at least one of :obj:`index` or :obj:`ptr` must be defined.
+    When both :obj:`index` and :obj:`ptr` are omitted, all input elements
+    are assigned to group zero. For example, two nodes with two features each
+    can be summed into one graph representation:
+
+    >>> import torch
+    >>> from torch_geometric.nn.aggr import SumAggregation
+    >>> x = torch.tensor([[1., 2.], [3., 4.]])
+    >>> SumAggregation()(x)  # Shape: [1, 2]
+    tensor([[4., 6.]])
 
     Shapes:
         - **input:**
@@ -81,11 +89,9 @@ class Aggregation(torch.nn.Module):
             x (torch.Tensor): The source tensor.
             index (torch.Tensor, optional): The indices of elements for
                 applying the aggregation.
-                One of :obj:`index` or :obj:`ptr` must be defined.
                 (default: :obj:`None`)
             ptr (torch.Tensor, optional): If given, computes the aggregation
                 based on sorted inputs in CSR representation.
-                One of :obj:`index` or :obj:`ptr` must be defined.
                 (default: :obj:`None`)
             dim_size (int, optional): The size of the output tensor at
                 dimension :obj:`dim` after aggregation. (default: :obj:`None`)
