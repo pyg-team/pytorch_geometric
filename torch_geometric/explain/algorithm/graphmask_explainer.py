@@ -328,6 +328,27 @@ class GraphMaskExplainer(ExplainerAlgorithm):
                     module.message_scale = None
                     module.message_replacement = None
 
+    def _reset_masks(
+        self,
+        i_dim: List[int],
+        j_dim: List[int],
+        h_dim: List[int],
+        x: Tensor,
+        layer: int,
+    ) -> torch.optim.Adam:
+        r"""Sets the masks again with another guess for the gate dimensions
+        and returns an optimizer over the new parameters.
+
+        :meth:`_set_masks` replaces every parameter and freezes it, so
+        the layer that is being trained has to be enabled again, and an
+        optimizer created before it would only step parameters that are
+        no longer used: the gates of that layer would keep the values
+        they were initialized with.
+        """
+        self._set_masks(i_dim, j_dim, h_dim, x)
+        self._enable_layer(layer)
+        return torch.optim.Adam(self.parameters(), lr=self.lr)
+
     def _train_explainer(
         self,
         model: torch.nn.Module,
@@ -409,13 +430,15 @@ class GraphMaskExplainer(ExplainerAlgorithm):
                             partial = self.gates[i * 4][j](gate_input[j][i])
                         except Exception:
                             try:
-                                self._set_masks(output_dims, output_dims,
-                                                output_dims, x)
+                                optimizer = self._reset_masks(
+                                    output_dims, output_dims, output_dims, x,
+                                    layer)
                                 partial = self.gates[i * 4][j](
                                     gate_input[j][i])
                             except Exception:
-                                self._set_masks(input_dims, input_dims,
-                                                output_dims, x)
+                                optimizer = self._reset_masks(
+                                    input_dims, input_dims, output_dims, x,
+                                    layer)
                                 partial = self.gates[i * 4][j](
                                     gate_input[j][i])
                         result = self.gates[(i * 4) + 1][j](partial)
