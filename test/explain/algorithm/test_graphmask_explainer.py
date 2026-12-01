@@ -233,3 +233,56 @@ def test_graph_mask_explainer_regression(
     )
 
     check_explanation(edge_mask_type, node_mask_type, explanation)
+
+
+class GCNWithDifferingDimensions(torch.nn.Module):
+    def __init__(self, in_channels: int, hidden_channels: int,
+                 out_channels: int):
+        super().__init__()
+        self.conv1 = GCNConv(in_channels, hidden_channels)
+        self.conv2 = GCNConv(hidden_channels, out_channels)
+
+    def forward(self, x, edge_index):
+        x = self.conv1(x, edge_index).relu()
+        return self.conv2(x, edge_index)
+
+
+def test_graph_mask_explainer_trains_gates_of_differing_dimensions():
+    # `_set_masks` runs a second time when the first guess at the gate input
+    # dimensions is wrong, and it replaces every parameter and freezes it.
+    # The layer being trained has to be enabled again and the optimizer
+    # rebuilt over the new parameters, or its gates keep the values they
+    # were initialized with (#10933).
+    def trained_gates(epochs: int):
+        torch.manual_seed(0)
+        model = GCNWithDifferingDimensions(8, 16, 4).eval()
+        x = torch.randn(30, 8)
+        edge_index = torch.randint(0, 30, (2, 60))
+        edge_index = edge_index[:, edge_index[0] != edge_index[1]]
+
+        algorithm = GraphMaskExplainer(2, epochs=epochs, log=False)
+        explainer = Explainer(
+            model=model,
+            algorithm=algorithm,
+            explanation_type='model',
+            node_mask_type=None,
+            edge_mask_type='object',
+            model_config=dict(
+                mode='multiclass_classification',
+                task_level='node',
+                return_type='raw',
+            ),
+        )
+        torch.manual_seed(1)
+        explainer(x, edge_index)
+        return [
+            parameter.detach().clone()
+            for parameter in algorithm.gates.parameters()
+        ]
+
+    one_epoch = trained_gates(1)
+    five_epochs = trained_gates(5)
+    assert len(one_epoch) > 0
+    assert not any(
+        torch.equal(early, late)
+        for early, late in zip(one_epoch, five_epochs))
