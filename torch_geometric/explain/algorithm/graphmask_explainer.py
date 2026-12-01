@@ -365,7 +365,18 @@ class GraphMaskExplainer(ExplainerAlgorithm):
                 input_dims.append(module.in_channels)
                 output_dims.append(module.out_channels)
 
-        self._set_masks(input_dims, output_dims, output_dims, x)
+        # Read the actual gate input sizes from one forward pass. Deriving
+        # them from `in_channels` is wrong whenever a layer changes width,
+        # and the fallback below would then rebuild parameters after the
+        # optimizer has already been created.
+        with torch.no_grad():
+            model(x, edge_index, **kwargs)
+        layers = [module for module in model.modules()
+                  if isinstance(module, MessagePassing)]
+        source_dims = [module.latest_source_embeddings.size(-1)
+                       for module in layers]
+        message_dims = [module.latest_messages.size(-1) for module in layers]
+        self._set_masks(source_dims, message_dims, output_dims, x)
 
         optimizer = torch.optim.Adam(self.parameters(), lr=self.lr)
 
@@ -411,11 +422,17 @@ class GraphMaskExplainer(ExplainerAlgorithm):
                             try:
                                 self._set_masks(output_dims, output_dims,
                                                 output_dims, x)
+                                # _set_masks replaces gate parameters, so the
+                                # optimizer must be re-bound to the new ones.
+                                optimizer = torch.optim.Adam(
+                                    self.parameters(), lr=self.lr)
                                 partial = self.gates[i * 4][j](
                                     gate_input[j][i])
                             except Exception:
                                 self._set_masks(input_dims, input_dims,
                                                 output_dims, x)
+                                optimizer = torch.optim.Adam(
+                                    self.parameters(), lr=self.lr)
                                 partial = self.gates[i * 4][j](
                                     gate_input[j][i])
                         result = self.gates[(i * 4) + 1][j](partial)

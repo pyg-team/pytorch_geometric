@@ -233,3 +233,43 @@ def test_graph_mask_explainer_regression(
     )
 
     check_explanation(edge_mask_type, node_mask_type, explanation)
+
+
+class GCNMismatchedDims(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.conv1 = GCNConv(8, 16)
+        self.conv2 = GCNConv(16, 4)
+
+    def forward(self, x, edge_index):
+        x = self.conv1(x, edge_index).relu()
+        return self.conv2(x, edge_index)
+
+
+def test_graphmask_explainer_trains_gates_on_dim_change():
+    def trained_gates(epochs):
+        torch.manual_seed(0)
+        model = GCNMismatchedDims().eval()
+        x = torch.randn(30, 8)
+        edge_index = torch.randint(0, 30, (2, 100))
+        edge_index = edge_index[:, edge_index[0] != edge_index[1]]
+
+        algorithm = GraphMaskExplainer(2, epochs=epochs, log=False)
+        explainer = Explainer(
+            model=model,
+            algorithm=algorithm,
+            explanation_type='model',
+            node_mask_type=None,
+            edge_mask_type='object',
+            model_config=dict(mode='multiclass_classification',
+                              task_level='node', return_type='raw'),
+        )
+        torch.manual_seed(0)
+        explainer(x, edge_index)
+        return [p.detach().clone() for p in algorithm.gates.parameters()]
+
+    short = trained_gates(1)
+    long = trained_gates(20)
+    assert any(not torch.equal(a, b) for a, b in zip(short, long)), (
+        'gates were never trained: all parameters are identical after '
+        '1 and 20 epochs')
