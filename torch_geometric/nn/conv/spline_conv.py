@@ -148,9 +148,16 @@ class SplineConv(MessagePassing):
         return out
 
     def message(self, x_j: Tensor, edge_attr: Tensor) -> Tensor:
-        data = spline_basis(edge_attr, self.kernel_size, self.is_open_spline,
-                            self.degree)
-        return spline_weighting(x_j, self.weight, *data)
+        basis, weight_index = spline_basis(edge_attr, self.kernel_size,
+                                           self.is_open_spline, self.degree)
+        if x_j.dim() == 3:
+            batch_size, num_edges = x_j.size(0), x_j.size(1)
+            basis = basis.repeat(batch_size, 1)
+            weight_index = weight_index.repeat(batch_size, 1)
+            out = spline_weighting(x_j.reshape(-1, x_j.size(-1)), self.weight,
+                                   basis, weight_index)
+            return out.view(batch_size, num_edges, self.out_channels)
+        return spline_weighting(x_j, self.weight, basis, weight_index)
 
     @torch.no_grad()
     def initialize_parameters(self, module, input):
