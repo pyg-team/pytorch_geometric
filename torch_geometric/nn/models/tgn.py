@@ -257,31 +257,20 @@ class LastNeighborLoader:
         # Inserts newly encountered interactions into an ever-growing
         # (undirected) temporal graph.
 
-        # Collect central nodes, their neighbors and the current event ids.
-        neighbors = torch.cat([src, dst], dim=0)
-        nodes = torch.cat([dst, src], dim=0)
-        e_id = torch.arange(self.cur_e_id, self.cur_e_id + src.size(0),
-                            device=src.device).repeat(2)
+        # Keep both directions of each event together in chronological order.
+        neighbors = torch.stack([src, dst], dim=1).flatten()
+        nodes = torch.stack([dst, src], dim=1).flatten()
+        nodes, perm = nodes.sort(stable=True)
+        n_id, counts = nodes.unique_consecutive(return_counts=True)
+
+        # Gather up to 'size' latest interactions from the end of each group.
+        offset = torch.arange(self.size, device=src.device)
+        index = (counts.cumsum(0)[:, None] - 1 - offset).clamp_min_(0)
+        index = perm[index]
+        dense_neighbors = neighbors[index]
+        dense_e_id = self.cur_e_id + index // 2
+        dense_e_id.masked_fill_(offset >= counts[:, None], -1)
         self.cur_e_id += src.numel()
-
-        # Convert newly encountered interaction ids so that they point to
-        # locations of a "dense" format of shape [num_nodes, size].
-        nodes, perm = nodes.sort()
-        neighbors, e_id = neighbors[perm], e_id[perm]
-
-        n_id = nodes.unique()
-        self._assoc[n_id] = torch.arange(n_id.numel(), device=n_id.device)
-
-        dense_id = torch.arange(nodes.size(0), device=nodes.device) % self.size
-        dense_id += self._assoc[nodes].mul_(self.size)
-
-        dense_e_id = e_id.new_full((n_id.numel() * self.size, ), -1)
-        dense_e_id[dense_id] = e_id
-        dense_e_id = dense_e_id.view(-1, self.size)
-
-        dense_neighbors = e_id.new_empty(n_id.numel() * self.size)
-        dense_neighbors[dense_id] = neighbors
-        dense_neighbors = dense_neighbors.view(-1, self.size)
 
         # Collect new and old interactions...
         e_id = torch.cat([self.e_id[n_id, :self.size], dense_e_id], dim=-1)
