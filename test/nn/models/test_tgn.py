@@ -9,6 +9,25 @@ from torch_geometric.nn.models.tgn import (
     LastAggregator,
     LastNeighborLoader,
 )
+from torch_geometric.testing import withDevice
+
+
+@withDevice
+def test_last_neighbor_loader_overflow(device):
+    loader = LastNeighborLoader(num_nodes=7, size=3, device=device)
+    src = torch.tensor([0, 2, 0, 4, 0, 6], device=device)
+    dst = torch.tensor([1, 0, 3, 0, 3, 0], device=device)
+    loader.insert(src, dst)
+
+    node = torch.tensor([0], device=device)
+    n_id, edge_index, e_id = loader(node)
+    assert e_id.tolist() == [5, 4, 3]
+    assert n_id[edge_index].tolist() == [[6, 3, 4], [0, 0, 0]]
+
+    loader.insert(node, node)
+    n_id, edge_index, e_id = loader(node)
+    assert e_id.tolist() == [6, 6, 5]
+    assert n_id[edge_index].tolist() == [[0, 0, 6], [0, 0, 0]]
 
 
 @pytest.mark.parametrize('neg_sampling_ratio', [0.0, 1.0])
