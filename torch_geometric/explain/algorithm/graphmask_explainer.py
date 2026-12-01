@@ -371,10 +371,13 @@ class GraphMaskExplainer(ExplainerAlgorithm):
         # optimizer has already been created.
         with torch.no_grad():
             model(x, edge_index, **kwargs)
-        layers = [module for module in model.modules()
-                  if isinstance(module, MessagePassing)]
-        source_dims = [module.latest_source_embeddings.size(-1)
-                       for module in layers]
+        layers = [
+            module for module in model.modules()
+            if isinstance(module, MessagePassing)
+        ]
+        source_dims = [
+            module.latest_source_embeddings.size(-1) for module in layers
+        ]
         message_dims = [module.latest_messages.size(-1) for module in layers]
         self._set_masks(source_dims, message_dims, output_dims, x)
 
