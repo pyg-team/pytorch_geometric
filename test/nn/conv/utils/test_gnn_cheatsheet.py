@@ -20,6 +20,7 @@ def test_gnn_cheatsheet():
     assert not utils.supports_bipartite_graphs('GCNConv')
 
     assert utils.supports_static_graphs('GCNConv')
+    assert utils.supports_static_graphs('SplineConv')
     assert not utils.supports_static_graphs('GATConv')
 
     assert utils.supports_lazy_initialization('SAGEConv')
