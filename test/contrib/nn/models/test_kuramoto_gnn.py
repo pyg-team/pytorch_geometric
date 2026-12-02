@@ -57,3 +57,16 @@ def test_kuramoto_gnn_edge_weight():
     out2 = model(x, edge_index, edge_weight)
     assert out1.size() == out2.size() == (6, 3)
     assert not torch.allclose(out1, out2)
+
+
+def test_kuramoto_gnn_lazy():
+    x = torch.randn(6, 8)
+    edge_index = torch.tensor([[0, 1, 2, 3, 4], [1, 2, 3, 4, 5]])
+
+    model = KuramotoGNN(-1, 16, 3, heads=2)
+    assert repr(model).startswith('KuramotoGNN(-1, 16, 3')
+
+    out = model(x, edge_index)
+    assert out.size() == (6, 3)
+    assert model.in_channels == 8
+    assert repr(model).startswith('KuramotoGNN(8, 16, 3')

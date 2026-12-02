@@ -298,10 +298,18 @@ class KuramotoConv(MessagePassing):
                              f"weights of sparse adjacency matrices as their "
                              f"values (with 'attention=False')")
 
+        num_nodes = x.size(0)
+        if is_sparse_tensor or is_torch_sparse:
+            size = (edge_index.sparse_sizes()
+                    if is_sparse_tensor else tuple(edge_index.size()))
+            if size != (num_nodes, num_nodes):
+                raise ValueError(
+                    f"'edge_index' must have size {(num_nodes, num_nodes)} "
+                    f'(got {size})')
+
         # Given edge weights are used in place of attention coefficients:
         use_attention = self.attention and edge_weight is None
 
-        num_nodes = x.size(0)
         omega = x if omega is None else omega
         if self.detach_omega:
             omega = omega.detach()
@@ -377,7 +385,8 @@ class KuramotoConv(MessagePassing):
             return omega + self.coupling * self._coupling(
                 x, adj_t, edge_weight)
 
-        adjoint_params = tuple(t for t in (alpha, omega) if t.requires_grad)
+        adjoint_params = tuple(t for t in (alpha, omega)
+                               if t.requires_grad and t.numel() > 0)
         return self._integrate(vector_field, x, adjoint_params)
 
     def _coupling(self, x: Tensor, adj: Adj, edge_weight: OptTensor) -> Tensor:

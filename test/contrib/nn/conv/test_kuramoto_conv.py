@@ -229,6 +229,24 @@ def test_kuramoto_conv_invalid_arguments():
         KuramotoConv(8, time=0.0)
 
 
+@pytest.mark.parametrize('attention', [True, False])
+def test_kuramoto_conv_sparse_size_mismatch(attention):
+    _, edge_index = get_graph()
+    x = torch.randn(4, 8)
+    adj = to_torch_csr_tensor(edge_index.flip([0]), size=(6, 6))
+
+    conv = KuramotoConv(8, attention=attention)
+    with pytest.raises(ValueError,
+                       match=r'must have size \(4, 4\) \(got \(6, 6\)\)'):
+        conv(x, adj)
+
+    if torch_geometric.typing.WITH_TORCH_SPARSE:
+        adj_t = SparseTensor.from_edge_index(edge_index, sparse_sizes=(6, 6))
+        with pytest.raises(ValueError,
+                           match=r'must have size \(4, 4\) \(got \(6, 6\)\)'):
+            conv(x, adj_t.t())
+
+
 @withPackage('torchdiffeq')
 @pytest.mark.parametrize('method', ['euler', 'rk4'])
 def test_kuramoto_conv_torchdiffeq_fixed_step(method):
@@ -293,6 +311,28 @@ def test_kuramoto_conv_adjoint_sparse():
     out.sum().backward()
     assert conv.lin_query.weight.grad is not None
     assert conv.lin_query.weight.grad.abs().sum() > 0
+
+
+@withPackage('torchdiffeq')
+def test_kuramoto_conv_adjoint_empty_graph():
+    x = torch.randn(4, 8, requires_grad=True)
+    edge_index = torch.empty(2, 0, dtype=torch.long)
+
+    conv1 = KuramotoConv(8, time=1.0, method='rk4', step_size=0.5,
+                         add_self_loops=False, adjoint=False)
+    conv2 = KuramotoConv(8, time=1.0, method='rk4', step_size=0.5,
+                         add_self_loops=False, adjoint=True)
+    conv2.load_state_dict(conv1.state_dict())
+
+    out1 = conv1(x, edge_index)
+    out2 = conv2(x, edge_index)
+    assert torch.allclose(out1, x + 1.0 * x, atol=1e-6)
+    assert torch.allclose(out2, out1, atol=1e-6)
+
+    grad1, = torch.autograd.grad(out1.sum(), x)
+    grad2, = torch.autograd.grad(out2.sum(), x)
+    assert torch.allclose(grad2, grad1, atol=1e-6)
+    assert torch.allclose(grad2, torch.full_like(x, 2.0), atol=1e-6)
 
 
 @pytest.mark.parametrize('mean_field', [False, True])
