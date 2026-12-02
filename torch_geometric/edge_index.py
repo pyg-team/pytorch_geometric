@@ -765,8 +765,8 @@ class EdgeIndex(Tensor):
         out._sort_order = sort_order
         out._is_undirected = self.is_undirected
 
-        out._indptr = self._indptr
-        out._T_indptr = self._T_indptr
+        out._indptr = self._T_indptr
+        out._T_indptr = self._indptr
 
         # NOTE We cannot copy CSR<>CSC permutations since we don't require that
         # local neighborhoods are sorted, and thus they may run out of sync.
