@@ -92,6 +92,14 @@ class KuramotoConv(MessagePassing):
     inputs, the edge weights are given by the values of the matrix and require
     :obj:`attention=False`.
 
+    With the default :obj:`flow="source_to_target"`, node :math:`i` is coupled
+    to the source nodes :math:`j` of edges :math:`(j, i)`, *i.e.*, messages
+    flow from :obj:`edge_index[0]` to :obj:`edge_index[1]`.
+    Sparse adjacency matrices follow PyG's transposed layout, in which entry
+    :math:`(i, j)` holds the coupling of node :math:`i` to node :math:`j`
+    (*e.g.*, as returned by
+    :class:`~torch_geometric.transforms.ToSparseTensor`).
+
     For sparse adjacency inputs, each evaluation of the vector field reduces
     to a single sparse-dense matrix product
     :math:`\mathbf{A} [\sin(\mathbf{X}) \, \Vert \, \cos(\mathbf{X})]` via
