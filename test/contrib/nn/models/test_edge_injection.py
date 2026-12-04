@@ -94,7 +94,7 @@ def test_behavioral_edges():
 
     behavioral = BehavioralEdges('drivers', via=via, threshold=0.9)
     assert behavioral.edge_type == ('drivers',
-                                    'behavioral__results__f2p_driverId',
+                                    'behavioral_results_f2p_driverId',
                                     'drivers')
     edge_type, out = behavioral(x_dict, edge_index_dict)
     assert edge_type == behavioral.edge_type

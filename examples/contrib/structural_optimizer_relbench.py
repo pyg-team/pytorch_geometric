@@ -71,20 +71,21 @@ def features(store, node_type):
 
 
 encoders = torch.nn.ModuleDict({
-    nt: torch.nn.Linear(features(data[nt], nt).size(1), args.channels)
+    nt:
+    torch.nn.Linear(features(data[nt], nt).size(1), args.channels)
     for nt in data.node_types
 })
 
 # 3. The structural optimizer, every step on:
-schema = [et for et in data.edge_types if not et[1].startswith('next__')]
-temporal = [et for et in data.edge_types if et[1].startswith('next__')]
+schema = [et for et in data.edge_types if not et[1].startswith('next_')]
+temporal = [et for et in data.edge_types if et[1].startswith('next_')]
 model = StructuralOptimizer(
     data.node_types, schema, args.channels, out_channels=1,
     gated_tables=[nt for nt in data.node_types if nt != target],
-    templates=[KNNEdges(target, k=5), *TwoHopEdges.instances(schema)],
-    injected_edge_types=temporal, template_gates=True, vib=True,
-    lambda_table=args.lambda_table, lambda_template=args.lambda_template,
-    beta_vib=args.beta_vib)
+    templates=[KNNEdges(target, k=5),
+               *TwoHopEdges.instances(schema)], injected_edge_types=temporal,
+    template_gates=True, vib=True, lambda_table=args.lambda_table,
+    lambda_template=args.lambda_template, beta_vib=args.beta_vib)
 optimizer = torch.optim.Adam([*model.parameters(), *encoders.parameters()],
                              lr=1e-2)
 

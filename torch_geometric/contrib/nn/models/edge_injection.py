@@ -214,7 +214,7 @@ class BehavioralEdges(torch.nn.Module):
     :obj:`same_subgraph=False`, from subgraphs that are not newer), and each
     node keeps at most :obj:`max_neighbors` incoming edges, from the most
     similar candidates. The edges are returned under the edge type
-    :obj:`(node_type, 'behavioral__<src>__<rel>', node_type)`, with
+    :obj:`(node_type, 'behavioral_<src>_<rel>', node_type)`, with
     :obj:`via = (src, rel, node_type)`.
 
     Args:
@@ -261,7 +261,7 @@ class BehavioralEdges(torch.nn.Module):
     def edge_type(self) -> EdgeType:
         r"""The edge type of the added edges."""
         src, rel, _ = self.via
-        return (self.node_type, f'behavioral__{src}__{rel}', self.node_type)
+        return (self.node_type, f'behavioral_{src}_{rel}', self.node_type)
 
     def forward(
         self,
