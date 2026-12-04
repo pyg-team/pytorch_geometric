@@ -197,7 +197,10 @@ class NeighborSampler(BaseSampler):
             attrs = [attr for attr in feature_store.get_all_tensor_attrs()]
 
             edge_attrs = graph_store.get_all_edge_attrs()
-            self.edge_types = list({attr.edge_type for attr in edge_attrs})
+            # Keep the order of the graph store, since the sampled subgraph
+            # depends on the order in which edge types are sampled:
+            self.edge_types = list(
+                dict.fromkeys(attr.edge_type for attr in edge_attrs))
 
             # reverse edge types if sample_direction is backward
             if self.sample_direction == 'backward':
@@ -273,7 +276,7 @@ class NeighborSampler(BaseSampler):
                     attr.group_name for attr in attrs
                     if isinstance(attr.group_name, str)
                 ]
-                self.node_types = list(set(node_types))
+                self.node_types = list(dict.fromkeys(node_types))
                 self.num_nodes = {
                     node_type: remote_backend_utils.size(*data, node_type)
                     for node_type in self.node_types

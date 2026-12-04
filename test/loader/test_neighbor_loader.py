@@ -577,6 +577,66 @@ def test_custom_hetero_neighbor_loader_duplicate():
     assert batch['user', 'user'].num_edges == edge_index.size(1)
 
 
+@withPackage('pyg_lib')
+def test_custom_hetero_neighbor_loader_matches_in_memory():
+    from torch_geometric.sampler.utils import to_hetero_csc
+
+    data = HeteroData()
+    data['paper'].x = torch.arange(100)
+    data['paper'].time = torch.randint(0, 10, (100, ))
+    data['author'].x = torch.arange(100, 300)
+    data['author'].time = torch.randint(0, 10, (200, ))
+    data['paper', 'paper'].edge_index = get_random_edge_index(100, 100, 500)
+    data['author', 'paper'].edge_index = get_random_edge_index(200, 100, 800)
+    data['paper', 'author'].edge_index = get_random_edge_index(100, 200, 800)
+
+    # Store exactly the CSC layout the in-memory sampler uses:
+    feature_store, graph_store = MyFeatureStore(), MyGraphStore()
+    for node_type in data.node_types:
+        for key in ['x', 'time']:
+            feature_store.put_tensor(data[node_type][key],
+                                     group_name=node_type, attr_name=key,
+                                     index=None)
+    colptr_dict, row_dict, _ = to_hetero_csc(
+        data, node_time_dict=data.collect('time'))
+    for edge_type in data.edge_types:
+        graph_store.put_edge_index(
+            (row_dict[edge_type], colptr_dict[edge_type]), edge_type=edge_type,
+            layout='csc',
+            size=(data[edge_type[0]].num_nodes, data[edge_type[-1]].num_nodes))
+
+    kwargs = dict(num_neighbors=[3, 2], time_attr='time',
+                  input_nodes=('paper', torch.arange(30)),
+                  input_time=torch.randint(0, 10, (30, )), batch_size=10)
+    loader = NeighborLoader((feature_store, graph_store), **kwargs)
+    # Node and edge types keep the order of the feature and graph store,
+    # independent of hashing:
+    assert loader.node_sampler.node_types == data.node_types
+    assert loader.node_sampler.edge_types == data.edge_types
+
+    # Parallel disjoint sampling of `pyg-lib` is only reproducible with a
+    # single thread:
+    num_threads = torch.get_num_threads()
+    torch.set_num_threads(1)
+    try:
+        torch.manual_seed(12345)
+        batches1 = list(NeighborLoader(data, **kwargs))
+        torch.manual_seed(12345)
+        batches2 = list(loader)
+    finally:
+        torch.set_num_threads(num_threads)
+    assert len(batches1) == len(batches2) == 3
+    for batch1, batch2 in zip(batches1, batches2):
+        for node_type in data.node_types:
+            assert torch.equal(batch1[node_type].n_id, batch2[node_type].n_id)
+            assert torch.equal(batch1[node_type].x, batch2[node_type].x)
+            assert torch.equal(batch1[node_type].batch,
+                               batch2[node_type].batch)
+        for edge_type in data.edge_types:
+            assert torch.equal(batch1[edge_type].edge_index,
+                               batch2[edge_type].edge_index)
+
+
 @pytest.mark.dataset
 @withPackage('pyg_lib')
 def test_temporal_custom_neighbor_loader_on_karate(get_dataset):
