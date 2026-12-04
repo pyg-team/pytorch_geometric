@@ -27,7 +27,7 @@ class TemporalContinuity(BaseTransform):
 
     With :obj:`num_previous=1` this is the paper's chain of consecutive
     records. The new edges are stored under the edge type
-    :obj:`(record, 'next__' + rel, record)`. They always point from an older
+    :obj:`(record, 'next_' + rel, record)`. They always point from an older
     record to a newer one (or one of the same time), so temporal neighbor
     sampling, which drops nodes newer than the seed, never reaches the future
     through them. Records without an entity get no edges.
@@ -51,7 +51,7 @@ class TemporalContinuity(BaseTransform):
         ...     ('results', 'f2p_driverId', 'drivers'),
         ... ])
         >>> data = transform(data)
-        >>> data['results', 'next__f2p_driverId', 'results'].edge_index
+        >>> data['results', 'next_f2p_driverId', 'results'].edge_index
     """
     def __init__(
         self,
@@ -71,7 +71,7 @@ class TemporalContinuity(BaseTransform):
     def new_edge_type(edge_type: EdgeType) -> Tuple[str, str, str]:
         r"""Returns the edge type added for :obj:`edge_type`."""
         src, rel, _ = edge_type
-        return (src, f'next__{rel}', src)
+        return (src, f'next_{rel}', src)
 
     def chain_edge_types(self, data: HeteroData) -> List[EdgeType]:
         r"""The foreign-key edge types chained in :obj:`data`."""

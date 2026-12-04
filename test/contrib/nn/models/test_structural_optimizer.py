@@ -227,8 +227,8 @@ def test_structural_optimizer_rel_f1_epoch():
     labels = torch.from_numpy(table[task.target_col].values).float()
 
     channels = 32
-    schema = [et for et in data.edge_types if not et[1].startswith('next__')]
-    temporal = [et for et in data.edge_types if et[1].startswith('next__')]
+    schema = [et for et in data.edge_types if not et[1].startswith('next_')]
+    temporal = [et for et in data.edge_types if et[1].startswith('next_')]
 
     stats = {  # Per-column mean and std, to standardise the features:
         nt: (torch.nanmean(data[nt].x.float(), 0),

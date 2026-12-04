@@ -39,7 +39,7 @@ def test_temporal_continuity():
     # By hand: driver 0's results in time order are 2 (t=1), 3 (t=2),
     # 6 (t=2, after 3 by index), 0 (t=3); driver 1's are 1 (t=1), 4 (t=5).
     # Result 5 has no driver and gets no edge.
-    edge_type = ('results', 'next__f2p_driverId', 'results')
+    edge_type = ('results', 'next_f2p_driverId', 'results')
     out = data[edge_type].edge_index
     assert edge_set(out) == {(2, 3), (3, 6), (6, 0), (1, 4)}
     time = data['results'].time
@@ -47,7 +47,7 @@ def test_temporal_continuity():
 
 
 def test_temporal_continuity_num_previous():
-    edge_type = ('results', 'next__f2p_driverId', 'results')
+    edge_type = ('results', 'next_f2p_driverId', 'results')
     data = TemporalContinuity([('results', 'f2p_driverId', 'drivers')],
                               num_previous=2)(make_data())
     # Each result also links to the one two places before it:
@@ -73,8 +73,10 @@ def test_temporal_continuity_default_edge_types():
     assert transform.chain_edge_types(data) == [('results', 'f2p_driverId',
                                                  'drivers')]
     data = transform(data)
-    assert ('results', 'next__f2p_driverId', 'results') in data.edge_types
-    assert ('results', 'next__f2p_raceId', 'results') not in data.edge_types
+    assert ('results', 'next_f2p_driverId', 'results') in data.edge_types
+    # PyG warns about double underscores in type names:
+    assert all('__' not in rel for _, rel, _ in data.edge_types)
+    assert ('results', 'next_f2p_raceId', 'results') not in data.edge_types
 
 
 def test_temporal_continuity_requires_time():
