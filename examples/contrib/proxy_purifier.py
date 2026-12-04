@@ -1,7 +1,14 @@
 """Train a Proxy-Purifier on cached node-level teacher targets.
 
-This small CPU example uses synthetic text embeddings. With a real dataset,
-supply embeddings from your trained graph encoder and row-aligned teacher.
+Run from the repository root:
+    python examples/contrib/proxy_purifier.py
+
+Expected output:
+    Held-out purified embedding shape: (1, 32)
+
+This CPU demo uses a randomly initialized, frozen GCN and synthetic teacher
+targets. For real data, supply embeddings from your trained graph encoder
+and cached teacher embeddings aligned to the same training nodes.
 """
 
 import torch

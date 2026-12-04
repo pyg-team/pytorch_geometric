@@ -26,7 +26,7 @@ class KnowledgeCompressionLoss(nn.Module):
         \mathcal{N}(\boldsymbol{\mu}_t, \boldsymbol{\sigma}_t^2) \right)
 
     where :math:`\mathbf{p}_i` are purified graph representations (e.g. the
-    output of :class:`torch_geometric.contrib.nn.ProxyPurifier`),
+    output of :class:`~torch_geometric.contrib.nn.models.ProxyPurifier`),
     :math:`\mathbf{t}_i` are
     the frozen LLM text embeddings, and the diagonal Gaussian moments are
     estimated empirically over the alignment pool.
@@ -97,7 +97,7 @@ class KnowledgeCompressionLoss(nn.Module):
         Arguments:
             p (torch.Tensor): Purified graph representations
                 :math:`\mathbf{p}_i \in \mathbb{R}^{d_t}`, e.g. the output of
-                :class:`torch_geometric.contrib.nn.ProxyPurifier`. Shape
+                :class:`~torch_geometric.contrib.nn.models.ProxyPurifier`. Shape
                 :obj:`[num_nodes, text_dim]`.
             t (torch.Tensor): LLM text embeddings
                 :math:`\mathbf{t}_i \in \mathbb{R}^{d_t}`. Shape

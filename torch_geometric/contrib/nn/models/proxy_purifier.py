@@ -31,7 +31,7 @@ class ProxyPurifier(nn.Module):
     per-feature residual scale. Text embeddings are training targets, not
     forward inputs: pass the output :math:`\mathbf{p}_i` together with the
     LLM embeddings :math:`\mathbf{t}_i` to
-    :class:`torch_geometric.contrib.nn.KnowledgeCompressionLoss`.
+    :class:`~torch_geometric.contrib.nn.models.KnowledgeCompressionLoss`.
 
     Arguments:
         graph_dim (int): Dimension of each input GNN embedding.
