@@ -76,8 +76,8 @@ class KuramotoGNN(torch.nn.Module):
         act: Union[str, Callable, None] = 'relu',
         act_kwargs: Optional[Dict[str, Any]] = None,
         clamp: bool = False,
-        **kwargs,
-    ):
+        **kwargs: Any,
+    ) -> None:
         super().__init__()
 
         self.hidden_channels = hidden_channels
@@ -97,7 +97,7 @@ class KuramotoGNN(torch.nn.Module):
         r"""Size of each input sample."""
         return self.encoder.in_channels
 
-    def reset_parameters(self):
+    def reset_parameters(self) -> None:
         r"""Resets all learnable parameters of the module."""
         self.encoder.reset_parameters()
         self.conv.reset_parameters()

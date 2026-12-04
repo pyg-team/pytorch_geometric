@@ -72,8 +72,9 @@ class KuramotoConv(MessagePassing):
     the input features :math:`\mathbf{X}(0)`, to return :math:`\mathbf{X}(T)`.
     By default, the natural frequencies are given by
     :math:`\boldsymbol{\Omega} = \mathbf{X}(0)`.
-    Different natural frequencies let nodes synchronize in frequency rather
-    than in phase, which reduces over-smoothing for long integration times.
+    The paper argues that different natural frequencies let nodes
+    synchronize in frequency rather than in phase, which reduces
+    over-smoothing for long integration times.
 
     By default, the coupling coefficients :math:`a_{i,j}` are given by
     scaled dot-product attention, computed once from :math:`\mathbf{X}(0)`
@@ -177,9 +178,9 @@ class KuramotoConv(MessagePassing):
             one over the incoming edges of each target node
             (:obj:`"target"`) or over the outgoing edges of each source node
             (:obj:`"source"`). With :obj:`"source"`, the coefficients of a
-            target node may sum to much more than one, which makes the
-            dynamics stiff around high-degree nodes, such that fixed-step
-            solvers may require small step sizes. (default: :obj:`"target"`)
+            target node may sum to much more than one, and fixed-step
+            solvers may then require much smaller step sizes.
+            (default: :obj:`"target"`)
         mean_field (bool, optional): If set to :obj:`True`, will use the
             mean-field formulation of the official implementation.
             (default: :obj:`False`)
@@ -227,8 +228,8 @@ class KuramotoConv(MessagePassing):
         add_self_loops: bool = True,
         adjoint: bool = False,
         solver_kwargs: Optional[Dict[str, Any]] = None,
-        **kwargs,
-    ):
+        **kwargs: Any,
+    ) -> None:
         super().__init__(aggr='add', node_dim=0, **kwargs)
 
         if time <= 0:
@@ -272,7 +273,7 @@ class KuramotoConv(MessagePassing):
 
         self.reset_parameters()
 
-    def reset_parameters(self):
+    def reset_parameters(self) -> None:
         r"""Resets all learnable parameters of the module."""
         super().reset_parameters()
         if self.lin_query is not None:
@@ -308,8 +309,10 @@ class KuramotoConv(MessagePassing):
 
         num_nodes = x.size(0)
         if is_sparse_tensor or is_torch_sparse:
-            size = (edge_index.sparse_sizes()
-                    if is_sparse_tensor else tuple(edge_index.size()))
+            if isinstance(edge_index, SparseTensor):
+                size = edge_index.sparse_sizes()
+            else:
+                size = tuple(edge_index.size())
             if size != (num_nodes, num_nodes):
                 raise ValueError(
                     f"'edge_index' must have size {(num_nodes, num_nodes)} "
@@ -325,7 +328,7 @@ class KuramotoConv(MessagePassing):
         # Self-loops and coupling coefficients are computed on the edge list.
         # Sparse inputs are converted back afterwards, such that each
         # evaluation of the vector field is a single sparse matrix product:
-        if is_sparse_tensor:
+        if isinstance(edge_index, SparseTensor):
             row, col, edge_weight = edge_index.coo()
             edge_index = torch.stack([col, row], dim=0)
         elif is_torch_sparse and edge_index.layout == torch.sparse_coo:
@@ -447,9 +450,18 @@ class KuramotoConv(MessagePassing):
             out = odeint(ode_func, x, t, method=self.method, **kwargs)
         return out[-1]
 
-    def edge_update(self, query_i: Tensor, key_j: Tensor, index: Tensor,
-                    edge_index_j: Tensor, dim_size: Optional[int],
-                    size_j: Optional[int]) -> Tensor:
+    # `MessagePassing` collects the arguments of `edge_update`, `message` and
+    # `message_and_aggregate` from their signatures, so the overrides below
+    # deliberately differ from the signatures of the base class:
+    def edge_update(  # type: ignore[override]
+        self,
+        query_i: Tensor,
+        key_j: Tensor,
+        index: Tensor,
+        edge_index_j: Tensor,
+        dim_size: Optional[int],
+        size_j: Optional[int],
+    ) -> Tensor:
         alpha = (query_i * key_j).sum(dim=-1) / math.sqrt(query_i.size(-1))
 
         if self.normalize_over == 'source':
@@ -462,8 +474,13 @@ class KuramotoConv(MessagePassing):
 
         return alpha.mean(dim=-1)
 
-    def message(self, x_i: OptTensor, x_j: OptTensor, h_j: OptTensor,
-                edge_weight: OptTensor) -> Tensor:
+    def message(  # type: ignore[override]
+        self,
+        x_i: OptTensor,
+        x_j: OptTensor,
+        h_j: OptTensor,
+        edge_weight: OptTensor,
+    ) -> Tensor:
         if h_j is not None:  # Mean-field, `h = [sin(X) || cos(X) || X]`.
             out = h_j
         else:
@@ -471,8 +488,12 @@ class KuramotoConv(MessagePassing):
             out = torch.sin(x_j - x_i)
         return out if edge_weight is None else edge_weight.view(-1, 1) * out
 
-    def message_and_aggregate(self, adj_t: Adj, x: OptTensor,
-                              h: OptTensor) -> Tensor:
+    def message_and_aggregate(  # type: ignore[override]
+        self,
+        adj_t: Adj,
+        x: OptTensor,
+        h: OptTensor,
+    ) -> Tensor:
         if h is not None:  # Mean-field, `h = [sin(X) || cos(X) || X]`.
             return spmm(adj_t, h)
 
