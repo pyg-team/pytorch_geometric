@@ -97,8 +97,8 @@ class KnowledgeCompressionLoss(nn.Module):
         Arguments:
             p (torch.Tensor): Purified graph representations
                 :math:`\mathbf{p}_i \in \mathbb{R}^{d_t}`, e.g. the output of
-                :class:`~torch_geometric.contrib.nn.models.ProxyPurifier`. Shape
-                :obj:`[num_nodes, text_dim]`.
+                :class:`~torch_geometric.contrib.nn.models.ProxyPurifier`.
+                Shape :obj:`[num_nodes, text_dim]`.
             t (torch.Tensor): LLM text embeddings
                 :math:`\mathbf{t}_i \in \mathbb{R}^{d_t}`. Shape
                 :obj:`[num_nodes, text_dim]`. These act as fixed supervision
