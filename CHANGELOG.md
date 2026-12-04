@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Added `torch_geometric.contrib.nn.models.RelGNN` (composite message passing along atomic routes of relational databases) plus a RelBench example
+- Added `torch_geometric.contrib.nn.models.RelGNN` (composite message passing along atomic routes of relational databases) plus a RelBench example ([#10940](https://github.com/pyg-team/pytorch_geometric/pull/10940))
 - Added `torch_geometric.contrib.nn.models.MGNAN` (M-GNAN, an extension of `GNAN` to multivariate shape functions) model plus an example ([#10371](https://github.com/pyg-team/pytorch_geometric/pull/10371))
 
 ### Changed
