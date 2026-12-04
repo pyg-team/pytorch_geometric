@@ -16,10 +16,9 @@ def make_inputs(num_nodes=64, dim=16, seed=0, dtype=torch.float64):
 
 def test_repr():
     loss = KnowledgeCompressionLoss()
-    assert repr(
-        loss
-    ) == (f"KnowledgeCompressionLoss(lambda_kl={loss.lambda_kl}, "
-          f"eps={loss.eps})")
+    assert repr(loss) == (
+        f"KnowledgeCompressionLoss(lambda_kl={loss.lambda_kl}, "
+        f"eps={loss.eps})")
 
 
 def test_perfect_alignment():

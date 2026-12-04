@@ -8,8 +8,7 @@ def test_repr():
     model = ProxyPurifier(4, 6, hidden_dim=8, dropout=0.1)
     assert repr(model).startswith(
         "ProxyPurifier(\n  graph_dim=4, text_dim=6, hidden_dim=8, "
-        "dropout=0.1\n"
-    )
+        "dropout=0.1\n")
     assert "(purifier): Sequential" in repr(model)
 
 

@@ -71,10 +71,8 @@ class ProxyPurifier(nn.Module):
             raise ValueError(
                 f"dropout must be between 0 and 1, received {dropout}")
         if not math.isfinite(residual_scale_init):
-            raise ValueError(
-                "residual_scale_init must be finite, "
-                f"received {residual_scale_init}"
-            )
+            raise ValueError("residual_scale_init must be finite, "
+                             f"received {residual_scale_init}")
 
         self.graph_dim = graph_dim
         self.text_dim = text_dim
