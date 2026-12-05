@@ -1,3 +1,4 @@
+import glob
 import subprocess
 from time import sleep
 
@@ -7,6 +8,7 @@ import torch
 
 from torch_geometric.data import Data
 from torch_geometric.loader import NeighborLoader
+from torch_geometric.loader.mixin import get_numa_nodes_cores
 from torch_geometric.testing import onlyLinux, onlyNeighborSampler
 
 
@@ -36,6 +38,24 @@ def test_cpu_affinity_neighbor_loader(loader_cores, spawn_context):
             assert out == ['[1]', '[2]']
         else:
             assert out[0] != out[1]
+
+
+def test_get_numa_nodes_cores_unreadable_topology(tmp_path, monkeypatch):
+    # A NUMA node whose CPU directory does not expose an `online` file,
+    # as happens when `/sys` is only partially visible:
+    (tmp_path / 'node0' / 'cpu1').mkdir(parents=True)
+
+    original_glob = glob.glob
+
+    def mock_glob(pathname: str):
+        if pathname.endswith('node[0-9]*'):
+            return [str(tmp_path / 'node0')]
+        return original_glob(pathname)
+
+    monkeypatch.setattr(glob, 'glob', mock_glob)
+
+    with pytest.warns(UserWarning, match='Failed to read NUMA info'):
+        assert get_numa_nodes_cores() == {}
 
 
 def init_fn(worker_id):
