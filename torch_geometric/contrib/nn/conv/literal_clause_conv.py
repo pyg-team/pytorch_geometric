@@ -17,17 +17,19 @@ The layer is a variant of the NeuroSAT update (D. Selsam et al.,
 <https://arxiv.org/abs/1802.03685>`_, ICLR 2019) and does not depend on any
 cryptographic structure: it applies to any CNF formula.
 """
-from typing import Tuple
+from typing import Tuple, Union
 
 import torch
 from torch import Tensor
 from torch.nn import Dropout, LayerNorm, Linear, Sequential, SiLU
 
+from torch_geometric.nn.aggr import Aggregation
 from torch_geometric.nn.conv import MessagePassing
 from torch_geometric.nn.inits import reset
+from torch_geometric.typing import PairTensor
 
 
-def flip_literals(x: Tensor) -> Tensor:
+def _flip_literals(x: Tensor) -> Tensor:
     r"""Swaps every pair of rows :math:`(2i, 2i+1)` of :obj:`x`, *i.e.*, maps
     the embedding of each literal to the embedding of its negation, given the
     literal order of :meth:`torch_geometric.contrib.utils.from_cnf`.
@@ -88,7 +90,8 @@ class LiteralClauseConv(MessagePassing):
         channels (int): Size of each literal and clause embedding.
         aggr (str or Aggregation, optional): The aggregation scheme to use,
             *e.g.*, :obj:`"mean"`, :obj:`"sum"` or :obj:`"max"`.
-            Must return :obj:`channels` features per node.
+            It must return :obj:`channels` features per node, so a list of
+            aggregations (multi-aggregation) is not supported.
             (default: :obj:`"mean"`)
         dropout (float, optional): Dropout probability inside the MLPs.
             (default: :obj:`0.`)
@@ -103,11 +106,15 @@ class LiteralClauseConv(MessagePassing):
         - **output:** updated literal features :math:`(|\mathcal{L}|, F)` and
           clause features :math:`(|\mathcal{C}|, F)`
     """
-    def __init__(self, channels: int, aggr: str = 'mean', dropout: float = 0.,
-                 **kwargs):
+    def __init__(
+        self,
+        channels: int,
+        aggr: Union[str, Aggregation] = 'mean',
+        dropout: float = 0.,
+        **kwargs,
+    ):
         super().__init__(aggr=aggr, **kwargs)
         self.channels = channels
-        self.dropout = dropout
 
         self.clause_mlp = Sequential(
             Linear(2 * channels, channels),
@@ -150,17 +157,20 @@ class LiteralClauseConv(MessagePassing):
         num_literals, num_clauses = x_literal.size(0), x_clause.size(0)
 
         # Half-step 1: every clause reads its literals.
-        agg = self.propagate(edge_index, x=(x_literal, x_clause),
-                             size=(num_literals, num_clauses))
-        out = self.clause_mlp(torch.cat([x_clause, agg], dim=-1))
-        x_clause = self.clause_norm(x_clause + out)
+        x: PairTensor = (x_literal, x_clause)
+        # propagate_type: (x: PairTensor)
+        agg = self.propagate(edge_index, x=x, size=(num_literals, num_clauses))
+        update = self.clause_mlp(torch.cat([x_clause, agg], dim=-1))
+        x_clause = self.clause_norm(x_clause + update)
 
         # Half-step 2: every literal reads its (updated) clauses and its
         # negation.
-        agg = self.propagate(edge_index.flip([0]), x=(x_clause, x_literal),
+        x = (x_clause, x_literal)
+        agg = self.propagate(edge_index.flip([0]), x=x,
                              size=(num_clauses, num_literals))
-        out = torch.cat([x_literal, flip_literals(x_literal), agg], dim=-1)
-        x_literal = self.literal_norm(x_literal + self.literal_mlp(out))
+        mlp_input = torch.cat(
+            [x_literal, _flip_literals(x_literal), agg], dim=-1)
+        x_literal = self.literal_norm(x_literal + self.literal_mlp(mlp_input))
 
         return x_literal, x_clause
 

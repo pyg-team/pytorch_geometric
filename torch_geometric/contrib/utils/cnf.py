@@ -91,11 +91,12 @@ def from_cnf(
 
         # (x1 OR NOT x2) AND (x2 OR x3)
         data = from_cnf([[1, -2], [2, 3]])
-        >>> HeteroData(
-          literal={ x=[6, 1], num_nodes=6 },
-          clause={ x=[2, 1], num_nodes=2 },
-          (literal, in, clause)={ edge_index=[2, 4] }
-        )
+        print(data)
+        # HeteroData(
+        #   literal={ num_nodes=6, x=[6, 1] },
+        #   clause={ num_nodes=2, x=[2, 1] },
+        #   (literal, in, clause)={ edge_index=[2, 4] }
+        # )
 
     Args:
         clauses (Sequence[Sequence[int]]): The clauses, each a sequence of

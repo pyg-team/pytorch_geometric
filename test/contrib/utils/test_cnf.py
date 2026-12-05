@@ -12,21 +12,8 @@ from torch_geometric.contrib.utils import (
 )
 
 
-def random_cnf(seed: int):
-    r"""A random CNF formula for the property tests below: up to 12 variables
-    (some possibly unused), up to 20 clauses of 1 to 5 literals, with
-    repeated literals inside a clause allowed.
-    """
-    rng = random.Random(seed)
-    num_vars = rng.randint(1, 12)
-    clauses = [[
-        rng.choice([-1, 1]) * rng.randint(1, num_vars)
-        for _ in range(rng.randint(1, 5))
-    ] for _ in range(rng.randint(1, 20))]
-    return clauses, num_vars
-
-
 def to_dimacs(clauses, num_vars) -> str:
+    r"""Writes a formula in the DIMACS CNF format, one clause per line."""
     lines = [f'p cnf {num_vars} {len(clauses)}']
     lines += [' '.join(map(str, clause)) + ' 0' for clause in clauses]
     return '\n'.join(lines) + '\n'
@@ -83,9 +70,14 @@ def test_from_cnf(clauses, num_vars, edges, deg_literal, deg_clause):
     assert torch.allclose(data['clause'].x.view(-1), deg_clause.log1p())
 
 
-def test_from_cnf_without_features():
-    data = from_cnf([[1, -2]], add_degree_features=False)
-    assert 'x' not in data['literal'] and 'x' not in data['clause']
+@pytest.mark.parametrize('add_degree_features,has_x', [
+    (True, True),
+    (False, False),
+])
+def test_from_cnf_degree_features_flag(add_degree_features, has_x):
+    data = from_cnf([[1, -2]], add_degree_features=add_degree_features)
+    assert ('x' in data['literal']) == has_x
+    assert ('x' in data['clause']) == has_x
 
 
 @pytest.mark.parametrize('clauses,num_vars,match', [
@@ -137,7 +129,7 @@ def test_literal_index_negation_property(lit):
 
 
 @pytest.mark.parametrize('seed', SEEDS)
-def test_from_cnf_properties(seed):
+def test_from_cnf_properties(seed, random_cnf):
     clauses, num_vars = random_cnf(seed)
     data = from_cnf(clauses, num_vars)
     edge_index = data['literal', 'in', 'clause'].edge_index
@@ -166,7 +158,7 @@ def test_from_cnf_properties(seed):
 
 
 @pytest.mark.parametrize('seed', SEEDS)
-def test_from_cnf_relabeling_property(seed):
+def test_from_cnf_relabeling_property(seed, random_cnf):
     # Negating every occurrence of a variable swaps its two literal nodes and
     # changes nothing else:
     clauses, num_vars = random_cnf(seed)
@@ -189,7 +181,7 @@ def test_from_cnf_relabeling_property(seed):
 
 
 @pytest.mark.parametrize('seed', SEEDS)
-def test_dimacs_round_trip_property(seed, tmp_path):
+def test_dimacs_round_trip_property(seed, tmp_path, random_cnf):
     clauses, num_vars = random_cnf(seed)
     text = to_dimacs(clauses, num_vars)
     assert parse_dimacs(text) == (clauses, num_vars)
@@ -197,7 +189,7 @@ def test_dimacs_round_trip_property(seed, tmp_path):
     path = tmp_path / 'formula.cnf'
     path.write_text(text)
     data1, data2 = from_dimacs(str(path)), from_cnf(clauses, num_vars)
-    for key in [('literal', 'in', 'clause')]:
-        assert torch.equal(data1[key].edge_index, data2[key].edge_index)
+    key = ('literal', 'in', 'clause')
+    assert torch.equal(data1[key].edge_index, data2[key].edge_index)
     for node_type in ['literal', 'clause']:
         assert torch.equal(data1[node_type].x, data2[node_type].x)
