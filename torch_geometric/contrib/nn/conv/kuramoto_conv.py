@@ -106,11 +106,14 @@ class KuramotoConv(MessagePassing):
     :math:`\mathbf{A} [\sin(\mathbf{X}) \, \Vert \, \cos(\mathbf{X})]` via
     :math:`\sin(\mathbf{x}_j - \mathbf{x}_i) = \sin(\mathbf{x}_j)
     \cos(\mathbf{x}_i) - \cos(\mathbf{x}_j) \sin(\mathbf{x}_i)`, which avoids
-    materializing per-edge messages at every solver stage and thus reduces
-    memory consumption during training.
-    Note that backpropagating to the values of :class:`torch.sparse` matrices
-    can be slow on CPUs, such that :obj:`edge_index` or
-    :class:`torch_sparse.SparseTensor` inputs may train faster there.
+    materializing per-edge messages at every solver stage.
+    Note that with attention, PyTorch backpropagates to the values of
+    :class:`torch.sparse` matrices through a dense
+    :math:`|\mathcal{V}| \times |\mathcal{V}|` gradient (as of PyTorch 2.10),
+    which is slow and needs memory quadratic in the number of nodes
+    (*e.g.*, 107 GiB on :obj:`ogbn-arxiv`), such that :obj:`edge_index` or
+    :class:`torch_sparse.SparseTensor` inputs are preferable for training on
+    large graphs.
 
     If :obj:`mean_field=True`, the coupling term is replaced by the
     mean-field formulation of the official implementation

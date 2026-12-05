@@ -23,8 +23,10 @@ parser.add_argument('--method', type=str, default='rk4',
 parser.add_argument('--step_size', type=float, default=1.0)
 parser.add_argument('--lr', type=float, default=0.01)
 parser.add_argument('--epochs', type=int, default=200)
-parser.add_argument('--sparse', action='store_true',
-                    help='Use a sparse adjacency matrix to save memory')
+parser.add_argument(
+    '--sparse', action='store_true',
+    help='Use a sparse adjacency matrix, which saves memory '
+    'on small graphs such as Cora')
 parser.add_argument('--wandb', action='store_true', help='Track experiment')
 args = parser.parse_args()
 
