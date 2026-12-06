@@ -10,7 +10,7 @@ If you are interested in contributing to PyG, your contributions will likely fal
 Once you finish implementing a feature or bug-fix, please send a PR to https://github.com/pyg-team/pytorch_geometric.
 Your PR will be merged after one or more rounds of reviews by the [pyg-team](https://github.com/pyg-team).
 If your PR isn't merged anytime soon (*e.g.,* due to its large size, complexity or unavailability of reviewers), try moving your contribution to the [`torch_geometric.contrib`](https://pytorch-geometric.readthedocs.io/en/latest/modules/contrib.html) package.
-[`torch_geometric.contrib`](https://pytorch-geometric.readthedocs.io/en/latest/modules/contrib.html) has less rigourous review requirements and might lead to your PR getting merged faster.
+[`torch_geometric.contrib`](https://pytorch-geometric.readthedocs.io/en/latest/modules/contrib.html) has less rigorous review requirements and might lead to your PR getting merged faster.
 
 ## Developing PyG
 
@@ -116,7 +116,7 @@ Everytime you send a Pull Request, your commit will be built and checked against
    FULL_TEST=1 pytest --cov
    ```
 
-   (which runs a set of additional but time-consuming tests) dependening on your needs.
+   (which runs a set of additional but time-consuming tests) depending on your needs.
 
 1. Add your feature/bugfix to the [`CHANGELOG.md`](https://github.com/pyg-team/pytorch_geometric/blob/master/CHANGELOG.md?plain=1).
    If multiple PRs move towards integrating a single feature, it is advised to group them together into one bullet point.
