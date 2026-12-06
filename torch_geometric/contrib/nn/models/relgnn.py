@@ -78,8 +78,8 @@ def _get_atomic_routes(
     official implementation, which fixes the order in which parameters are
     initialized and messages are summed up.
     """
-    # Group foreign keys by the table that holds them. A self-referencing
-    # foreign key forms its own group:
+    # A self-reference gets its own route in each direction, even when the
+    # same table has other foreign keys.
     groups: Dict[Tuple[str, ...], List[Tuple[EdgeType, EdgeType]]] = {}
     for fkey_edge_type, rev_edge_type in foreign_keys.items():
         fkey_table, rel, pkey_table = fkey_edge_type
@@ -116,8 +116,8 @@ class _RouteConv(torch.nn.Module):
     """
     def __init__(self, in_channels: int, out_channels: int, heads: int):
         super().__init__()
-        # `attn` holds `W_Q`, `W_K`, `W_V` and `W_skip`, and `lin` holds
-        # `W_out`:
+        # Each head produces out_channels features. The route projects them
+        # back to the width shared by all routes.
         self.attn = TransformerConv(in_channels, out_channels, heads=heads)
         self.lin = Linear(heads * out_channels, out_channels)
 
@@ -208,9 +208,8 @@ class _RelGNNLayer(torch.nn.Module):
                                    edge_index_dict[route[0]],
                                    edge_index_dict[route[1]])
                 out_dict.setdefault(dst, []).append(out)
-                # As in the official implementation, though not in Eq. (7) of
-                # the paper, the intermediate table is also updated with its
-                # fused features:
+                # The official model also carries the fused rows into the
+                # next layer as features of the intermediate table.
                 out_dict.setdefault(mid, []).append(x_fuse)
 
         return {
@@ -317,14 +316,38 @@ class RelGNN(torch.nn.Module):
         hidden_channels (int): Size of each hidden sample and of each
             attention head.
         out_channels (int): Size of each output sample.
-        num_layers (int): Number of message passing layers.
+        num_layers (int): Number of message passing layers. With zero layers,
+            the prediction head acts directly on the target table's features.
         metadata (Tuple[List[str], List[Tuple[str, str, str]]]): The metadata
             of the graph, *i.e.* its node and edge types. See
             :meth:`torch_geometric.data.HeteroData.metadata` for more
             information. Every edge type needs to be a foreign key or the
             reverse of one.
         target_node_type (str): The node type to make predictions for.
-        heads (int, optional): Number of attention heads. (default: :obj:`1`)
+        heads (int, optional): Number of attention heads per route. Must be
+            positive. (default: :obj:`1`)
+
+    Examples:
+        Each result row references one driver and one race. This gives two
+        composite routes, one in each direction through the results table.
+
+        >>> import torch
+        >>> from torch_geometric.data import HeteroData
+        >>> from torch_geometric.contrib.nn.models import RelGNN
+        >>> data = HeteroData()
+        >>> data['drivers'].x = torch.randn(2, 4)
+        >>> data['races'].x = torch.randn(1, 4)
+        >>> data['results'].x = torch.randn(2, 4)
+        >>> for table, key, ids in [('drivers', 'driverId', [0, 1]),
+        ...                         ('races', 'raceId', [0, 0])]:
+        ...     edges = torch.tensor([[0, 1], ids])
+        ...     data['results', f'f2p_{key}', table].edge_index = edges
+        ...     reverse = (table, f'rev_f2p_{key}', 'results')
+        ...     data[reverse].edge_index = edges.flip(0)
+        >>> model = RelGNN(4, 8, 1, 1, data.metadata(),
+        ...                target_node_type='drivers')
+        >>> model(data.x_dict, data.edge_index_dict).shape
+        torch.Size([2, 1])
     """
     def __init__(
         self,
@@ -339,12 +362,16 @@ class RelGNN(torch.nn.Module):
     ):
         super().__init__()
 
+        if num_layers < 0:
+            raise ValueError("'num_layers' must be non-negative")
+        if heads < 1:
+            raise ValueError("'heads' must be positive")
+
         node_types, edge_types = metadata
         self.atomic_routes = _get_atomic_routes(
             _infer_foreign_keys(edge_types))
 
-        # Only tables that a route ends in or passes through are updated.
-        # Only these get a layer norm, and the target has to be one of them:
+        # Isolated tables receive no messages and need no normalization.
         updated = {dst for route in self.atomic_routes for _, _, dst in route}
         node_types = [t for t in node_types if t in updated]
         if target_node_type not in node_types:
@@ -370,7 +397,8 @@ class RelGNN(torch.nn.Module):
                     t: LayerNorm(hidden_channels, mode='node')
                     for t in node_types
                 }))
-        self.head = Linear(hidden_channels, out_channels)
+        self.head = Linear(in_channels if num_layers == 0 else hidden_channels,
+                           out_channels)
 
         self.reset_parameters()
 
@@ -388,17 +416,19 @@ class RelGNN(torch.nn.Module):
         x_dict: Dict[NodeType, Tensor],
         edge_index_dict: Dict[EdgeType, Tensor],
     ) -> Tensor:
-        r"""Runs the forward pass of the module.
+        r"""Predicts one output vector per row of the target table.
 
         Args:
             x_dict (Dict[str, torch.Tensor]): The node features of every node
-                type that takes part in a foreign key.
+                type that takes part in a foreign key. Each tensor has shape
+                :obj:`[num_nodes, in_channels]`.
             edge_index_dict (Dict[Tuple[str, str, str], torch.Tensor]): The
-                edge indices of every foreign key and reverse edge type.
+                edge indices of every foreign key and reverse edge type. Use
+                a tensor of shape :obj:`[2, 0]` for a relation with no edges.
 
         Returns:
-            torch.Tensor: The predictions for every node of type
-            :obj:`target_node_type`, in the order of
+            torch.Tensor: Raw predictions of shape
+            :obj:`[num_target_nodes, out_channels]`, in the order of
             :obj:`x_dict[target_node_type]`. In mini-batches of
             :class:`~torch_geometric.loader.NeighborLoader`, the first
             :obj:`batch[target_node_type].batch_size` rows belong to the seed

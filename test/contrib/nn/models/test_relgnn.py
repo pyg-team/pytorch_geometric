@@ -329,10 +329,22 @@ def test_empty_neighborhoods():
     assert model(x_dict, edge_index_dict).size() == (0, 3)
 
 
+def test_zero_layers_uses_target_features():
+    model = get_toy_model(num_layers=0)
+    x_dict, edge_index_dict = get_toy_input()
+    out = model(x_dict, edge_index_dict)
+    expected = F.linear(x_dict['drivers'], model.head.weight, model.head.bias)
+    torch.testing.assert_close(out, expected)
+
+
 def test_validation_errors():
     metadata = (list(TOY_NUM_NODES), get_edge_types(TOY_FKEYS))
     fkey = ('races', 'f2p_circuitId', 'circuits')
 
+    with pytest.raises(ValueError, match="'num_layers' must be non-negative"):
+        get_toy_model(num_layers=-1)
+    with pytest.raises(ValueError, match="'heads' must be positive"):
+        get_toy_model(heads=0)
     with pytest.raises(ValueError, match="Could not infer any foreign key"):
         RelGNN(4, 8, 1, 1, (['drivers'], [('drivers', 'likes', 'drivers')]),
                target_node_type='drivers')

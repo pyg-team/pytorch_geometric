@@ -21,15 +21,16 @@ Requirements::
     pip install "relbench>=2,<3" pytorch-frame==0.2.3 sentence-transformers
     pip install pyg-lib -f https://data.pyg.org/whl/torch-${TORCH}+${CUDA}.html
 
-Usage::
+From the root of the PyG checkout::
 
-    # Train with ten seeds:
-    python relgnn_relbench.py --seeds 0 1 2 3 4 5 6 7 8 9
+    # Train with ten seeds.
+    python -m examples.contrib.relgnn_relbench --seeds 0 1 2 3 4 5 6 7 8 9
 
-    # Evaluate the checkpoint released with the official implementation:
+    # Keep the authors' weights fixed and vary the sampling seed.
     CKPT=$(python -c "from huggingface_hub import hf_hub_download; \
     print(hf_hub_download('tianlangchen/RelGNN', 'rel-f1_driver-dnf.pth'))")
-    python relgnn_relbench.py --official_checkpoint $CKPT --seeds 0 1 2 3 4
+    python -m examples.contrib.relgnn_relbench --official_checkpoint "$CKPT" \
+        --seeds 0 1 2 3 4
 
 As in the official implementation, the first run caches the column types and
 the materialized tables in :obj:`--cache_dir`, and later runs reuse them.
@@ -85,13 +86,17 @@ class GloveTextEmbedding:
     implementation.
     """
     def __init__(self, device: Optional[torch.device] = None) -> None:
-        from sentence_transformers import SentenceTransformer
-        self.model = SentenceTransformer(
-            'sentence-transformers/average_word_embeddings_glove.6B.300d',
-            device=device,
-        )
+        self.device = device
+        self.model = None
 
     def __call__(self, sentences: List[str]) -> Tensor:
+        # Cached tables already contain their text embeddings.
+        if self.model is None:
+            from sentence_transformers import SentenceTransformer
+            self.model = SentenceTransformer(
+                'sentence-transformers/average_word_embeddings_glove.6B.300d',
+                device=self.device,
+            )
         return torch.from_numpy(self.model.encode(sentences))
 
 
@@ -129,10 +134,10 @@ class Model(torch.nn.Module):
         self.gnn.reset_parameters()
 
     def forward(self, batch: HeteroData) -> Tensor:
+        r"""Returns one logit per seed row at its prediction time."""
         seed_time = batch[self.entity_table].seed_time
         x_dict = self.encoder(batch.tf_dict)
-        # Rows are encoded relative to the cutoff time of the seed whose
-        # subgraph they belong to:
+        # The same past race can have a different age for each prediction.
         rel_time_dict = self.temporal_encoder(seed_time, batch.time_dict,
                                               batch.batch_dict)
         for node_type, rel_time in rel_time_dict.items():
@@ -145,6 +150,7 @@ class Model(torch.nn.Module):
 def train(model: Model, loader: NeighborLoader,
           optimizer: torch.optim.Optimizer, device: torch.device,
           max_steps: int) -> float:
+    r"""Trains for up to one epoch and returns the mean loss per seed row."""
     model.train()
     loss_accum = count_accum = 0
     total = min(len(loader), max_steps)
@@ -166,6 +172,7 @@ def train(model: Model, loader: NeighborLoader,
 @torch.no_grad()
 def test(model: Model, loader: NeighborLoader,
          device: torch.device) -> np.ndarray:
+    r"""Returns probabilities in task-table order for an unshuffled loader."""
     model.eval()
     preds = [model(batch.to(device)).sigmoid().cpu() for batch in loader]
     return torch.cat(preds, dim=0).numpy()
@@ -202,8 +209,10 @@ def main() -> None:
     parser.add_argument('--channels', type=int, default=128)
     parser.add_argument('--num_layers', type=int, default=2)
     parser.add_argument('--heads', type=int, default=1)
-    parser.add_argument('--num_neighbors', type=int, nargs='+',
-                        default=[128, 64])
+    parser.add_argument(
+        '--num_neighbors', type=int, nargs='+', default=[128, 64],
+        help='Neighbors to sample per edge type at each hop. '
+        'A composite route spans two hops.')
     parser.add_argument('--batch_size', type=int, default=256)
     parser.add_argument('--lr', type=float, default=0.0005)
     parser.add_argument('--epochs', type=int, default=10)
