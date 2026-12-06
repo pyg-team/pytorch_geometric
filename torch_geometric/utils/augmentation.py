@@ -1,9 +1,17 @@
-from typing import Optional, Tuple, Union
+from itertools import repeat
+from typing import Iterable, List, Optional, Set, Tuple, Union
 
 import torch
 from torch import Tensor
 
-from torch_geometric.utils import cumsum, negative_sampling, scatter
+from torch_geometric.utils import (
+    cumsum,
+    is_undirected,
+    negative_sampling,
+    scatter,
+    sort_edge_index,
+)
+from torch_geometric.utils.num_nodes import maybe_num_nodes
 
 
 def shuffle_node(
@@ -237,3 +245,160 @@ def add_random_edge(
     edge_index = torch.cat([edge_index, edge_index_to_add], dim=1)
 
     return edge_index, edge_index_to_add
+
+
+def degree_preserving_rewire(
+    edge_index: Tensor,
+    num_swaps: Optional[int] = None,
+    undirected: Optional[bool] = None,
+    forbidden_edge_index: Optional[Tensor] = None,
+    num_nodes: Optional[int] = None,
+) -> Tensor:
+    r"""Randomly rewires edges to keep every node's degree or, in a directed
+    graph, its in-degree and out-degree.
+
+    Each step independently picks two edges and tries a double-edge swap
+    (Maslov and Sneppen, 2002, `"Specificity and Stability in Topology of
+    Protein Networks" <https://arxiv.org/abs/cond-mat/0205380>`_). For
+    undirected edges, the two possible pairings are equally likely. If the same
+    edge is picked twice or the swap would make a self-loop, duplicate edge or
+    forbidden edge, the graph stays the same. Counting these steps gives the
+    chain a uniform stationary distribution over the graphs it can reach
+    (Fosdick et al., 2018, `"Configuring Random Graph Models with Fixed Degree
+    Sequences" <https://arxiv.org/abs/1608.00607>`_). A finite run does not
+    have to be uniform.
+
+    The input must have no duplicate edges and at least two non-loop edges
+    (counting each undirected pair once). Existing self-loops are left intact.
+    Swaps run on CPU and use PyTorch's global random number generator. The
+    returned edges are sorted and on the same device as the input. Edge
+    attributes are not carried over.
+
+    .. note::
+
+        Lower accuracy after training on rewired edges mixes what the real
+        edges give with what the random edges take away. Training the same
+        model without edges separates the two (Duggireddy, 2026, `"Dependence
+        Is Not Advantage: What Edge Randomization Measures in GNNs"
+        <https://doi.org/10.83249/qxmf-k129>`_).
+
+    Args:
+        edge_index (LongTensor): The edge indices.
+        num_swaps (int, optional): The non-negative number of attempted swaps.
+            If not supplied, it attempts ten swaps per non-loop edge, counting
+            each undirected pair once. (default: :obj:`None`)
+        undirected (bool, optional): If :obj:`True`, the input and output
+            contain both directions of each undirected edge. If :obj:`None`,
+            detects this automatically with
+            :meth:`~torch_geometric.utils.is_undirected`.
+            (default: :obj:`None`)
+        forbidden_edge_index (LongTensor, optional): Pairs that must not be
+            edges. In undirected mode, either orientation rules out the pair.
+            Must not contain a non-loop edge present in :attr:`edge_index`.
+            (default: :obj:`None`)
+        num_nodes (int, optional): The number of nodes, *i.e.*
+            :obj:`max_val + 1` of :attr:`edge_index` if not given.
+            (default: :obj:`None`)
+
+    :rtype: :class:`LongTensor`
+
+    Examples:
+        >>> edge_index = torch.tensor([[0, 1, 2, 3], [1, 0, 3, 2]])
+        >>> out = degree_preserving_rewire(edge_index)
+        >>> torch.equal(out[0].bincount(), edge_index[0].bincount())
+        True
+    """
+    device = edge_index.device
+    edge_index = edge_index.to(device='cpu', dtype=torch.long)
+    inferred_num_nodes = maybe_num_nodes(edge_index)
+    if num_nodes is None:
+        num_nodes = inferred_num_nodes
+    elif num_nodes < inferred_num_nodes:
+        raise ValueError("'num_nodes' is smaller than the number of nodes in "
+                         "'edge_index'")
+
+    pairs = list(zip(*edge_index.tolist()))
+    if len(set(pairs)) != len(pairs):
+        raise ValueError("'edge_index' contains duplicate edges; use "
+                         "'coalesce' to remove them")
+
+    if undirected is None:
+        undirected = is_undirected(edge_index, num_nodes=num_nodes)
+    elif undirected and not is_undirected(edge_index, num_nodes=num_nodes):
+        raise ValueError("'edge_index' must be undirected when 'undirected' "
+                         "is True")
+
+    edges = [(a, b) for a, b in pairs if a != b and (not undirected or a < b)]
+    num_edges = len(edges)
+    if num_edges < 2:
+        raise ValueError("'edge_index' needs at least two swappable edges")
+    if num_swaps is None:
+        num_swaps = 10 * num_edges
+    elif num_swaps < 0:
+        raise ValueError("'num_swaps' must be non-negative")
+
+    forbidden = set()
+    if forbidden_edge_index is not None:
+        for a, b in zip(*forbidden_edge_index.tolist()):
+            if a == b or not (0 <= a < num_nodes and 0 <= b < num_nodes):
+                continue
+            if undirected and b < a:
+                a, b = b, a
+            forbidden.add(a * num_nodes + b)
+
+    _swap_edges(edges, num_swaps, undirected, forbidden, num_nodes)
+
+    if undirected:
+        edges += [(b, a) for a, b in edges]
+    edges += [(a, b) for a, b in pairs if a == b]
+    out = torch.tensor(edges, dtype=torch.long, device='cpu').t()
+    return sort_edge_index(out, num_nodes=num_nodes).to(device)
+
+
+def _swap_edges(
+    edges: List[Tuple[int, int]],
+    num_swaps: int,
+    undirected: bool,
+    forbidden: Set[int],
+    num_nodes: int,
+) -> None:
+    present = {a * num_nodes + b for a, b in edges}
+    if not present.isdisjoint(forbidden):
+        raise ValueError("'forbidden_edge_index' contains a non-loop edge "
+                         "from 'edge_index'")
+
+    num_edges = len(edges)
+    # Draw proposals in chunks, but check each proposal against the current
+    # graph.
+    chunk_size = 2**16
+    for start in range(0, num_swaps, chunk_size):
+        steps = min(chunk_size, num_swaps - start)
+        left, right = torch.randint(num_edges, (2, steps),
+                                    device='cpu').tolist()
+        flips: Iterable[int]
+        if undirected:
+            flips = torch.randint(2, (steps, ), device='cpu').tolist()
+        else:
+            flips = repeat(0, steps)
+
+        for i, j, flip in zip(left, right, flips):
+            if i == j:
+                continue
+            a, b = edges[i]
+            c, d = edges[j]
+            # Reverse the second edge to propose the other undirected pairing.
+            p, q = (c, d) if flip else (d, c)
+            if a == p or q == b:
+                continue
+            u, v = (p, a) if undirected and p < a else (a, p)
+            w, x = (b, q) if undirected and b < q else (q, b)
+            first, second = u * num_nodes + v, w * num_nodes + x
+            if (first in present or second in present or first in forbidden
+                    or second in forbidden):
+                continue
+
+            present.remove(a * num_nodes + b)
+            present.remove(c * num_nodes + d)
+            present.add(first)
+            present.add(second)
+            edges[i], edges[j] = (u, v), (w, x)
