@@ -2,7 +2,7 @@ Managing Experiments with GraphGym
 ==================================
 
 GraphGym is a platform for **designing and evaluating Graph Neural Networks (GNNs)**, as originally proposed in the `"Design Space for Graph Neural Networks" <https://arxiv.org/abs/2011.08843>`__ paper.
-We now officially support GraphGym as part of of :pyg:`PyG`.
+We now officially support GraphGym as part of :pyg:`PyG`.
 
 .. warning::
 
