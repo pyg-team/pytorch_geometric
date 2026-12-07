@@ -179,16 +179,14 @@ def test_held_out_positives_stay_out_of_negatives():
         num_nodes=20,
     )
     known_pairs = set(zip(known[0].tolist(), known[1].tolist()))
-    message = set(zip(
-        train_data.edge_index[0].tolist(),
-        train_data.edge_index[1].tolist(),
-    ))
+    message = set(
+        zip(
+            train_data.edge_index[0].tolist(),
+            train_data.edge_index[1].tolist(),
+        ))
     supervised = train_data.edge_label_index[:, train_data.edge_label.bool()]
-    held_out = [
-        (int(a), int(b))
-        for a, b in supervised.t().tolist()
-        if (int(a), int(b)) not in message
-    ]
+    held_out = [(int(a), int(b)) for a, b in supervised.t().tolist()
+                if (int(a), int(b)) not in message]
     assert held_out
     for src_id, dst_id in held_out:
         assert (src_id, dst_id) in known_pairs
@@ -366,8 +364,8 @@ def test_ncn_local_subgraph():
     assert torch.equal(full, x[2].view(1, -1))
 
     subset = torch.tensor([0, 1, 2, 3])
-    sub_edge_index, local_pairs = _local_subgraph(
-        subset, edge_index, pairs, num_nodes)
+    sub_edge_index, local_pairs = _local_subgraph(subset, edge_index, pairs,
+                                                  num_nodes)
     local = common_neighbor_pool(x[subset], sub_edge_index, local_pairs)
     assert torch.equal(local, full)
     assert int(local_pairs.max()) < subset.numel()
@@ -381,7 +379,7 @@ def test_ncn_local_subgraph():
 
     # A sampled subgraph that missed the common neighbor has a zero pool.
     ends = torch.tensor([0, 1])
-    budget_edge_index, budget_pairs = _local_subgraph(
-        ends, edge_index, pairs, num_nodes)
+    budget_edge_index, budget_pairs = _local_subgraph(ends, edge_index, pairs,
+                                                      num_nodes)
     budget = common_neighbor_pool(x[ends], budget_edge_index, budget_pairs)
     assert torch.equal(budget, torch.zeros(1, 2))

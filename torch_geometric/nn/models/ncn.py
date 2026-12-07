@@ -167,11 +167,11 @@ def common_neighbor_pool(
     pair_idx = pair_idx.repeat_interleave(expand_deg, output_size=total)
     exclusive = torch.cumsum(expand_deg, dim=0) - expand_deg
     offsets = torch.arange(total, device=x.device)
-    offsets = offsets - exclusive.repeat_interleave(
-        expand_deg, output_size=total)
-    neighbors = col[rowptr[expand].repeat_interleave(expand_deg,
-                                                     output_size=total) +
-                    offsets]
+    offsets = offsets - exclusive.repeat_interleave(expand_deg,
+                                                    output_size=total)
+    neighbors = col[
+        rowptr[expand].repeat_interleave(expand_deg, output_size=total) +
+        offsets]
     matched = _hits_in_sorted_slices(
         col,
         neighbors,
