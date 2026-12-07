@@ -153,3 +153,24 @@ def test_from_relbench_no_features():
     assert data['items'].num_nodes == 3
     # No numeric feature columns (name is string, id is pkey):
     assert not hasattr(data['items'], 'x') or data['items'].x is None
+
+
+@withPackage('relbench')
+def test_from_relbench_time_units():
+    # pandas 3 stores datetimes in microseconds by default; every unit must
+    # give Unix seconds.
+    import pandas as pd
+    from relbench.base import Database, Table
+
+    dates = pd.to_datetime(
+        ['1970-01-02 00:00', '2000-01-01 00:00', '2010-06-15 12:00'])
+    expected = torch.tensor([86400, 946684800, 1276603200])
+    for unit in ['s', 'ms', 'us', 'ns']:
+        df = pd.DataFrame({
+            'id': [0, 1, 2],
+            'time': dates.as_unit(unit),
+        })
+        table = Table(df=df, fkey_col_to_pkey_table={}, pkey_col='id',
+                      time_col='time')
+        data = from_relbench(Database(table_dict={'events': table}))
+        assert torch.equal(data['events'].time, expected), unit
