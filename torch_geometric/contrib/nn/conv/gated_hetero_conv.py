@@ -96,7 +96,8 @@ class GatedHeteroConv(HeteroConv):
     def sample_gates(self) -> Optional[Tensor]:
         r"""Draws the switch values, of shape :obj:`[num_gated]` (random in
         training, 0/1 in evaluation), or :obj:`None` without gated
-        relations."""
+        relations.
+        """
         return None if self.gate is None else self.gate()
 
     def open_edge_types(
@@ -105,7 +106,8 @@ class GatedHeteroConv(HeteroConv):
     ) -> List[EdgeType]:
         r"""The gated edge types whose switch is not 0 in
         :obj:`gate_values` (by default, the evaluation-mode switches), so a
-        caller can skip building the edges of closed ones (Eq. 18)."""
+        caller can skip building the edges of closed ones (Eq. 18).
+        """
         if self.gate is None:
             return []
         if gate_values is None:
@@ -118,7 +120,8 @@ class GatedHeteroConv(HeteroConv):
 
     def l0_penalty(self) -> Tensor:
         r"""The expected number of open switches
-        :math:`\sum_k \mathbb{E}\|g_k\|_0`, a differentiable scalar."""
+        :math:`\sum_k \mathbb{E}\|g_k\|_0`, a differentiable scalar.
+        """
         if self.gate is None:
             return torch.zeros(())
         return self.gate.l0_penalty()

@@ -3,26 +3,22 @@ from typing import Any, Callable, Dict, List, Optional
 import torch
 from torch import Tensor
 
-from torch_geometric.contrib.nn.models.edge_injection import (
-    BehavioralEdges,
-    KNNEdges,
-    TwoHopEdges,
-)
-from torch_geometric.contrib.nn.models.hard_concrete import HardConcreteGate
-from torch_geometric.contrib.nn.models.relational_filter import (
-    RelationalFilter, )
-from torch_geometric.contrib.nn.models.variational_bottleneck import (
-    VariationalBottleneck, )
 from torch_geometric.nn import MLP, LayerNorm, SAGEConv
 from torch_geometric.nn.conv import MessagePassing
 from torch_geometric.nn.module_dict import ModuleDict
 from torch_geometric.typing import EdgeType, NodeType
 
+from .edge_injection import BehavioralEdges, KNNEdges, TwoHopEdges
+from .hard_concrete import HardConcreteGate
+from .relational_filter import RelationalFilter
+from .variational_bottleneck import VariationalBottleneck
+
 
 def default_conv(edge_type: EdgeType, channels: int,
                  injected: bool) -> MessagePassing:
     r"""A :class:`~torch_geometric.nn.conv.SAGEConv` per relation; injected
-    relations carry neighbor messages only (no root weight or bias)."""
+    relations carry neighbor messages only (no root weight or bias).
+    """
     if injected:
         return SAGEConv((channels, channels), channels, root_weight=False,
                         bias=False)
@@ -200,7 +196,8 @@ class StructuralOptimizer(torch.nn.Module):
         only: Optional[set] = None,
     ) -> Dict[EdgeType, Tensor]:
         r"""The edges of every per-batch template, or of those in
-        :obj:`only`."""
+        :obj:`only`.
+        """
         num_nodes_dict = {nt: x.size(0) for nt, x in x_dict.items()}
         out = {}
         for template in self.templates:
@@ -276,7 +273,8 @@ class StructuralOptimizer(torch.nn.Module):
 
     def structural_loss(self) -> Tensor:
         r"""The penalty of Eq. 21 for the last forward pass, a
-        differentiable scalar (0 with every step off)."""
+        differentiable scalar (0 with every step off).
+        """
         loss = self.head.lins[0].weight.new_zeros(())
         if self.filter is not None:
             col, table = self.filter.l0_penalties()
