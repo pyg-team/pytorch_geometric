@@ -1,4 +1,5 @@
 import math
+import warnings
 
 import pytest
 import torch
@@ -16,10 +17,9 @@ def make_inputs(num_nodes=64, dim=16, seed=0, dtype=torch.float64):
 
 def test_repr():
     loss = KnowledgeCompressionLoss()
-    assert repr(
-        loss
-    ) == (f"KnowledgeCompressionLoss(lambda_kl={loss.lambda_kl}, "
-          f"eps={loss.eps})")
+    assert repr(loss) == (
+        f"KnowledgeCompressionLoss(lambda_kl={loss.lambda_kl}, "
+        f"eps={loss.eps})")
 
 
 def test_perfect_alignment():
@@ -153,7 +153,7 @@ def test_gradients_flow_to_purified_embeddings():
 
 
 def test_gradcheck_closed_form():
-    p, t = make_inputs(num_nodes=12, dim=5)
+    p, t = make_inputs(num_nodes=32, dim=5)
     p.requires_grad_(True)
     loss = KnowledgeCompressionLoss(lambda_kl=1.0)
     assert torch.autograd.gradcheck(lambda x: loss(x, t), (p, ))
@@ -197,3 +197,14 @@ def test_input_validation():
         KnowledgeCompressionLoss(lambda_kl=-1.0)
     with pytest.raises(ValueError, match="eps"):
         KnowledgeCompressionLoss(eps=0.0)
+
+
+def test_small_pool_warning():
+    loss = KnowledgeCompressionLoss()
+    p, t = make_inputs(num_nodes=64, dim=4)
+    with pytest.warns(UserWarning, match="only 31 nodes"):
+        loss(p, t, index=torch.arange(31))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        loss(p, t, index=torch.arange(32))
+        KnowledgeCompressionLoss(lambda_kl=0.0)(p, t, index=torch.arange(1))

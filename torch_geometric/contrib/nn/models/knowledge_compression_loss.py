@@ -5,6 +5,7 @@ Equations (4)-(6) and (10)-(11) describe the instance-level and
 distribution-level alignment terms.
 """
 
+import warnings
 from typing import Optional, Tuple, Union
 
 import torch
@@ -31,6 +32,13 @@ class KnowledgeCompressionLoss(nn.Module):
     the frozen LLM text embeddings, and the diagonal Gaussian moments are
     estimated empirically over the alignment pool.
 
+    .. note::
+        The instance term sums squared errors over feature dimensions and
+        averages over nodes, so it equals
+        :obj:`text_dim * F.mse_loss(p[index], t[index])`. Expect loss values
+        roughly :obj:`text_dim` times larger than :obj:`F.mse_loss` would
+        give, and scale learning rates or loss weights accordingly.
+
     Arguments:
         lambda_kl (float, optional): Weight of the distribution-level KL
             regularizer. Setting it to ``0.0`` recovers the pure instance-level
@@ -41,8 +49,12 @@ class KnowledgeCompressionLoss(nn.Module):
 
     Example:
         >>> loss_fn = KnowledgeCompressionLoss()
-        >>> p, t = torch.randn(8, 768), torch.randn(8, 768)
+        >>> p, t = torch.randn(256, 768), torch.randn(256, 768)
         >>> loss_fn(p, t).shape
+        torch.Size([])
+        >>> # Align only nodes that have text; p and t stay full-size.
+        >>> train_mask = torch.arange(256) < 160
+        >>> loss_fn(p, t, index=train_mask).shape
         torch.Size([])
     """
     def __init__(self, lambda_kl: float = 1e-3, eps: float = 1e-6) -> None:
@@ -103,10 +115,22 @@ class KnowledgeCompressionLoss(nn.Module):
                 :math:`\mathbf{t}_i \in \mathbb{R}^{d_t}`. Shape
                 :obj:`[num_nodes, text_dim]`. These act as fixed supervision
                 targets, so detach them if they carry gradients you do not
-                want to backpropagate through.
+                want to backpropagate through. Both terms depend on the scale
+                of :obj:`t`, and the purifier learns to match that scale.
+                L2-normalize :obj:`t` (:obj:`F.normalize(t, dim=-1)`) when it
+                comes from an encoder meant for cosine similarity (e.g.
+                sentence-transformers) or when its norms are large or vary
+                across nodes (e.g. pooled LLM hidden states). Keep it
+                unnormalized only if its scale carries meaning and its norms
+                are already close to 1.
             index (torch.Tensor, optional): Indices or boolean mask of the
                 alignment set :math:`A` (also used as the moment-estimation
-                pool :math:`S`). (default: :obj:`None`)
+                pool :math:`S`). The KL term estimates per-dimension means and
+                variances over this set, so use at least 128 nodes per call
+                (full batch, or large mini-batches). With fewer than 32 nodes
+                the variance estimates collapse toward :obj:`eps` and the
+                total loss explodes: with a single node it can be hundreds of
+                times its full-batch value. (default: :obj:`None`)
             return_parts (bool, optional): If set to :obj:`True`, also returns
                 the two unweighted components
                 :math:`(\mathcal{L}_{\textrm{inst}}, D_{\textrm{KL}})`.
@@ -131,6 +155,15 @@ class KnowledgeCompressionLoss(nn.Module):
             t = t[index]
         if p.size(0) == 0:
             raise ValueError("The alignment set cannot be empty")
+
+        if self.lambda_kl > 0 and p.size(0) < 32:
+            warnings.warn(
+                f"The alignment set has only {p.size(0)} nodes. The KL term "
+                f"needs at least 32 (128 recommended) to estimate variances, "
+                f"so the loss will be dominated by noise. Use larger batches "
+                f"or set 'lambda_kl=0.0'.",
+                stacklevel=2,
+            )
 
         instance_loss = self.instance_loss(p, t)
         # Skip moment computation when the regularizer is disabled, so the
