@@ -51,7 +51,7 @@ def test_basic(dtype, device):
     assert str(adj).startswith('EdgeIndex([[0, 1, 1, 2],\n'
                                '           [1, 0, 2, 1]], ')
     assert 'sparse_size=(3, 3), nnz=4' in str(adj)
-    assert (f"device='{device}'" in str(adj)) == adj.is_cuda
+    assert (f"device='{device}'" in str(adj)) == (adj.device.type != 'cpu')
     assert (f'dtype={dtype}' in str(adj)) == (dtype != torch.long)
 
     assert adj.dtype == dtype
@@ -111,17 +111,18 @@ def test_sparse_tensor(dtype, device):
     assert out.sparse_size() == (3, 3)
     assert out._indptr is None
 
-    out = EdgeIndex(adj.to_sparse_csr())
-    assert out.equal(adj)
-    assert out.sort_order == 'row'
-    assert out.sparse_size() == (3, 3)
-    assert out._indptr.equal(tensor([0, 1, 3, 4], device=device))
+    if device.type in ('cpu', 'cuda'):
+        out = EdgeIndex(adj.to_sparse_csr())
+        assert out.equal(adj)
+        assert out.sort_order == 'row'
+        assert out.sparse_size() == (3, 3)
+        assert out._indptr.equal(tensor([0, 1, 3, 4], device=device))
 
-    out = EdgeIndex(adj.to_sparse_csc())
-    assert out.equal(adj.sort_by('col')[0])
-    assert out.sort_order == 'col'
-    assert out.sparse_size() == (3, 3)
-    assert out._indptr.equal(tensor([0, 1, 3, 4], device=device))
+        out = EdgeIndex(adj.to_sparse_csc())
+        assert out.equal(adj.sort_by('col')[0])
+        assert out.sort_order == 'col'
+        assert out.sparse_size() == (3, 3)
+        assert out._indptr.equal(tensor([0, 1, 3, 4], device=device))
 
 
 def test_set_tuple_item():

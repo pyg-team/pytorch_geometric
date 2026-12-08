@@ -25,7 +25,7 @@ def test_basic(dtype, device):
 
     assert str(index).startswith('Index([0, 1, 1, 2], ')
     assert 'dim_size=3' in str(index)
-    assert (f"device='{device}'" in str(index)) == index.is_cuda
+    assert (f"device='{device}'" in str(index)) == (index.device.type != 'cpu')
     assert (f'dtype={dtype}' in str(index)) == (dtype != torch.long)
 
     assert index.dtype == dtype

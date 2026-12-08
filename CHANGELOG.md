@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Added core TPU (`PrivateUse1`) accelerator support: `torch_geometric.is_tpu_available()`, TPU auto-detection in `torch_geometric.device('auto')`, `@onlyTPU` and TPU targets in `@withDevice`, and TPU-safe `EdgeIndex`/`Index` formatting and sparse-layout guards
 - Added `torch_geometric.contrib.nn.models.MGNAN` (M-GNAN, an extension of `GNAN` to multivariate shape functions) model plus an example ([#10371](https://github.com/pyg-team/pytorch_geometric/pull/10371))
 
 ### Changed
