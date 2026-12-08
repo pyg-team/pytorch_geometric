@@ -10,7 +10,12 @@ from .edge_index import EdgeIndex
 from .hash_tensor import HashTensor
 from .seed import seed_everything
 from .home import get_home_dir, set_home_dir
-from .device import is_mps_available, is_xpu_available, device
+from .device import (
+    is_mps_available,
+    is_tpu_available,
+    is_xpu_available,
+    device,
+)
 from .isinstance import is_torch_instance
 from .debug import is_debug_enabled, debug, set_debug
 
@@ -45,6 +50,7 @@ __all__ = [
     'is_in_onnx_export',
     'safe_onnx_export',
     'is_mps_available',
+    'is_tpu_available',
     'is_xpu_available',
     'device',
     'is_torch_instance',

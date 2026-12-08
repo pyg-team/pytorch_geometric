@@ -25,6 +25,15 @@ def is_xpu_available() -> bool:
         return False
 
 
+def is_tpu_available() -> bool:
+    r"""Returns a bool indicating if TPU is currently available."""
+    if hasattr(torch, 'accelerator'):
+        acc = torch.accelerator.current_accelerator(check_available=True)
+        return acc is not None and acc.type == 'tpu'
+    tpu = getattr(torch, 'tpu', None)
+    return tpu is not None and bool(tpu.is_available())
+
+
 def device(device: Any) -> torch.device:
     r"""Returns a :class:`torch.device`.
 
@@ -39,4 +48,6 @@ def device(device: Any) -> torch.device:
         return torch.device('mps')
     if is_xpu_available():
         return torch.device('xpu')
+    if is_tpu_available():
+        return torch.device('tpu')
     return torch.device('cpu')
