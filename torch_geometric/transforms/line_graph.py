@@ -32,15 +32,12 @@ class LineGraph(BaseTransform):
         force_directed (bool, optional): If set to :obj:`True`, the graph will
             be always treated as a directed graph. (default: :obj:`False`)
         non_backtracking (bool, optional): If set to :obj:`True` on a directed
-            graph, excludes transitions from edge :obj:`(u, v)` to 
+            graph, excludes transitions from edge :obj:`(u, v)` to
             :obj:`(v, u)` that immediately backtrack to the source node.
             (default: :obj:`False`)
     """
-    def __init__(
-        self, 
-        force_directed: bool = False, 
-        non_backtracking: bool = False
-    ) -> None:
+    def __init__(self, force_directed: bool = False,
+                 non_backtracking: bool = False) -> None:
         self.force_directed = force_directed
         self.non_backtracking = non_backtracking
 
