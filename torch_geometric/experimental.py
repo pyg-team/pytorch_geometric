@@ -7,6 +7,7 @@ import torch
 # TODO (matthias) This file currently requires manual imports to let
 # TorchScript work on decorated functions. Not totally sure why :(
 from torch_geometric.utils import *  # noqa
+from torch_geometric.utils.functions import index_to_size, to_int  # noqa
 
 __experimental_flag__: Dict[str, bool] = {
     'disable_dynamic_shapes': False,

@@ -7,6 +7,7 @@ from torch import Tensor
 import torch_geometric
 from torch_geometric import EdgeIndex
 from torch_geometric.typing import EdgeType, NodeType, SparseTensor
+from torch_geometric.utils.functions import index_to_size
 
 
 def maybe_num_nodes(
@@ -29,7 +30,7 @@ def maybe_num_nodes(
             ])
             return tmp.max() + 1  # type: ignore
 
-        return int(edge_index.max()) + 1 if edge_index.numel() > 0 else 0
+        return index_to_size(edge_index)
     elif isinstance(edge_index, tuple):
         return max(
             int(edge_index[0].max()) + 1 if edge_index[0].numel() > 0 else 0,

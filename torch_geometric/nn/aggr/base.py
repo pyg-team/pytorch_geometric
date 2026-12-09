@@ -3,8 +3,10 @@ from typing import Final, Optional, Tuple
 import torch
 from torch import Tensor
 
+from torch_geometric import is_compiling
 from torch_geometric.experimental import disable_dynamic_shapes
 from torch_geometric.utils import scatter, segment, to_dense_batch
+from torch_geometric.utils.functions import index_to_size
 
 
 class Aggregation(torch.nn.Module):
@@ -125,13 +127,13 @@ class Aggregation(torch.nn.Module):
                                  f"'{ptr.numel() - 1}')")
 
         if index is not None and dim_size is None:
-            dim_size = int(index.max()) + 1 if index.numel() > 0 else 0
+            dim_size = index_to_size(index)
 
         try:
             return super().__call__(x, index=index, ptr=ptr, dim_size=dim_size,
                                     dim=dim, **kwargs)
         except (IndexError, RuntimeError) as e:
-            if index is not None:
+            if index is not None and not is_compiling():
                 if index.numel() > 0 and dim_size <= int(index.max()):
                     raise ValueError(f"Encountered invalid 'dim_size' (got "
                                      f"'{dim_size}' but expected "
@@ -151,6 +153,8 @@ class Aggregation(torch.nn.Module):
                 "Aggregation requires 'index' to be specified")
 
     def assert_sorted_index(self, index: Optional[Tensor]):
+        if is_compiling():  # Avoid data-dependent control flow.
+            return
         if index is not None and not torch.all(index[:-1] <= index[1:]):
             raise ValueError("Can not perform aggregation since the 'index' "
                              "tensor is not sorted. Specifically, if you use "

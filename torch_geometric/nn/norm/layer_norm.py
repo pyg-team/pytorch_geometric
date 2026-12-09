@@ -8,6 +8,7 @@ from torch.nn import Parameter
 from torch_geometric.nn.inits import ones, zeros
 from torch_geometric.typing import OptTensor
 from torch_geometric.utils import degree, scatter
+from torch_geometric.utils.functions import to_int
 
 
 class LayerNorm(torch.nn.Module):
@@ -86,7 +87,7 @@ class LayerNorm(torch.nn.Module):
 
             else:
                 if batch_size is None:
-                    batch_size = int(batch.max()) + 1
+                    batch_size = to_int(batch.max()) + 1
 
                 norm = degree(batch, batch_size, dtype=x.dtype).clamp_(min=1)
                 norm = norm.mul_(x.size(-1)).view(-1, 1)

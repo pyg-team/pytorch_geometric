@@ -226,19 +226,26 @@ class RGCNConv(MessagePassing):
             # to determine whether `segment_matmul` can speed up computation
             # given the observed input sizes:
             if use_segment_matmul is None:
-                segment_count = scatter(torch.ones_like(edge_type), edge_type,
-                                        dim_size=self.num_relations)
+                use_segment_matmul = False
 
-                self._use_segment_matmul_heuristic_output = (
-                    torch_geometric.backend.use_segment_matmul_heuristic(
-                        num_segments=self.num_relations,
-                        max_segment_size=int(segment_count.max()),
-                        in_channels=self.weight.size(1),
-                        out_channels=self.weight.size(2),
-                    ))
+                # `segment_matmul` is never used during compilation, so we
+                # can skip the data-dependent heuristic in this case:
+                if not is_compiling():
+                    segment_count = scatter(torch.ones_like(edge_type),
+                                            edge_type,
+                                            dim_size=self.num_relations)
 
-                assert self._use_segment_matmul_heuristic_output is not None
-                use_segment_matmul = self._use_segment_matmul_heuristic_output
+                    self._use_segment_matmul_heuristic_output = (
+                        torch_geometric.backend.use_segment_matmul_heuristic(
+                            num_segments=self.num_relations,
+                            max_segment_size=int(segment_count.max()),
+                            in_channels=self.weight.size(1),
+                            out_channels=self.weight.size(2),
+                        ))
+
+                    heuristic_out = self._use_segment_matmul_heuristic_output
+                    assert heuristic_out is not None
+                    use_segment_matmul = heuristic_out
 
             if (use_segment_matmul and torch_geometric.typing.WITH_SEGMM
                     and not is_compiling() and self.num_bases is None

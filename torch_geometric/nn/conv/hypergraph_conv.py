@@ -10,6 +10,7 @@ from torch_geometric.nn.conv import MessagePassing
 from torch_geometric.nn.dense.linear import Linear
 from torch_geometric.nn.inits import glorot, zeros
 from torch_geometric.utils import scatter, softmax
+from torch_geometric.utils.functions import index_to_size
 
 
 class HypergraphConv(MessagePassing):
@@ -153,9 +154,7 @@ class HypergraphConv(MessagePassing):
         num_nodes = x.size(0)
 
         if num_edges is None:
-            num_edges = 0
-            if hyperedge_index.numel() > 0:
-                num_edges = int(hyperedge_index[1].max()) + 1
+            num_edges = index_to_size(hyperedge_index[1])
 
         if hyperedge_weight is None:
             hyperedge_weight = x.new_ones(num_edges)

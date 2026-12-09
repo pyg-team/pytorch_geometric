@@ -6,7 +6,7 @@ from torch import Tensor
 import torch_geometric.typing
 from torch_geometric import is_compiling, is_in_onnx_export, warnings
 from torch_geometric.typing import torch_scatter
-from torch_geometric.utils.functions import cumsum
+from torch_geometric.utils.functions import cumsum, index_to_size
 
 warnings.filterwarnings('ignore', '.*is in beta and the API may change.*')
 
@@ -45,7 +45,7 @@ def scatter(
                          f"{src.dim() - 1} (got {dim})")
 
     if dim_size is None:
-        dim_size = int(index.max()) + 1 if index.numel() > 0 else 0
+        dim_size = index_to_size(index)
 
     # For now, we maintain various different code paths, based on whether
     # the input requires gradients and whether it lays on the CPU/GPU.
@@ -162,7 +162,7 @@ def scatter_argmax(
     assert src.numel() == index.numel()
 
     if dim_size is None:
-        dim_size = int(index.max()) + 1 if index.numel() > 0 else 0
+        dim_size = index_to_size(index)
 
     if not is_in_onnx_export():
         res = src.new_empty(dim_size)
