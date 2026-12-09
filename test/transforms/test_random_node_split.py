@@ -157,3 +157,18 @@ def test_random_node_split_on_hetero_data():
     assert data['paper'].train_mask.sum() == 500
     assert data['paper'].val_mask.sum() == 500
     assert data['paper'].test_mask.sum() == 1000
+
+
+@pytest.mark.parametrize('kwargs', [
+    dict(num_val=-1),
+    dict(num_test=-1),
+    dict(num_val=-0.1),
+    dict(num_test=1.1),
+    dict(num_splits=0),
+    dict(num_train_per_class=-1),
+])
+def test_random_node_split_invalid_arguments(kwargs):
+    # Negative counts used to be accepted and, via negative slicing of the
+    # permutation, produced overlapping train/val/test masks:
+    with pytest.raises(ValueError):
+        RandomNodeSplit(**kwargs)
