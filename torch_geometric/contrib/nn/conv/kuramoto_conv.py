@@ -182,7 +182,9 @@ class KuramotoConv(MessagePassing):
     which is slow and needs memory quadratic in the number of nodes
     (*e.g.*, 107 GiB on :obj:`ogbn-arxiv`), such that :obj:`edge_index` or
     :class:`torch_sparse.SparseTensor` inputs are preferable for training on
-    large graphs.
+    large graphs. PyTorch also cannot backpropagate to the values of
+    compressed (CSR or CSC) matrices with duplicate entries; coalesce such
+    matrices first, or pass :obj:`edge_index` and :obj:`edge_weight` instead.
 
     If :obj:`mean_field=True`, the coupling term is replaced by the
     mean-field formulation of the official implementation

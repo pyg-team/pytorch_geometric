@@ -740,7 +740,12 @@ def test_kuramoto_conv_duplicate_edges(attention, mean_field, add_self_loops):
             adj = torch.sparse_coo_tensor(index_t, weight, (4, 4))
             value = None
         elif layout == 'csr':
-            adj, value = to_csr_with_duplicates(edge_index, weight, 4), None
+            # PyTorch cannot backpropagate to the values of a compressed
+            # sparse matrix with duplicate entries (its backward coalesces
+            # them), so the weight gradient is only compared for the other
+            # layouts:
+            adj = to_csr_with_duplicates(edge_index, weight.detach(), 4)
+            value = None
         else:  # Not coalesced:
             adj = SparseTensor(row=index_t[0], col=index_t[1], value=weight,
                                sparse_sizes=(4, 4))
@@ -748,7 +753,7 @@ def test_kuramoto_conv_duplicate_edges(attention, mean_field, add_self_loops):
         out = conv(x_, adj, value)
 
         inputs = [x_] + list(conv.parameters())
-        if not attention:
+        if not attention and layout != 'csr':
             inputs.append(weight)
         outs.append(out)
         grads.append(torch.autograd.grad(out.sin().sum(), inputs))
