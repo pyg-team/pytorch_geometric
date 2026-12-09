@@ -47,6 +47,9 @@ class KuramotoGNN(torch.nn.Module):
         <https://github.com/pyg-team/pytorch_geometric/blob/master/examples/
         contrib/kuramoto_gnn.py>`_.
 
+    For choosing solver settings and checking step-size convergence, see
+    :class:`~torch_geometric.contrib.nn.conv.KuramotoConv`.
+
     Args:
         in_channels (int): Size of each input sample, or :obj:`-1` to derive
             the size from the first input(s) to the forward method.

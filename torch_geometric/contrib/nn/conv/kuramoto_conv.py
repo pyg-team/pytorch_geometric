@@ -208,6 +208,40 @@ class KuramotoConv(MessagePassing):
         <https://github.com/pyg-team/pytorch_geometric/blob/master/examples/
         contrib/kuramoto_gnn.py>`_.
 
+    **Choosing the solver settings.** :obj:`method="rk4"` with
+    :obj:`step_size=1.0` and :obj:`coupling=1.0` is the tested default: on
+    Cora and Actor, halving :obj:`step_size` changed test accuracy by about
+    0.1 points or less, and with the default softmax attention,
+    :obj:`"euler"`, :obj:`"rk4"` and :obj:`"dopri5"` gave similar accuracy on
+    Cora. Fixed-step solvers can become inaccurate when
+    :obj:`coupling * step_size` is large, silently degrading training. In an
+    observation from one exploratory check on Cora (not a guarantee),
+    :obj:`coupling=4.0` with :obj:`step_size=1.0` failed to fit the training
+    nodes, whereas :obj:`step_size=0.5` trained normally. With
+    :obj:`normalize_over="source"`, incoming weights are unnormalized and
+    fixed-step solvers need much smaller steps (on Cora, Euler needed
+    :obj:`step_size=0.1` at :obj:`time=8.0`, and accuracy at :obj:`time=4.0`
+    was non-monotone in :obj:`step_size`). To check convergence, retrain or
+    re-evaluate with half the :obj:`step_size` and compare, or use an adaptive
+    solver such as :obj:`method="dopri5"` (requires :obj:`torchdiffeq`) with
+    tolerances passed through :obj:`solver_kwargs`:
+
+    .. code-block:: python
+
+        model = KuramotoGNN(in_channels, 64, num_classes, time=8.0,
+                            step_size=1.0)
+        ...  # train
+        fine = KuramotoGNN(in_channels, 64, num_classes, time=8.0,
+                           step_size=0.5)
+        fine.load_state_dict(model.state_dict())
+        model.eval()
+        fine.eval()
+        with torch.no_grad():
+            agree = (model(x, edge_index).argmax(-1) ==
+                     fine(x, edge_index).argmax(-1)).float().mean()
+
+    An :obj:`agree` close to :obj:`1.0` means the step size is small enough.
+
     Args:
         in_channels (int): Size of each input sample.
         coupling (float, optional): The coupling strength :math:`K`.
