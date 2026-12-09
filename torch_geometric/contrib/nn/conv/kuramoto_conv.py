@@ -116,10 +116,13 @@ class KuramotoConv(MessagePassing):
 
     .. math::
         a_{i,j} = \frac{1}{H} \sum_{h=1}^H \textrm{softmax}_j \left(
-        \frac{(\mathbf{W}^{(h)}_Q \mathbf{x}_i(0))^{\top}
-        (\mathbf{W}^{(h)}_K \mathbf{x}_j(0))}{\sqrt{d}} \right),
+        \frac{(\mathbf{W}^{(h)}_Q \mathbf{x}_i(0) + \mathbf{b}^{(h)}_Q)^{\top}
+        (\mathbf{W}^{(h)}_K \mathbf{x}_j(0) + \mathbf{b}^{(h)}_K)}{\sqrt{d}}
+        \right),
 
-    where :math:`d` denotes the number of attention channels per head.
+    where :math:`d` denotes the number of attention channels per head, and
+    :math:`\mathbf{b}^{(h)}_Q` and :math:`\mathbf{b}^{(h)}_K` are the biases
+    of the query and key projections.
     Users may instead pass :obj:`edge_weight`, in which case :math:`a_{i,j}`
     is given by the edge weights. If :obj:`attention=False`, the edge weights
     (or one if no edge weights are given) are always used, which recovers the
