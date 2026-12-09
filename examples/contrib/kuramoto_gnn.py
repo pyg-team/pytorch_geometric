@@ -10,6 +10,11 @@ Usage:
     # Adaptive solver of the paper (requires `pip install torchdiffeq`):
     python examples/contrib/kuramoto_gnn.py --method dopri5
 
+    # Sparse adjacency inputs: native PyTorch CSR, or a `torch_sparse`
+    # `SparseTensor` (requires the `torch_sparse` package):
+    python examples/contrib/kuramoto_gnn.py --sparse
+    python examples/contrib/kuramoto_gnn.py --sparse-backend torch_sparse
+
 Each epoch logs the training loss and the train/validation accuracies, as
 well as the test accuracy of the epoch with the best validation accuracy so
 far. After training, the script restores the weights of that epoch and
@@ -49,9 +54,15 @@ parser.add_argument('--seed', type=int, default=None,
                     help='Seed initialization and dropout for reproducibility')
 parser.add_argument(
     '--sparse', action='store_true',
-    help='Use a sparse adjacency matrix, which saves memory '
-    'on small graphs such as Cora; avoid on large graphs because gradients '
-    'of native sparse values can require dense N x N storage')
+    help='Use a native PyTorch CSR adjacency matrix (same as '
+    '--sparse-backend torch), which saves memory on small graphs such as '
+    'Cora; avoid it on large graphs, because with attention the gradients '
+    'of native sparse values need dense N x N storage')
+parser.add_argument(
+    '--sparse-backend', choices=['torch', 'torch_sparse'], default=None,
+    help="Use a sparse adjacency matrix of this backend: 'torch' (native "
+    "PyTorch CSR, as --sparse) or 'torch_sparse' (a torch_sparse "
+    'SparseTensor; requires the torch_sparse package)')
 parser.add_argument('--checkpoint', type=str, default=None,
                     help='Save the weights of the best validation epoch and '
                     'the configuration to this path')
@@ -59,6 +70,15 @@ parser.add_argument('--wandb', action='store_true', help='Track experiment')
 args = parser.parse_args()
 if args.epochs <= 0:
     parser.error('--epochs must be positive')
+if args.sparse and args.sparse_backend == 'torch_sparse':
+    parser.error('--sparse selects native PyTorch CSR; pass '
+                 '--sparse-backend torch_sparse without --sparse')
+# The backend is chosen explicitly and never falls back to another one:
+sparse_backend = 'torch' if args.sparse else args.sparse_backend
+if (sparse_backend == 'torch_sparse'
+        and not torch_geometric.typing.WITH_TORCH_SPARSE):
+    parser.error("--sparse-backend torch_sparse requires the 'torch_sparse' "
+                 'package')
 if args.seed is not None:
     torch_geometric.seed_everything(args.seed)
 
@@ -76,14 +96,25 @@ init_wandb(name=f'KuramotoGNN-{args.dataset}', time=args.time,
 path = osp.join(osp.dirname(osp.realpath(__file__)), '..', '..', 'data',
                 'Planetoid')
 transform = [T.NormalizeFeatures()]
-if args.sparse:
-    # A sparse adjacency matrix lets `KuramotoConv` evaluate the coupling term
-    # via a single sparse-dense matrix product per solver stage, which avoids
-    # storing per-edge messages for backpropagation:
+# A sparse adjacency matrix lets `KuramotoConv` evaluate the coupling term via
+# a single sparse-dense matrix product per solver stage, which avoids storing
+# per-edge messages for backpropagation:
+if sparse_backend == 'torch':
     transform.append(T.ToSparseTensor(layout=torch.sparse_csr))
+elif sparse_backend == 'torch_sparse':
+    # Without a layout, `ToSparseTensor` returns a `SparseTensor`, since
+    # `torch_sparse` is installed (checked above):
+    transform.append(T.ToSparseTensor())
 dataset = Planetoid(path, args.dataset, transform=T.Compose(transform))
 data = dataset[0].to(device)
-adj = data.adj_t if args.sparse else data.edge_index
+adj = data.edge_index if sparse_backend is None else data.adj_t
+input_names = {
+    None: 'edge_index',
+    'torch': 'native PyTorch CSR',
+    'torch_sparse': 'torch_sparse SparseTensor',
+}
+print(f'Adjacency input: {input_names[sparse_backend]} '
+      f'({type(adj).__name__})')
 
 model = KuramotoGNN(
     dataset.num_features,
