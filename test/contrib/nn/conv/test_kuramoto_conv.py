@@ -1,5 +1,6 @@
 import copy
 import math
+import sys
 
 import pytest
 import torch
@@ -889,29 +890,17 @@ def test_kuramoto_conv_solver_kwargs():
     with pytest.raises(ValueError, match="via 'step_size'"):
         KuramotoConv(8, method='midpoint',
                      solver_kwargs=dict(options=dict(step_size=0.1)))
-    conv = KuramotoConv(8, method='midpoint', step_size=0.5,
-                        solver_kwargs=dict(options=dict(perturb=True)))
-    assert conv._solver_kwargs() == dict(
-        options=dict(perturb=True, step_size=0.5))
 
     # Arguments set by the operator itself are rejected:
     for key in ['method', 't', 'adjoint_params']:
         with pytest.raises(ValueError, match='cannot set'):
             KuramotoConv(8, method='dopri5', solver_kwargs={key: None})
 
-    # Backward-only options of the adjoint method are used with
-    # `adjoint=True` and dropped otherwise:
+    # Backward-only options of the adjoint method are dropped without
+    # `adjoint=True`:
     kwargs = dict(adjoint_rtol=1e-3, adjoint_options=dict(step_size=0.1))
-    conv = KuramotoConv(8, method='rk4', step_size=0.5, adjoint=True,
-                        solver_kwargs=kwargs)
-    assert conv._solver_kwargs() == dict(kwargs, options=dict(step_size=0.5))
     conv = KuramotoConv(8, method='rk4', step_size=0.5, solver_kwargs=kwargs)
     assert conv._solver_kwargs() == dict(options=dict(step_size=0.5))
-
-    # Adaptive methods receive all options unchanged:
-    kwargs = dict(rtol=1e-6, atol=1e-8, options=dict(first_step=0.1))
-    conv = KuramotoConv(8, method='dopri5', solver_kwargs=kwargs)
-    assert conv._solver_kwargs() == kwargs
 
     # Empty options are accepted by the built-in solvers:
     x, edge_index = get_graph()
@@ -919,6 +908,65 @@ def test_kuramoto_conv_solver_kwargs():
     conv2 = KuramotoConv(8)
     conv2.load_state_dict(conv1.state_dict())
     assert torch.equal(conv1(x, edge_index), conv2(x, edge_index))
+
+
+@withPackage('torchdiffeq')
+def test_kuramoto_conv_solver_kwargs_torchdiffeq():
+    # The step size of `torchdiffeq`'s fixed-grid methods is `step_size`:
+    conv = KuramotoConv(8, method='midpoint', step_size=0.5,
+                        solver_kwargs=dict(options=dict(perturb=True)))
+    assert conv._solver_kwargs() == dict(
+        options=dict(perturb=True, step_size=0.5))
+
+    # Backward-only options of the adjoint method are used with
+    # `adjoint=True`:
+    kwargs = dict(adjoint_rtol=1e-3, adjoint_options=dict(step_size=0.1))
+    conv = KuramotoConv(8, method='rk4', step_size=0.5, adjoint=True,
+                        solver_kwargs=kwargs)
+    assert conv._solver_kwargs() == dict(kwargs, options=dict(step_size=0.5))
+
+    # Adaptive methods receive all options unchanged:
+    kwargs = dict(rtol=1e-6, atol=1e-8, options=dict(first_step=0.1))
+    conv = KuramotoConv(8, method='dopri5', solver_kwargs=kwargs)
+    assert conv._solver_kwargs() == kwargs
+
+
+@withPackage('torchdiffeq')
+def test_kuramoto_conv_unknown_method():
+    # Unknown methods are rejected at construction rather than in the first
+    # forward pass, with and without the adjoint method:
+    for adjoint in [False, True]:
+        with pytest.raises(ValueError, match="'method' must be one of"):
+            KuramotoConv(8, method='rk5', adjoint=adjoint)
+        with pytest.raises(ValueError, match="'method' must be one of"):
+            KuramotoConv(8, method='Euler', adjoint=adjoint)
+
+    # The methods of `torchdiffeq` are accepted:
+    for method in ['euler', 'rk4', 'midpoint', 'dopri5']:
+        for adjoint in [False, True]:
+            conv = KuramotoConv(8, method=method, adjoint=adjoint)
+            assert conv.method == method
+
+
+def test_kuramoto_conv_missing_torchdiffeq(monkeypatch):
+    # Without `torchdiffeq`, all methods other than the built-in ones (which
+    # cannot be checked then) and the adjoint method fail at construction:
+    monkeypatch.setitem(sys.modules, 'torchdiffeq', None)
+    for kwargs in [
+            dict(method='dopri5'),
+            dict(method='rk5'),
+            dict(method='rk4', adjoint=True),
+    ]:
+        match = (f"requires the 'torchdiffeq' package for method "
+                 f"'{kwargs['method']}' or 'adjoint=True'")
+        with pytest.raises(ImportError, match=match):
+            KuramotoConv(8, **kwargs)
+
+    # The built-in solvers do not need `torchdiffeq`:
+    x, edge_index = get_graph()
+    for method in ['euler', 'rk4']:
+        conv = KuramotoConv(8, method=method)
+        assert conv(x, edge_index).size() == (6, 8)
 
 
 @withPackage('torchdiffeq')

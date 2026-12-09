@@ -280,7 +280,10 @@ class KuramotoConv(MessagePassing):
             *e.g.*, :obj:`"dopri5"` (as used in the paper), is forwarded to
             :obj:`torchdiffeq.odeint`, which needs to be installed. With
             :obj:`adjoint=True`, every method is forwarded to
-            :obj:`torchdiffeq.odeint_adjoint`. (default: :obj:`"rk4"`)
+            :obj:`torchdiffeq.odeint_adjoint`. Unknown methods raise a
+            :obj:`ValueError` at construction, and methods that need
+            :obj:`torchdiffeq` raise an :obj:`ImportError` at construction
+            if it is not installed. (default: :obj:`"rk4"`)
         step_size (float, optional): The step size :math:`> 0` of fixed-step
             solvers. The built-in :obj:`"euler"` and :obj:`"rk4"` solvers take
             :obj:`ceil(time / step_size)` steps, the last of which is
@@ -445,6 +448,7 @@ class KuramotoConv(MessagePassing):
         self.adjoint = adjoint
         self.solver_kwargs = solver_kwargs or {}
         self._solver_kwargs()  # Rejects unsupported solver options early.
+        self._check_method()
 
         if attention:
             self.lin_query = Linear(in_channels, attention_channels)
@@ -748,6 +752,35 @@ class KuramotoConv(MessagePassing):
         else:
             out = odeint(ode_func, x, t, method=self.method, **kwargs)
         return out[-1]
+
+    def _check_method(self) -> None:
+        r"""Rejects unknown methods at construction, and raises an
+        :obj:`ImportError` if :obj:`torchdiffeq` is needed but not installed.
+
+        The built-in :obj:`"euler"` and :obj:`"rk4"` solvers are always
+        available. All other methods and :obj:`adjoint=True` need
+        :obj:`torchdiffeq`, whose solver table decides which methods exist.
+        Without :obj:`torchdiffeq`, the method names cannot be checked, such
+        that the :obj:`ImportError` is raised for any other method.
+        """
+        if self.method in BUILTIN_METHODS and not self.adjoint:
+            return
+
+        try:
+            import torchdiffeq  # noqa: F401
+        except ImportError as e:
+            raise ImportError(f"'{self.__class__.__name__}' requires the "
+                              f"'torchdiffeq' package for method "
+                              f"'{self.method}' or 'adjoint=True'") from e
+
+        try:  # The solver table is not part of the public API:
+            from torchdiffeq._impl.odeint import SOLVERS
+        except ImportError:  # pragma: no cover
+            return  # Leaves the validation to `torchdiffeq`.
+
+        if self.method not in SOLVERS:
+            raise ValueError(f"'method' must be one of {sorted(SOLVERS)} "
+                             f"(got '{self.method}')")
 
     def _solver_kwargs(self) -> Dict[str, Any]:
         r"""Returns the keyword arguments for :obj:`torchdiffeq.odeint` or
