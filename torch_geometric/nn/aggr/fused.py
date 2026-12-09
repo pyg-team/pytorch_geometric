@@ -15,6 +15,7 @@ from torch_geometric.nn.aggr.basic import (
 )
 from torch_geometric.nn.resolver import aggregation_resolver
 from torch_geometric.utils import scatter
+from torch_geometric.utils.functions import index_to_size
 
 
 class FusedAggregation(Aggregation):
@@ -203,7 +204,7 @@ class FusedAggregation(Aggregation):
             if ptr is not None:
                 dim_size = ptr.numel() - 1
             else:
-                dim_size = int(index.max()) + 1 if index.numel() > 0 else 0
+                dim_size = index_to_size(index)
 
         count: Optional[Tensor] = None
         if self.need_degree:

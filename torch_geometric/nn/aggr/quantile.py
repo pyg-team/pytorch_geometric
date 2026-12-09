@@ -77,7 +77,8 @@ class QuantileAggregation(Aggregation):
         self.assert_index_present(index)
         assert index is not None  # Required for TorchScript.
 
-        count = torch.bincount(index, minlength=dim_size or 0)
+        minlength = 0 if dim_size is None else dim_size
+        count = torch.bincount(index, minlength=minlength)
         ptr = cumsum(count)[:-1]
 
         # In case there exists dangling indices (`dim_size > index.max()`), we
@@ -95,9 +96,9 @@ class QuantileAggregation(Aggregation):
         # Two sorts: the first one on the value,
         # the second (stable) on the indices:
         x, x_perm = torch.sort(x, dim=dim)
-        index = index.take_along_dim(x_perm, dim=dim)
+        index = index.gather(dim, x_perm)
         index, index_perm = torch.sort(index, dim=dim, stable=True)
-        x = x.take_along_dim(index_perm, dim=dim)
+        x = x.gather(dim, index_perm)
 
         # Compute the quantile interpolations:
         if self.interpolation == 'lower':
