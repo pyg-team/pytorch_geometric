@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Added `torch_geometric.contrib.nn.models.MGNAN` (M-GNAN, an extension of `GNAN` to multivariate shape functions) model plus an example ([#10371](https://github.com/pyg-team/pytorch_geometric/pull/10371))
+- Added support for `torch.export.export` in case output sizes are inferred from tensor values, *e.g.*, when inferring the number of examples from `batch` in `scatter`, global pooling, aggregations, normalization layers, `to_dense_batch` or `to_dense_adj`, and made `RGCNConv`, `HypergraphConv` and `QuantileAggregation` exportable
 
 ### Changed
 
