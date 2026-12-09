@@ -16,6 +16,10 @@ def test_kuramoto_gnn(clamp):
         [1, 0, 2, 1, 3, 2, 4, 3, 5, 4, 5, 0],
     ])
     adj = to_torch_csc_tensor(edge_index, size=(6, 6))
+    # The transposed adjacency matrix in CSC layout (`adj.t()` is in CSR):
+    adj_csc = to_torch_csc_tensor(edge_index.flip([0]), size=(6, 6))
+    assert adj.t().layout == torch.sparse_csr
+    assert adj_csc.layout == torch.sparse_csc
 
     model = KuramotoGNN(16, 8, 3, coupling=0.5, time=2.0, input_dropout=0.5,
                         dropout=0.1, clamp=clamp, heads=2)
@@ -26,6 +30,7 @@ def test_kuramoto_gnn(clamp):
     out = model(x, edge_index)
     assert out.size() == (6, 3)
     assert torch.allclose(model(x, adj.t()), out, atol=1e-6)
+    assert torch.allclose(model(x, adj_csc), out, atol=1e-6)
 
     model.train()
     model(x, edge_index).sum().backward()

@@ -153,6 +153,10 @@ def test_kuramoto_conv():
     x, edge_index = get_graph()
     adj1 = to_torch_csc_tensor(edge_index, size=(6, 6))
     adj2 = to_torch_csr_tensor(edge_index.flip([0]), size=(6, 6))
+    # The transposed adjacency matrix in CSC layout (`adj1.t()` is in CSR):
+    adj_csc = to_torch_csc_tensor(edge_index.flip([0]), size=(6, 6))
+    assert adj1.t().layout == torch.sparse_csr
+    assert adj_csc.layout == torch.sparse_csc
 
     conv = KuramotoConv(8, time=2.0, step_size=0.5, heads=2)
     assert str(conv) == ('KuramotoConv(8, coupling=1.0, time=2.0, '
@@ -162,6 +166,7 @@ def test_kuramoto_conv():
     assert out.size() == (6, 8)
     assert torch.allclose(conv(x, adj1.t()), out, atol=1e-6)
     assert torch.allclose(conv(x, adj2), out, atol=1e-6)
+    assert torch.allclose(conv(x, adj_csc), out, atol=1e-6)
 
     if torch_geometric.typing.WITH_TORCH_SPARSE:
         adj3 = SparseTensor.from_edge_index(edge_index, sparse_sizes=(6, 6))
@@ -210,6 +215,11 @@ def test_kuramoto_conv_edge_weight():
 
     out = conv(x, edge_index, edge_weight)
     assert torch.allclose(conv(x, adj.t()), out, atol=1e-6)
+
+    # The transposed adjacency matrix in CSC layout:
+    adj_csc = to_torch_csc_tensor(edge_index.flip([0]), edge_weight, (6, 6))
+    assert adj_csc.layout == torch.sparse_csc
+    assert torch.allclose(conv(x, adj_csc), out, atol=1e-6)
 
     if torch_geometric.typing.WITH_TORCH_SPARSE:
         adj = SparseTensor.from_edge_index(edge_index, edge_weight, (6, 6))
@@ -696,7 +706,7 @@ def test_kuramoto_conv_sparse_gradients(attention, mean_field):
     conv = KuramotoConv(8, time=1.0, method='rk4', step_size=0.25, heads=2,
                         attention=attention, mean_field=mean_field)
 
-    layouts = [None, torch.sparse_csr, torch.sparse_coo]
+    layouts = [None, torch.sparse_csr, torch.sparse_csc, torch.sparse_coo]
     if torch_geometric.typing.WITH_TORCH_SPARSE:
         layouts.append('sparse_tensor')
 
@@ -715,6 +725,9 @@ def test_kuramoto_conv_sparse_gradients(attention, mean_field):
             weight = None
         elif layout == torch.sparse_csr:
             adj, weight = to_torch_csr_tensor(index_t, value, (6, 6)), None
+        elif layout == torch.sparse_csc:
+            adj, weight = to_torch_csc_tensor(index_t, value, (6, 6)), None
+            assert adj.layout == torch.sparse_csc
         else:
             adj, weight = to_torch_coo_tensor(index_t, value, (6, 6)), None
         out = conv(x_, adj, weight)
