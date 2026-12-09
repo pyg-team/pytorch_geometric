@@ -1,5 +1,6 @@
 import math
-from typing import Any, Callable, Dict, Optional, Tuple
+import typing
+from typing import Any, Callable, Dict, Optional, Tuple, Union
 
 import torch
 from torch import Tensor
@@ -9,7 +10,7 @@ from torch_geometric.index import index2ptr
 from torch_geometric.nn.aggr import SumAggregation
 from torch_geometric.nn.conv import MessagePassing
 from torch_geometric.nn.dense.linear import Linear
-from torch_geometric.typing import Adj, OptTensor, SparseTensor
+from torch_geometric.typing import Adj, NoneType, OptTensor, SparseTensor
 from torch_geometric.utils import (
     add_remaining_self_loops,
     coalesce,
@@ -19,7 +20,15 @@ from torch_geometric.utils import (
     softmax,
     spmm,
     to_edge_index,
+    to_torch_coo_tensor,
+    to_torch_csc_tensor,
+    to_torch_csr_tensor,
 )
+
+if typing.TYPE_CHECKING:
+    from typing import overload
+else:
+    from torch.jit import _overload_method as overload
 
 # Methods that `torchdiffeq` integrates on a fixed grid of size `step_size`:
 _FIXED_GRID_METHODS = {
@@ -383,7 +392,11 @@ class KuramotoConv(MessagePassing):
           edge weights :math:`(|\mathcal{E}|)` *(optional)*,
           natural frequencies :math:`(|\mathcal{V}|, F)` *(optional)*,
           batch indices :math:`(|\mathcal{V}|)` *(optional)*
-        - **output:** node features :math:`(|\mathcal{V}|, F)`
+        - **output:** node features :math:`(|\mathcal{V}|, F)`.
+          If :obj:`return_attention_weights=True` for edge indices, then
+          :math:`((|\mathcal{V}|, F), ((2, |\mathcal{E}'|),
+          (|\mathcal{E}'|)))`, where :math:`\mathcal{E}'` denotes the edges
+          after merging duplicates and adding self-loops
     """
     def __init__(
         self,
@@ -492,6 +505,7 @@ class KuramotoConv(MessagePassing):
         if self.lin_key is not None:
             self.lin_key.reset_parameters()
 
+    @overload
     def forward(
         self,
         x: Tensor,
@@ -499,7 +513,47 @@ class KuramotoConv(MessagePassing):
         edge_weight: OptTensor = None,
         omega: OptTensor = None,
         batch: OptTensor = None,
+        return_attention_weights: NoneType = None,
     ) -> Tensor:
+        pass
+
+    @overload
+    def forward(  # noqa: F811
+        self,
+        x: Tensor,
+        edge_index: Tensor,
+        edge_weight: OptTensor = None,
+        omega: OptTensor = None,
+        batch: OptTensor = None,
+        return_attention_weights: bool = None,
+    ) -> Tuple[Tensor, Tuple[Tensor, Tensor]]:
+        pass
+
+    @overload
+    def forward(  # noqa: F811
+        self,
+        x: Tensor,
+        edge_index: SparseTensor,
+        edge_weight: OptTensor = None,
+        omega: OptTensor = None,
+        batch: OptTensor = None,
+        return_attention_weights: bool = None,
+    ) -> Tuple[Tensor, SparseTensor]:
+        pass
+
+    def forward(  # noqa: F811
+        self,
+        x: Tensor,
+        edge_index: Adj,
+        edge_weight: OptTensor = None,
+        omega: OptTensor = None,
+        batch: OptTensor = None,
+        return_attention_weights: Optional[bool] = None,
+    ) -> Union[
+            Tensor,
+            Tuple[Tensor, Tuple[Tensor, Tensor]],
+            Tuple[Tensor, SparseTensor],
+    ]:
         r"""Integrates the phases :math:`\mathbf{X}(0)` from time :math:`0`
         to :obj:`self.time` and returns the final phases
         :math:`\mathbf{X}(T)`.
@@ -535,10 +589,27 @@ class KuramotoConv(MessagePassing):
                 shifted per graph so that graphs do not influence each other.
                 If :obj:`None`, all nodes form one graph as in the official
                 implementation. (default: :obj:`None`)
+            return_attention_weights (bool, optional): If set to
+                :obj:`True`, will additionally return the attention
+                coefficients :math:`a_{i,j}` (averaged over heads) of all
+                edges that couple the oscillators, *i.e.*, after merging
+                duplicate edges and adding self-loops. For edge indices
+                (including :class:`~torch_geometric.EdgeIndex`), they are
+                returned as a tuple :obj:`(edge_index, attention_weights)` of
+                shapes :obj:`[2, num_edges]` and :obj:`[num_edges]`. For a
+                :class:`torch.sparse.Tensor`, they are returned as a tuple
+                :obj:`(adj_t, attention_weights)`, where :obj:`adj_t` is a
+                sparse matrix in the layout of the input (COO, CSR or CSC)
+                and in the transposed layout described above, whose values are
+                :obj:`attention_weights`. For a
+                :class:`torch_sparse.SparseTensor`, they are returned as such a
+                :class:`torch_sparse.SparseTensor`. Requires
+                :obj:`attention=True`. (default: :obj:`None`)
 
         Returns:
             torch.Tensor: The final phases :math:`\mathbf{X}(T)`, with the
-            shape of :obj:`x`.
+            shape of :obj:`x`, and the attention coefficients if
+            :obj:`return_attention_weights=True`.
 
         Raises:
             ValueError: If :obj:`edge_weight` is given for a sparse adjacency
@@ -571,6 +642,10 @@ class KuramotoConv(MessagePassing):
         if self.attention and edge_weight is not None:
             raise ValueError(f"'{self.__class__.__name__}' only supports "
                              f"'edge_weight' with 'attention=False'")
+        if return_attention_weights and not self.attention:
+            raise ValueError(f"'{self.__class__.__name__}' only supports "
+                             f"'return_attention_weights' with "
+                             f"'attention=True'")
 
         if x.dim() != 2 or x.size(-1) != self.in_channels:
             raise ValueError(f"'x' must have shape [num_nodes, "
@@ -605,6 +680,7 @@ class KuramotoConv(MessagePassing):
                              f"and {edge_index.dtype})")
 
         use_attention = self.attention
+        layout = edge_index.layout if is_torch_sparse else None
 
         # Cast like `edge_weight`, since a different dtype would change the
         # dtype of the solver state (and fail for sparse inputs):
@@ -637,7 +713,14 @@ class KuramotoConv(MessagePassing):
             # adjoint method of `torchdiffeq` would divide by `x.numel() == 0`
             # in their error norms. The (empty) uncoupled solution keeps the
             # output connected to `x` and `omega` for autograd:
-            return x + self.time * omega
+            out = x + self.time * omega
+            if return_attention_weights:
+                edge_index = torch.empty(2, 0, dtype=torch.long,
+                                         device=x.device)
+                return out, self._attention_weights(
+                    edge_index, x.new_empty(0), num_nodes, layout,
+                    is_sparse_tensor)
+            return out
 
         if use_attention:  # Values of sparse inputs are ignored.
             edge_weight = None
@@ -714,7 +797,47 @@ class KuramotoConv(MessagePassing):
 
         adjoint_params = tuple(t for t in (alpha, omega)
                                if t.requires_grad and t.numel() > 0)
-        return self._integrate(vector_field, x, adjoint_params)
+        out = self._integrate(vector_field, x, adjoint_params)
+        if return_attention_weights:
+            return out, self._attention_weights(edge_index, alpha, num_nodes,
+                                                layout, is_sparse_tensor)
+        return out
+
+    def _attention_weights(
+        self,
+        edge_index: Tensor,
+        alpha: Tensor,
+        num_nodes: int,
+        layout: Optional[torch.layout],
+        is_sparse_tensor: bool,
+    ) -> Union[Tuple[Tensor, Tensor], SparseTensor]:
+        r"""Returns the coefficients :obj:`alpha` of the edges in
+        :obj:`edge_index` in the format of the input adjacency, as described
+        for :obj:`return_attention_weights` in :meth:`forward`.
+        :obj:`layout` is the layout of a :class:`torch.sparse.Tensor` input,
+        and :obj:`None` otherwise.
+        """
+        size = (num_nodes, num_nodes)
+        if is_sparse_tensor:
+            return SparseTensor(row=edge_index[1], col=edge_index[0],
+                                value=alpha, sparse_sizes=size)
+        if layout is None:
+            return edge_index, alpha
+
+        # Sort the entries of the transposed adjacency matrix by row (by
+        # column for CSC), such that `alpha` holds the values in the order
+        # of the sparse matrix. There is nothing to sort without edges:
+        index_t = edge_index.flip([0])
+        if index_t.size(1) > 0:
+            index_t, alpha = coalesce(index_t, alpha, num_nodes=num_nodes,
+                                      sort_by_row=layout != torch.sparse_csc)
+        if layout == torch.sparse_csr:
+            adj = to_torch_csr_tensor(index_t, alpha, size, is_coalesced=True)
+        elif layout == torch.sparse_csc:
+            adj = to_torch_csc_tensor(index_t, alpha, size, is_coalesced=True)
+        else:
+            adj = to_torch_coo_tensor(index_t, alpha, size, is_coalesced=True)
+        return adj, alpha
 
     def _coupling(self, x: Tensor, adj: Adj, edge_weight: OptTensor) -> Tensor:
         r"""Returns the coupling term of the vector field at phases :obj:`x`,

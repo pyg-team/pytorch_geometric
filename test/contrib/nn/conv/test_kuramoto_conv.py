@@ -615,6 +615,98 @@ def test_kuramoto_conv_target_to_source(attention):
             conv2(x, adj_t.t(), omega=omega)
 
 
+@pytest.mark.parametrize('normalization', ['softmax', 'squareplus'])
+def test_kuramoto_conv_return_attention_weights(normalization):
+    x, edge_index = get_graph()
+    conv = KuramotoConv(8, time=1.0, step_size=0.5, heads=2,
+                        normalization=normalization)
+    expected = conv(x, edge_index)
+    A = dense_attention(conv, x, edge_index)  # A[i, j] = a_ij
+
+    out, (index, alpha) = conv(x, edge_index, return_attention_weights=True)
+    assert torch.allclose(out, expected, atol=1e-6)
+    assert index.size() == (2, 18)  # 12 edges and 6 self-loops.
+    assert alpha.size() == (18, )
+    assert alpha.requires_grad
+
+    # The coefficients of each target node sum to one, and agree with the
+    # dense reference:
+    alpha_sum = torch.zeros(6).index_add(0, index[1], alpha.detach())
+    assert torch.allclose(alpha_sum, torch.ones(6), atol=1e-6)
+    dense = to_dense_adj(index, edge_attr=alpha, max_num_nodes=6)[0].t()
+    assert torch.allclose(dense, A, atol=1e-5)
+
+    # Without the argument (or with `False`), only the output is returned:
+    out = conv(x, edge_index, return_attention_weights=False)
+    assert isinstance(out, torch.Tensor)
+    assert torch.allclose(out, expected, atol=1e-6)
+
+    with torch.no_grad():
+        # Duplicate edges are merged into one coefficient:
+        dup_index = torch.cat([edge_index, edge_index[:, :3]], dim=1)
+        _, (index, alpha) = conv(x, dup_index, return_attention_weights=True)
+        assert index.size() == (2, 18)
+        dense = to_dense_adj(index, edge_attr=alpha, max_num_nodes=6)[0].t()
+        assert torch.allclose(dense, A, atol=1e-5)
+
+        adj = EdgeIndex(edge_index, sparse_size=(6, 6))
+        _, (index, alpha) = conv(x, adj, return_attention_weights=True)
+        dense = to_dense_adj(index, edge_attr=alpha, max_num_nodes=6)[0].t()
+        assert torch.allclose(dense, A, atol=1e-5)
+
+        # Sparse matrices are returned in the layout of the input, with the
+        # coefficients as values in the order of the matrix:
+        index_t = edge_index.flip([0])
+        for layout, to_sparse in [
+                (torch.sparse_coo, to_torch_coo_tensor),
+                (torch.sparse_csr, to_torch_csr_tensor),
+                (torch.sparse_csc, to_torch_csc_tensor),
+        ]:
+            adj = to_sparse(index_t, size=(6, 6))
+            out, (adj_t, alpha) = conv(x, adj, return_attention_weights=True)
+            assert torch.allclose(out, expected, atol=1e-6)
+            assert adj_t.layout == layout
+            assert adj_t.size() == (6, 6)
+            assert torch.equal(adj_t.values(), alpha)
+            assert torch.allclose(adj_t.to_dense(), A, atol=1e-5)
+
+        if torch_geometric.typing.WITH_TORCH_SPARSE:
+            adj = SparseTensor.from_edge_index(edge_index, sparse_sizes=(6, 6))
+            out, adj_t = conv(x, adj.t(), return_attention_weights=True)
+            assert torch.allclose(out, expected, atol=1e-6)
+            assert isinstance(adj_t, SparseTensor)
+            assert adj_t.sparse_sizes() == (6, 6)
+            assert torch.allclose(adj_t.to_dense(), A, atol=1e-5)
+
+
+def test_kuramoto_conv_return_attention_weights_edge_cases():
+    # Graphs without nodes return empty coefficients:
+    conv = KuramotoConv(8)
+    x = torch.randn(0, 8)
+    edge_index = torch.empty(2, 0, dtype=torch.long)
+    out, (index, alpha) = conv(x, edge_index, return_attention_weights=True)
+    assert out.size() == (0, 8)
+    assert index.size() == (2, 0)
+    assert alpha.size() == (0, )
+
+    adj = torch.sparse_csr_tensor(torch.zeros(1, dtype=torch.long),
+                                  torch.empty(0, dtype=torch.long),
+                                  torch.empty(0), size=(0, 0))
+    out, (adj_t, alpha) = conv(x, adj, return_attention_weights=True)
+    assert out.size() == (0, 8)
+    assert adj_t.layout == torch.sparse_csr
+    assert adj_t.size() == (0, 0)
+    assert alpha.size() == (0, )
+
+    # Without attention, there are no attention weights to return:
+    x, edge_index = get_graph()
+    conv = KuramotoConv(8, attention=False)
+    match = "'return_attention_weights' with 'attention=True'"
+    with pytest.raises(ValueError, match=match):
+        conv(x, edge_index, return_attention_weights=True)
+    assert conv(x, edge_index, return_attention_weights=False).size() == (6, 8)
+
+
 @withPackage('torchdiffeq')
 @pytest.mark.parametrize('method', ['euler', 'rk4'])
 def test_kuramoto_conv_torchdiffeq_fixed_step(method):
