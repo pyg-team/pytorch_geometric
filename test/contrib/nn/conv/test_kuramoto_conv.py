@@ -260,6 +260,49 @@ def test_kuramoto_conv_edge_weight_dtype():
         assert torch.allclose(out_st, expected, atol=1e-12)
 
 
+@pytest.mark.parametrize('attention', [True, False])
+def test_kuramoto_conv_omega_dtype(attention):
+    # A float64 `omega` is cast to the dtype of float32 `x`, like edge weights,
+    # for edge indices and sparse matrices:
+    x, edge_index = get_graph()
+    omega = torch.randn(6, 8)
+    csr = to_torch_csr_tensor(edge_index.flip([0]), size=(6, 6))
+    conv = KuramotoConv(8, time=1.0, step_size=0.5, attention=attention)
+
+    for adj in [edge_index, csr]:
+        expected = conv(x, adj, omega=omega)
+        omega_f64 = omega.double().requires_grad_()
+        out = conv(x, adj, omega=omega_f64)
+        assert out.dtype == torch.float32
+        assert torch.allclose(out, expected, atol=1e-6)
+
+        grad, = torch.autograd.grad(out.sum(), omega_f64)
+        assert grad.dtype == torch.double
+        assert torch.isfinite(grad).all()
+
+
+def test_kuramoto_conv_invalid_edge_index():
+    x, edge_index = get_graph()
+    conv = KuramotoConv(8)
+    expected = conv(x, edge_index)
+
+    # Transposed, floating-point and wrongly shaped edge indices are rejected
+    # before preprocessing:
+    match = "'edge_index' must be an integer tensor of shape"
+    for invalid in [
+            edge_index.t(),
+            edge_index.float(),
+            edge_index[0],
+            edge_index.view(1, 2, -1),
+    ]:
+        with pytest.raises(ValueError, match=match):
+            conv(x, invalid)
+
+    # An `EdgeIndex` is a tensor subclass and is still supported:
+    adj = EdgeIndex(edge_index, sparse_size=(6, 6))
+    assert torch.allclose(conv(x, adj), expected, atol=1e-6)
+
+
 def test_kuramoto_conv_uncoupled():
     x, edge_index = get_graph()
     omega = torch.randn_like(x)
@@ -458,6 +501,10 @@ def test_kuramoto_conv_invalid_arguments():
         conv(x, edge_index, batch=torch.zeros(7, dtype=torch.long))
     with pytest.raises(ValueError, match=r"'batch' must have shape \[6\]"):
         conv(x, edge_index, batch=torch.zeros(6, 1, dtype=torch.long))
+    with pytest.raises(ValueError, match="'batch' must be an integer tensor"):
+        conv(x, edge_index, batch=torch.zeros(6))
+    with pytest.raises(ValueError, match="'batch' must be an integer tensor"):
+        conv(x, edge_index, batch=torch.zeros(6, dtype=torch.bool))
 
 
 @pytest.mark.parametrize('attention', [True, False])

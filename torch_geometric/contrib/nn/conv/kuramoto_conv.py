@@ -95,6 +95,12 @@ def squareplus(src: Tensor, index: Tensor, num_nodes: Optional[int] = None,
     return out / out_sum.index_select(0, index)
 
 
+def _is_integer(dtype: torch.dtype) -> bool:
+    r"""Returns :obj:`True` if :obj:`dtype` is an integer type."""
+    return not (dtype.is_floating_point or dtype.is_complex
+                or dtype == torch.bool)
+
+
 def _euler_step(func: Callable[[Tensor], Tensor], x: Tensor,
                 dt: float) -> Tensor:
     return x + dt * func(x)
@@ -489,7 +495,8 @@ class KuramotoConv(MessagePassing):
                 :obj:`None` for sparse adjacency matrices, which carry their
                 edge weights as values. (default: :obj:`None`)
             omega (torch.Tensor, optional): The natural frequencies
-                :math:`\boldsymbol{\Omega}`, with the shape of :obj:`x`.
+                :math:`\boldsymbol{\Omega}`, with the shape of :obj:`x`
+                (cast to the dtype of :obj:`x`, like :obj:`edge_weight`).
                 If set to :obj:`None`, will use :math:`\mathbf{X}(0)`.
                 Broadcasting across nodes or channels is not supported.
                 (default: :obj:`None`)
@@ -507,8 +514,10 @@ class KuramotoConv(MessagePassing):
         Raises:
             ValueError: If :obj:`edge_weight` is given for a sparse adjacency
                 matrix or with :obj:`attention=True`, if a sparse adjacency
-                matrix is not of shape :obj:`[num_nodes, num_nodes]`, or if
-                :obj:`batch` is not of shape :obj:`[num_nodes]`. Also raised
+                matrix is not of shape :obj:`[num_nodes, num_nodes]`, if
+                edge indices are not an integer tensor of shape
+                :obj:`[2, num_edges]`, or if :obj:`batch` is not an integer
+                tensor of shape :obj:`[num_nodes]`. Also raised
                 if :obj:`x`, :obj:`omega`, or the coupling weights do not have
                 their documented shapes; broadcasting is not supported.
             ImportError: If :obj:`torchdiffeq` is needed but not installed.
@@ -535,6 +544,9 @@ class KuramotoConv(MessagePassing):
         if batch is not None and batch.size() != (num_nodes, ):
             raise ValueError(f"'batch' must have shape [{num_nodes}] "
                              f"(got {list(batch.size())})")
+        if batch is not None and not _is_integer(batch.dtype):
+            raise ValueError(f"'batch' must be an integer tensor "
+                             f"(got {batch.dtype})")
         if is_sparse:
             if isinstance(edge_index, SparseTensor):
                 size = edge_index.sparse_sizes()
@@ -544,10 +556,20 @@ class KuramotoConv(MessagePassing):
                 raise ValueError(
                     f"'edge_index' must have size {(num_nodes, num_nodes)} "
                     f'(got {size})')
+        elif (edge_index.dim() != 2 or edge_index.size(0) != 2
+              or not _is_integer(edge_index.dtype)):
+            # Checked early, since `coalesce` and `add_remaining_self_loops`
+            # would otherwise fail with unrelated errors:
+            raise ValueError(f"'edge_index' must be an integer tensor of "
+                             f"shape [2, num_edges] or a sparse adjacency "
+                             f"matrix (got shape {list(edge_index.size())} "
+                             f"and {edge_index.dtype})")
 
         use_attention = self.attention
 
-        omega = x if omega is None else omega
+        # Cast like `edge_weight`, since a different dtype would change the
+        # dtype of the solver state (and fail for sparse inputs):
+        omega = x if omega is None else omega.to(x.dtype)
         if self.detach_omega:
             omega = omega.detach()
 
