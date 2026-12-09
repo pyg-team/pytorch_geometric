@@ -6,6 +6,7 @@ import torch
 import torch_geometric.typing
 from torch_geometric import EdgeIndex
 from torch_geometric.contrib.nn.conv import KuramotoConv
+from torch_geometric.contrib.nn.conv.kuramoto_conv import squareplus
 from torch_geometric.testing import onlyFullTest, onlyLinux, withPackage
 from torch_geometric.typing import SparseTensor
 from torch_geometric.utils import (
@@ -68,6 +69,37 @@ def get_graph():
         [1, 0, 2, 1, 3, 2, 4, 3, 5, 4, 5, 0],
     ])
     return x, edge_index
+
+
+def test_squareplus():
+    src = torch.randn(10, 2)
+    index = torch.tensor([0, 0, 1, 1, 1, 2, 2, 3, 3, 3])
+    out = squareplus(src, index)
+    assert out.size() == (10, 2)
+
+    # Agrees with the direct formula after the global shift:
+    expected = src - src.max()
+    expected = (expected + (expected.square() + 4).sqrt()) / 2
+    expected_sum = torch.zeros(4, 2).index_add(0, index, expected)
+    assert torch.allclose(out, expected / expected_sum[index], atol=1e-6)
+    out_sum = torch.zeros(4, 2).index_add(0, index, out)
+    assert torch.allclose(out_sum, torch.ones(4, 2))
+
+    empty = torch.empty(0, dtype=torch.long)
+    assert squareplus(torch.empty(0), empty).numel() == 0
+
+
+@pytest.mark.parametrize('gap', [1e4, 1e20])
+def test_squareplus_large_score_gap(gap):
+    # Scores far below the global maximum keep their relative weights. The
+    # direct formula cancels to zero for `gap=1e4` and overflows for `1e20`:
+    src = torch.tensor([0.0, -gap, -gap], requires_grad=True)
+    index = torch.tensor([0, 1, 1])
+    out = squareplus(src, index)
+    assert torch.allclose(out, torch.tensor([1.0, 0.5, 0.5]))
+
+    grad, = torch.autograd.grad((out * torch.tensor([1., 2., 3.])).sum(), src)
+    assert torch.isfinite(grad).all()
 
 
 def test_kuramoto_conv():
@@ -159,6 +191,39 @@ def test_kuramoto_conv_uncoupled():
     assert torch.allclose(conv(x, edge_index), x + 2.5 * x, atol=1e-6)
     out = conv(x, edge_index, omega=omega)
     assert torch.allclose(out, x + 2.5 * omega, atol=1e-6)
+
+
+@pytest.mark.parametrize('mean_field', [False, True])
+def test_kuramoto_conv_no_edges(mean_field):
+    # Without edges and self-loops, phases rotate with their natural
+    # frequencies exactly, and gradients stay finite:
+    x = torch.randn(4, 8, dtype=torch.double, requires_grad=True)
+    edge_index = torch.empty(2, 0, dtype=torch.long)
+    conv = KuramotoConv(8, time=1.0, step_size=0.25, attention=False,
+                        mean_field=mean_field, add_self_loops=False)
+
+    out = conv(x, edge_index)
+    assert torch.allclose(out, 2.0 * x, rtol=0, atol=1e-12)
+    grad, = torch.autograd.grad(out.sum(), x)
+    assert torch.allclose(grad, torch.full_like(x, 2.0), rtol=0, atol=1e-12)
+
+
+def test_kuramoto_conv_mean_field_zero_magnitude():
+    # Node 0 is coupled to two nodes of equal phase with opposite weights,
+    # such that `sum_j a_0j exp(i x_j) = 0`. The mean-field coupling term then
+    # vanishes, and backpropagation through `r_0 = 0` stays finite:
+    x = torch.randn(3, 8, dtype=torch.double)
+    x[2] = x[1]
+    x.requires_grad_()
+    edge_index = torch.tensor([[1, 2], [0, 0]])
+    edge_weight = torch.tensor([1.0, -1.0], dtype=torch.double)
+    conv = KuramotoConv(8, time=1.0, step_size=0.25, attention=False,
+                        mean_field=True, add_self_loops=False)
+
+    out = conv(x, edge_index, edge_weight)
+    assert torch.allclose(out, 2.0 * x, rtol=0, atol=1e-12)
+    grad, = torch.autograd.grad(out.sum(), x)
+    assert torch.allclose(grad, torch.full_like(x, 2.0), rtol=0, atol=1e-12)
 
 
 def test_kuramoto_conv_frequency_synchronization():

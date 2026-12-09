@@ -35,6 +35,16 @@ def test_kuramoto_gnn(clamp):
     assert not torch.allclose(model.eval()(x, edge_index), out)
 
 
+def test_kuramoto_gnn_reset_parameters():
+    # Learnable activations are reset as well:
+    model = KuramotoGNN(16, 8, 3, act='prelu')
+    assert isinstance(model.act, torch.nn.PReLU)
+    with torch.no_grad():
+        model.act.weight.fill_(9.0)
+    model.reset_parameters()
+    assert torch.allclose(model.act.weight, torch.tensor([0.25]))
+
+
 def test_kuramoto_gnn_clamp():
     x = torch.randn(6, 16)
     edge_index = torch.tensor([[0, 1, 2, 3, 4], [1, 2, 3, 4, 5]])

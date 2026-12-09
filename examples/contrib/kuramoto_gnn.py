@@ -1,3 +1,20 @@
+"""Trains `torch_geometric.contrib.nn.models.KuramotoGNN` for semi-supervised
+node classification on a Planetoid dataset (Cora, CiteSeer or PubMed), with
+the public split.
+
+Usage:
+
+    # Built-in RK4 solver (no extra dependencies):
+    python examples/contrib/kuramoto_gnn.py --dataset Cora
+
+    # Adaptive solver of the paper (requires `pip install torchdiffeq`):
+    python examples/contrib/kuramoto_gnn.py --method dopri5
+
+Each epoch logs the training loss and the train/validation accuracies, as
+well as the test accuracy of the epoch with the best validation accuracy so
+far, which is the reported result. The script ends by printing the median
+time per epoch. No random seed is fixed, so results vary between runs.
+"""
 import argparse
 import os.path as osp
 import time
@@ -69,6 +86,7 @@ optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=5e-4)
 
 
 def train():
+    """Runs one full-batch training step and returns the training loss."""
     model.train()
     optimizer.zero_grad()
     out = model(data.x, adj)
@@ -80,6 +98,7 @@ def train():
 
 @torch.no_grad()
 def test():
+    """Returns the train, validation and test accuracies, in this order."""
     model.eval()
     pred = model(data.x, adj).argmax(dim=-1)
 

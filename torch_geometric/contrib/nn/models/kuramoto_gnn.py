@@ -7,6 +7,7 @@ from torch import Tensor
 
 from torch_geometric.contrib.nn.conv import KuramotoConv
 from torch_geometric.nn.dense.linear import Linear
+from torch_geometric.nn.inits import reset
 from torch_geometric.nn.resolver import activation_resolver
 from torch_geometric.typing import Adj, OptTensor
 
@@ -31,6 +32,13 @@ class KuramotoGNN(torch.nn.Module):
 
         \mathbf{Y} &= \sigma(\mathbf{X}(T)) \mathbf{W}_{\textrm{out}} +
         \mathbf{b}_{\textrm{out}}
+
+    These equations omit dropout and clamping. The forward pass applies, in
+    order: input dropout, the encoder, the optional clamping of
+    :math:`\mathbf{X}(0)` to :math:`[0, \pi]`, the oscillator integration,
+    the activation :math:`\sigma`, dropout, and the decoder.
+    Each of the :obj:`hidden_channels` is a separate real-valued phase (see
+    :class:`~torch_geometric.contrib.nn.conv.KuramotoConv`).
 
     .. note::
 
@@ -108,9 +116,12 @@ class KuramotoGNN(torch.nn.Module):
         return self.encoder.in_channels
 
     def reset_parameters(self) -> None:
-        r"""Resets all learnable parameters of the module."""
+        r"""Resets all learnable parameters of the module, including those
+        of a learnable activation such as :class:`torch.nn.PReLU`.
+        """
         self.encoder.reset_parameters()
         self.conv.reset_parameters()
+        reset(self.act)
         self.decoder.reset_parameters()
 
     def forward(
@@ -119,16 +130,24 @@ class KuramotoGNN(torch.nn.Module):
         edge_index: Adj,
         edge_weight: OptTensor = None,
     ) -> Tensor:
-        r"""Runs the forward pass of the module.
+        r"""Maps node features to node-level outputs.
 
         Args:
-            x (torch.Tensor): The input node features.
-            edge_index (torch.Tensor or SparseTensor): The edge indices, or a
-                sparse adjacency matrix in the layout of
+            x (torch.Tensor): The input node features of shape
+                :obj:`[num_nodes, in_channels]`.
+            edge_index (torch.Tensor or SparseTensor): The edge indices of
+                shape :obj:`[2, num_edges]`, or a sparse adjacency matrix of
+                shape :obj:`[num_nodes, num_nodes]` in the layout of
                 :class:`~torch_geometric.contrib.nn.conv.KuramotoConv`.
-            edge_weight (torch.Tensor, optional): The edge weights. If given,
-                they are used as coupling coefficients in place of attention.
-                (default: :obj:`None`)
+            edge_weight (torch.Tensor, optional): The edge weights of shape
+                :obj:`[num_edges]`. If given, they are used as coupling
+                coefficients in place of attention. Must be :obj:`None` for
+                sparse adjacency matrices. (default: :obj:`None`)
+
+        Returns:
+            torch.Tensor: The un-normalized outputs of shape
+            :obj:`[num_nodes, out_channels]`, *e.g.*, logits for node
+            classification. No softmax is applied.
         """
         x = F.dropout(x, p=self.input_dropout, training=self.training)
         x = self.encoder(x)

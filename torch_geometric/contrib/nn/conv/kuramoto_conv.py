@@ -37,21 +37,36 @@ def squareplus(src: Tensor, index: Tensor,
     on the scores of all other groups, *e.g.*, on the other graphs of a
     mini-batch.
 
+    Unlike the official implementation, squareplus is evaluated as
+    :math:`2 / (\sqrt{x^2 + 4} - x)`, which is equal for all :math:`x` but
+    avoids cancellation for the shifted scores :math:`x \leq 0`.
+    Otherwise, scores far below the global maximum (*e.g.*, by :math:`10^4`
+    in :obj:`float32`) evaluate to zero, and their groups lose all weight.
+
     Args:
-        src (torch.Tensor): The source tensor.
-        index (torch.Tensor): The indices of elements for applying the
-            normalization.
+        src (torch.Tensor): The source tensor of shape :obj:`[num_edges]` or
+            :obj:`[num_edges, heads]`.
+        index (torch.Tensor): The group of each element along the first
+            dimension, *e.g.*, the target node of each edge.
         num_nodes (int, optional): The number of groups, *i.e.*,
             :obj:`max(index) + 1`. (default: :obj:`None`)
 
-    :rtype: :class:`torch.Tensor`
+    Returns:
+        torch.Tensor: The normalized coefficients, with the shape of
+        :obj:`src`. They are positive and sum to one within each group.
     """
     if src.numel() == 0:
         return src
     out = src - src.max()
-    out = (out + (out.square() + 4).sqrt()) / 2
+    # `hypot` computes `sqrt(out**2 + 4)` without overflowing `out**2`:
+    out = 2 / (torch.hypot(out, out.new_tensor(2.0)) - out)
     out_sum = scatter(out, index, dim=0, dim_size=num_nodes, reduce='sum')
-    return out / (out_sum.index_select(0, index) + 1e-16)
+    # Every group in `index` has a positive sum, unless all of its scores
+    # underflow to zero. A fixed offset (as in `softmax`) would bias groups
+    # whose sum is small, since squareplus does not shift each group's
+    # maximum to one:
+    out_sum = out_sum.clamp_min(torch.finfo(out.dtype).tiny)
+    return out / out_sum.index_select(0, index)
 
 
 def _euler_step(func: Callable[[Tensor], Tensor], x: Tensor,
@@ -90,9 +105,14 @@ class KuramotoConv(MessagePassing):
     synchronize in frequency rather than in phase, which reduces
     over-smoothing for long integration times.
 
+    Each of the :math:`F` feature channels is a separate phase: the sine acts
+    elementwise, such that every channel evolves as its own Kuramoto model on
+    the same graph and with the same coupling coefficients :math:`a_{i,j}`.
+    Phases are real numbers and are not wrapped into :math:`[0, 2\pi)`.
+
     By default, the coupling coefficients :math:`a_{i,j}` are given by
     scaled dot-product attention, computed once from :math:`\mathbf{X}(0)`
-    and averaged over :math:`H` heads:
+    (and kept fixed during integration) and averaged over :math:`H` heads:
 
     .. math::
         a_{i,j} = \frac{1}{H} \sum_{h=1}^H \textrm{softmax}_j \left(
@@ -140,9 +160,14 @@ class KuramotoConv(MessagePassing):
 
     which uses the averaged phase :math:`\boldsymbol{\phi}_i` in place of the
     argument of :math:`\sum_j a_{i,j} e^{\iota \mathbf{x}_j}`, and is thus
-    not identical to the equation above. Unlike the equation above, it is not
-    differentiable where :math:`\sum_j a_{i,j} e^{\iota \mathbf{x}_j}`
-    vanishes.
+    not identical to the equation above. The magnitude
+    :math:`\mathbf{r}_i` is evaluated exactly, such that the coupling term
+    vanishes where :math:`\sum_j a_{i,j} e^{\iota \mathbf{x}_j}` does, *e.g.*,
+    for nodes without incoming edges when :obj:`add_self_loops=False`.
+    Unlike the equation above, :math:`\mathbf{r}_i` is not differentiable
+    there, and backpropagation uses the subgradient zero (as for
+    :meth:`torch.linalg.vector_norm`) to keep gradients finite.
+    Adaptive solvers may converge slowly near such points.
 
     .. note::
 
@@ -169,17 +194,25 @@ class KuramotoConv(MessagePassing):
         in_channels (int): Size of each input sample.
         coupling (float, optional): The coupling strength :math:`K`.
             (default: :obj:`1.0`)
-        time (float, optional): The integration time :math:`T`, *i.e.*, the
-            continuous depth of the operator. (default: :obj:`1.0`)
+        time (float, optional): The integration time :math:`T > 0`, *i.e.*,
+            the continuous depth of the operator. (default: :obj:`1.0`)
         method (str, optional): The ODE solver. :obj:`"euler"` and
-            :obj:`"rk4"` use built-in fixed-step solvers; any other method,
+            :obj:`"rk4"` use built-in fixed-step solvers (the latter in the
+            3/8-rule variant of :obj:`torchdiffeq`); any other method,
             *e.g.*, :obj:`"dopri5"` (as used in the paper), is forwarded to
-            :obj:`torchdiffeq.odeint`. With :obj:`adjoint=True`, every method
-            is forwarded to :obj:`torchdiffeq.odeint_adjoint`.
-            (default: :obj:`"rk4"`)
-        step_size (float, optional): The step size of fixed-step solvers.
-            The last step is shortened to end exactly at :obj:`time`.
-            (default: :obj:`1.0`)
+            :obj:`torchdiffeq.odeint`, which needs to be installed. With
+            :obj:`adjoint=True`, every method is forwarded to
+            :obj:`torchdiffeq.odeint_adjoint`. (default: :obj:`"rk4"`)
+        step_size (float, optional): The step size :math:`> 0` of fixed-step
+            solvers. The built-in :obj:`"euler"` and :obj:`"rk4"` solvers take
+            :obj:`ceil(time / step_size)` steps, the last of which is
+            shortened to end exactly at :obj:`time`. For the
+            fixed-grid methods of :obj:`torchdiffeq` (including
+            :obj:`"euler"` and :obj:`"rk4"` with :obj:`adjoint=True`), it is
+            passed as :obj:`options["step_size"]` unless
+            :obj:`solver_kwargs["options"]` already sets one, and the grid
+            follows :obj:`torchdiffeq`. Adaptive methods such as
+            :obj:`"dopri5"` ignore it. (default: :obj:`1.0`)
         attention (bool, optional): If set to :obj:`False`, will always use
             edge weights instead of learned attention coefficients. If set to
             :obj:`True`, the values of sparse input matrices are ignored.
@@ -218,7 +251,7 @@ class KuramotoConv(MessagePassing):
             (default: :obj:`False`)
         solver_kwargs (Dict[str, Any], optional): Additional arguments passed
             to :obj:`torchdiffeq.odeint` or :obj:`torchdiffeq.odeint_adjoint`,
-            *e.g.*, :obj:`rtol`, :obj:`atol` or :obj:`options`. Not used by
+            *e.g.*, :obj:`rtol`, :obj:`atol` or :obj:`options`. Ignored by
             the built-in :obj:`"euler"` and :obj:`"rk4"` solvers, *i.e.*,
             unless :obj:`adjoint=True`. (default: :obj:`None`)
         **kwargs (optional): Additional arguments of
@@ -332,19 +365,43 @@ class KuramotoConv(MessagePassing):
         edge_weight: OptTensor = None,
         omega: OptTensor = None,
     ) -> Tensor:
-        r"""Runs the forward pass of the module.
+        r"""Integrates the phases :math:`\mathbf{X}(0)` from time :math:`0`
+        to :obj:`self.time` and returns the final phases
+        :math:`\mathbf{X}(T)`.
+
+        The coupling coefficients :math:`a_{i,j}` are computed once, before
+        integration, and are kept fixed for all solver steps.
 
         Args:
-            x (torch.Tensor): The initial phases :math:`\mathbf{X}(0)`.
-            edge_index (torch.Tensor or SparseTensor): The edge indices, or a
-                :class:`torch.sparse` or :class:`SparseTensor` adjacency
-                matrix in the transposed layout described above.
-            edge_weight (torch.Tensor, optional): The edge weights. If given,
-                they are used as coupling coefficients :math:`a_{i,j}` in place
-                of attention. (default: :obj:`None`)
+            x (torch.Tensor): The initial phases :math:`\mathbf{X}(0)` of
+                shape :obj:`[num_nodes, in_channels]`.
+            edge_index (torch.Tensor or SparseTensor): The edge indices of
+                shape :obj:`[2, num_edges]`, or a :class:`torch.sparse` or
+                :class:`SparseTensor` adjacency matrix of shape
+                :obj:`[num_nodes, num_nodes]` in the transposed layout
+                described above. The values of a sparse matrix are its edge
+                weights, which are only used with :obj:`attention=False` and
+                ignored otherwise.
+            edge_weight (torch.Tensor, optional): The edge weights of shape
+                :obj:`[num_edges]`. If given, they are used as coupling
+                coefficients :math:`a_{i,j}` in place of attention, also with
+                :obj:`attention=True`. Must be :obj:`None` for sparse
+                adjacency matrices, which carry their edge weights as values.
+                (default: :obj:`None`)
             omega (torch.Tensor, optional): The natural frequencies
-                :math:`\boldsymbol{\Omega}`. If set to :obj:`None`, will use
-                :math:`\mathbf{X}(0)`. (default: :obj:`None`)
+                :math:`\boldsymbol{\Omega}`, with the shape of :obj:`x`.
+                If set to :obj:`None`, will use :math:`\mathbf{X}(0)`.
+                (default: :obj:`None`)
+
+        Returns:
+            torch.Tensor: The final phases :math:`\mathbf{X}(T)`, with the
+            shape of :obj:`x`.
+
+        Raises:
+            ValueError: If :obj:`edge_weight` is given for a sparse adjacency
+                matrix, or if a sparse adjacency matrix is not of shape
+                :obj:`[num_nodes, num_nodes]`.
+            ImportError: If :obj:`torchdiffeq` is needed but not installed.
         """
         is_sparse_tensor = isinstance(edge_index, SparseTensor)
         is_torch_sparse = is_torch_sparse_tensor(edge_index)
@@ -447,13 +504,27 @@ class KuramotoConv(MessagePassing):
         return self._integrate(vector_field, x, adjoint_params)
 
     def _coupling(self, x: Tensor, adj: Adj, edge_weight: OptTensor) -> Tensor:
+        r"""Returns the coupling term of the vector field at phases :obj:`x`,
+        *i.e.*, before scaling by :math:`K` and adding
+        :math:`\boldsymbol{\Omega}`.
+
+        This is :math:`\sum_j a_{i,j} \sin(\mathbf{x}_j - \mathbf{x}_i)` by
+        default, and :math:`\mathbf{r}_i \odot \sin(\boldsymbol{\phi}_i -
+        \mathbf{x}_i)` if :obj:`mean_field=True`. The coefficients
+        :math:`a_{i,j}` are given by :obj:`edge_weight` for edge indices, and
+        by the values of :obj:`adj` for sparse matrices.
+        """
         if self.mean_field:
             h = torch.cat([x.sin(), x.cos(), x], dim=-1)
             # propagate_type: (x: OptTensor, h: OptTensor,
             #                  edge_weight: OptTensor)
             out = self.propagate(adj, x=None, h=h, edge_weight=edge_weight)
             sin_aggr, cos_aggr, x_aggr = out.split(x.size(-1), dim=-1)
-            r = (sin_aggr.square() + cos_aggr.square()).clamp_min(1e-12).sqrt()
+            # `r = |sum_j a_ij exp(i x_j)|`. Unlike `sqrt(sin**2 + cos**2)`,
+            # `vector_norm` backpropagates zero (rather than NaN) where `r`
+            # vanishes, without changing `r` itself:
+            r = torch.linalg.vector_norm(torch.stack([sin_aggr, cos_aggr]),
+                                         dim=0)
             return r * torch.sin(x_aggr - x)
 
         # propagate_type: (x: OptTensor, h: OptTensor, edge_weight: OptTensor)
@@ -465,6 +536,19 @@ class KuramotoConv(MessagePassing):
         x: Tensor,
         adjoint_params: Tuple[Tensor, ...],
     ) -> Tensor:
+        r"""Integrates :math:`d\mathbf{x}/dt = \textrm{func}(\mathbf{x})`
+        from time :math:`0` to :obj:`self.time`, starting from :obj:`x`, and
+        returns the final state.
+
+        The built-in :obj:`"euler"` and :obj:`"rk4"` solvers are used unless
+        :obj:`adjoint=True`. All other cases are forwarded to
+        :obj:`torchdiffeq`. :obj:`adjoint_params` lists the tensors that
+        :obj:`func` depends on and that require gradients (the coupling
+        coefficients and natural frequencies). The adjoint method
+        backpropagates to these tensors only, and cannot find them by
+        itself, since they are intermediate results rather than parameters
+        of a :class:`torch.nn.Module`.
+        """
         if self.method in {'euler', 'rk4'} and not self.adjoint:
             step = _euler_step if self.method == 'euler' else _rk4_step
             num_steps = max(1, math.ceil(round(self.time / self.step_size, 8)))
