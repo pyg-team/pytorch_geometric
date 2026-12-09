@@ -79,7 +79,8 @@ class KuramotoGNN(torch.nn.Module):
           node features :math:`(|\mathcal{V}|, F_{in})`,
           edge indices :math:`(2, |\mathcal{E}|)`
           or sparse matrix :math:`(|\mathcal{V}|, |\mathcal{V}|)`,
-          edge weights :math:`(|\mathcal{E}|)` *(optional)*
+          edge weights :math:`(|\mathcal{E}|)` *(optional)*,
+          batch indices :math:`(|\mathcal{V}|)` *(optional)*
         - **output:** node features :math:`(|\mathcal{V}|, F_{out})`
     """
     def __init__(
@@ -129,6 +130,7 @@ class KuramotoGNN(torch.nn.Module):
         x: Tensor,
         edge_index: Adj,
         edge_weight: OptTensor = None,
+        batch: OptTensor = None,
     ) -> Tensor:
         r"""Maps node features to node-level outputs.
 
@@ -140,9 +142,16 @@ class KuramotoGNN(torch.nn.Module):
                 shape :obj:`[num_nodes, num_nodes]` in the layout of
                 :class:`~torch_geometric.contrib.nn.conv.KuramotoConv`.
             edge_weight (torch.Tensor, optional): The edge weights of shape
-                :obj:`[num_edges]`. If given, they are used as coupling
-                coefficients in place of attention. Must be :obj:`None` for
-                sparse adjacency matrices. (default: :obj:`None`)
+                :obj:`[num_edges]`. Only supported with :obj:`attention=False`,
+                in which case they are used as coupling coefficients. Must be
+                :obj:`None` for sparse adjacency matrices.
+                (default: :obj:`None`)
+            batch (torch.Tensor, optional): The graph of each node in a
+                mini-batch, of shape :obj:`[num_nodes]`. Only affects
+                :obj:`normalization="squareplus"`, whose scores are then
+                shifted per graph so that graphs do not influence each other.
+                If :obj:`None`, all nodes form one graph as in the official
+                implementation. (default: :obj:`None`)
 
         Returns:
             torch.Tensor: The un-normalized outputs of shape
@@ -153,7 +162,7 @@ class KuramotoGNN(torch.nn.Module):
         x = self.encoder(x)
         if self.clamp:
             x = x.clamp(min=0.0, max=math.pi)
-        x = self.conv(x, edge_index, edge_weight)
+        x = self.conv(x, edge_index, edge_weight, batch=batch)
         if self.act is not None:
             x = self.act(x)
         x = F.dropout(x, p=self.dropout, training=self.training)

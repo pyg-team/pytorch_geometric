@@ -89,6 +89,35 @@ def test_squareplus():
     assert squareplus(torch.empty(0), empty).numel() == 0
 
 
+@pytest.mark.parametrize('shape', [(4, ), (4, 2)])
+def test_squareplus_batch(shape):
+    src1 = torch.randn(shape, requires_grad=True)
+    src2 = torch.randn((3, *shape[1:]), requires_grad=True) + 20.0
+    index1 = torch.tensor([0, 0, 1, 1])
+    index2 = torch.tensor([0, 1, 1])
+
+    out1 = squareplus(src1, index1)
+    out2 = squareplus(src2, index2)
+    expected = torch.cat([out1, out2], dim=0)
+
+    # Single graph with all-zero batch matches the unbatched result exactly:
+    assert torch.equal(
+        squareplus(src1, index1, batch=torch.zeros(4, dtype=torch.long)),
+        out1,
+    )
+
+    src = torch.cat([src1, src2], dim=0)
+    index = torch.cat([index1, index2 + 2])
+    batch = torch.tensor([0, 0, 0, 0, 1, 1, 1])
+
+    out = squareplus(src, index, batch=batch)
+    torch.testing.assert_close(out, expected, rtol=1e-5, atol=1e-6)
+    assert not torch.allclose(squareplus(src, index)[:4], out1)
+
+    grad1, grad2 = torch.autograd.grad(out.square().sum(), [src1, src2])
+    assert torch.isfinite(grad1).all() and torch.isfinite(grad2).all()
+
+
 @pytest.mark.parametrize('gap', [1e4, 1e20])
 def test_squareplus_large_score_gap(gap):
     # Scores far below the global maximum keep their relative weights. The
@@ -120,12 +149,10 @@ def test_kuramoto_conv():
         adj3 = SparseTensor.from_edge_index(edge_index, sparse_sizes=(6, 6))
         assert torch.allclose(conv(x, adj3.t()), out, atol=1e-6)
 
-    # Given edge weights are used in place of attention coefficients:
+    # Edge weights require `attention=False`:
     edge_weight = torch.rand(edge_index.size(1))
-    conv2 = KuramotoConv(8, time=2.0, step_size=0.5, attention=False)
-    out = conv(x, edge_index, edge_weight)
-    assert torch.allclose(out, conv2(x, edge_index, edge_weight))
-    assert not torch.allclose(out, conv(x, edge_index))
+    with pytest.raises(ValueError, match="with 'attention=False'"):
+        conv(x, edge_index, edge_weight)
 
     with pytest.raises(ValueError, match='as their values'):
         conv(x, adj1.t(), edge_weight)
@@ -180,6 +207,40 @@ def test_kuramoto_conv_edge_weight():
     out = conv(x, edge_index)
     expected = conv(x, edge_index, torch.ones(edge_index.size(1)))
     assert torch.allclose(out, expected, atol=1e-6)
+
+
+def test_kuramoto_conv_edge_weight_dtype():
+    _, edge_index = get_graph()
+    x = torch.randn(6, 8, dtype=torch.double)
+    edge_weight_f32 = torch.rand(edge_index.size(1), dtype=torch.float32)
+    edge_weight_f64 = edge_weight_f32.double()
+
+    conv = KuramotoConv(8, coupling=0.5, time=1.0, step_size=0.1,
+                        attention=False)
+    expected = conv(x, edge_index, edge_weight_f64)
+    assert expected.dtype == torch.double
+
+    # A float32 `edge_weight` is cast to `x.dtype` (float64 and float16):
+    out = conv(x, edge_index, edge_weight_f32)
+    assert out.dtype == torch.double
+    assert torch.allclose(out, expected, atol=1e-12)
+    out_f16 = conv(x.half(), edge_index, edge_weight_f32)
+    assert out_f16.dtype == torch.float16
+
+    # A float32-valued CSR adjacency is cast to `x.dtype` (float64):
+    adj_csr = to_torch_csr_tensor(edge_index.flip([0]), edge_weight_f32,
+                                  size=(6, 6))
+    out_csr = conv(x, adj_csr)
+    assert out_csr.dtype == torch.double
+    assert torch.allclose(out_csr, expected, atol=1e-12)
+
+    if torch_geometric.typing.WITH_TORCH_SPARSE:
+        # With `requires_grad`, `spmm` does not cast the values itself:
+        value = edge_weight_f32.clone().requires_grad_()
+        adj_t = SparseTensor.from_edge_index(edge_index, value, (6, 6)).t()
+        out_st = conv(x, adj_t)
+        assert out_st.dtype == torch.double
+        assert torch.allclose(out_st, expected, atol=1e-12)
 
 
 def test_kuramoto_conv_uncoupled():
@@ -287,6 +348,51 @@ def test_kuramoto_conv_last_step(method):
     assert not torch.allclose(out, overshoot, atol=1e-3)
 
 
+@pytest.mark.parametrize('normalize_over', ['target', 'source'])
+def test_kuramoto_conv_squareplus_batch(normalize_over):
+    torch.manual_seed(0)
+    x1 = torch.randn(4, 8)
+    edge_index1 = torch.tensor([[0, 1, 2, 3], [1, 2, 3, 0]])
+    x2 = torch.randn(5, 8) * 10.0
+    edge_index2 = torch.tensor([[0, 1, 2, 3, 4], [1, 2, 3, 4, 0]])
+
+    conv = KuramotoConv(8, time=1.0, step_size=0.5, heads=2,
+                        normalization='squareplus',
+                        normalize_over=normalize_over)
+    out1 = conv(x1, edge_index1)
+    out2 = conv(x2, edge_index2)
+    expected = torch.cat([out1, out2], dim=0)
+
+    x = torch.cat([x1, x2], dim=0)
+    edge_index = torch.cat([edge_index1, edge_index2 + x1.size(0)], dim=1)
+    batch = torch.cat([
+        torch.zeros(x1.size(0), dtype=torch.long),
+        torch.ones(x2.size(0), dtype=torch.long),
+    ])
+
+    out = conv(x, edge_index, batch=batch)
+    torch.testing.assert_close(out, expected, rtol=1e-5, atol=1e-6)
+
+    # Without `batch`, the larger scores of graph 2 change graph 1's output:
+    out_no_batch = conv(x, edge_index)
+    assert not torch.allclose(out_no_batch[:x1.size(0)], out1)
+
+    # Softmax still works when `batch` is passed:
+    conv_softmax = KuramotoConv(8, time=1.0, step_size=0.5, heads=2,
+                                normalization='softmax',
+                                normalize_over=normalize_over)
+    expected_sm = torch.cat([
+        conv_softmax(x1, edge_index1),
+        conv_softmax(x2, edge_index2),
+    ], dim=0)
+    torch.testing.assert_close(
+        conv_softmax(x, edge_index, batch=batch),
+        expected_sm,
+        rtol=1e-5,
+        atol=1e-6,
+    )
+
+
 def test_kuramoto_conv_invalid_arguments():
     with pytest.raises(ValueError, match="must be divisible by 'heads'"):
         KuramotoConv(8, heads=3)
@@ -296,6 +402,16 @@ def test_kuramoto_conv_invalid_arguments():
         KuramotoConv(8, normalize_over='both')
     with pytest.raises(ValueError, match="'time' must be positive"):
         KuramotoConv(8, time=0.0)
+    with pytest.raises(ValueError, match="'time' must be positive"):
+        KuramotoConv(8, time=float('nan'))
+    with pytest.raises(ValueError, match="'time' must be positive"):
+        KuramotoConv(8, time=float('inf'))
+    with pytest.raises(ValueError, match="'step_size' must be positive"):
+        KuramotoConv(8, step_size=0.0)
+    with pytest.raises(ValueError, match="'step_size' must be positive"):
+        KuramotoConv(8, step_size=float('nan'))
+    with pytest.raises(ValueError, match="'step_size' must be positive"):
+        KuramotoConv(8, step_size=float('inf'))
     with pytest.raises(ValueError, match="'in_channels' must be positive"):
         KuramotoConv(-1)
     with pytest.raises(ValueError, match="'heads' must be positive"):
@@ -304,12 +420,24 @@ def test_kuramoto_conv_invalid_arguments():
         KuramotoConv(8, attention_channels=0)
     with pytest.raises(ValueError, match="only supports aggr='add'"):
         KuramotoConv(8, aggr='mean')
+    with pytest.raises(ValueError, match="only supports node_dim=0"):
+        KuramotoConv(8, node_dim=1)
     with pytest.raises(ValueError, match="'decomposed_layers' > 1"):
         KuramotoConv(8, decomposed_layers=2)
 
-    # The default aggregation can also be passed explicitly:
+    # The default aggregation and node_dim can also be passed explicitly:
     assert KuramotoConv(8, aggr='add').aggr == 'add'
     assert KuramotoConv(8, aggr='sum').aggr == 'sum'
+    assert KuramotoConv(8, node_dim=0).node_dim == 0
+
+    x, edge_index = get_graph()
+    conv = KuramotoConv(8)
+    with pytest.raises(ValueError, match=r"'batch' must have shape \[6\]"):
+        conv(x, edge_index, batch=torch.zeros(5, dtype=torch.long))
+    with pytest.raises(ValueError, match=r"'batch' must have shape \[6\]"):
+        conv(x, edge_index, batch=torch.zeros(7, dtype=torch.long))
+    with pytest.raises(ValueError, match=r"'batch' must have shape \[6\]"):
+        conv(x, edge_index, batch=torch.zeros(6, 1, dtype=torch.long))
 
 
 @pytest.mark.parametrize('attention', [True, False])

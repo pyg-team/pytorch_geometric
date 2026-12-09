@@ -80,3 +80,34 @@ def test_kuramoto_gnn_lazy():
     assert out.size() == (6, 3)
     assert model.in_channels == 8
     assert repr(model).startswith('KuramotoGNN(8, 16, 3')
+
+
+@pytest.mark.parametrize('normalize_over', ['target', 'source'])
+def test_kuramoto_gnn_squareplus_batch(normalize_over):
+    torch.manual_seed(0)
+    x1 = torch.randn(4, 16)
+    edge_index1 = torch.tensor([[0, 1, 2, 3], [1, 2, 3, 0]])
+    x2 = torch.randn(5, 16) * 10.0
+    edge_index2 = torch.tensor([[0, 1, 2, 3, 4], [1, 2, 3, 4, 0]])
+
+    model = KuramotoGNN(16, 8, 3, time=1.0, step_size=0.5, heads=2,
+                        normalization='squareplus',
+                        normalize_over=normalize_over)
+    model.eval()
+    out1 = model(x1, edge_index1)
+    out2 = model(x2, edge_index2)
+    expected = torch.cat([out1, out2], dim=0)
+
+    x = torch.cat([x1, x2], dim=0)
+    edge_index = torch.cat([edge_index1, edge_index2 + x1.size(0)], dim=1)
+    batch = torch.cat([
+        torch.zeros(x1.size(0), dtype=torch.long),
+        torch.ones(x2.size(0), dtype=torch.long),
+    ])
+
+    out = model(x, edge_index, batch=batch)
+    torch.testing.assert_close(out, expected, rtol=1e-5, atol=1e-6)
+    assert not torch.allclose(model(x, edge_index)[:x1.size(0)], out1)
+
+    with pytest.raises(ValueError, match=r"'batch' must have shape \[9\]"):
+        model(x, edge_index, batch=torch.zeros(4, dtype=torch.long))

@@ -25,23 +25,26 @@ FIXED_GRID_METHODS = {
 }
 
 
-def squareplus(src: Tensor, index: Tensor,
-               num_nodes: Optional[int] = None) -> Tensor:
+def squareplus(src: Tensor, index: Tensor, num_nodes: Optional[int] = None,
+               batch: Optional[Tensor] = None) -> Tensor:
     r"""Normalizes :obj:`src` within the groups given by :obj:`index` via
     :math:`\textrm{squareplus}(x) = (x + \sqrt{x^2 + 4}) / 2` in place of
     :math:`\exp(x)`, as done in the official KuramotoGNN implementation.
 
-    Scores are shifted by their global maximum beforehand, as in the official
-    implementation. Since squareplus is not shift-invariant (unlike
-    :meth:`~torch_geometric.utils.softmax`), the result for one group depends
-    on the scores of all other groups, *e.g.*, on the other graphs of a
-    mini-batch.
+    Scores are shifted beforehand: by their global maximum when :obj:`batch` is
+    :obj:`None` (as in the official implementation), or by the maximum of
+    their own graph when :obj:`batch` is given. Since squareplus is not
+    shift-invariant (unlike :meth:`~torch_geometric.utils.softmax`), without
+    :obj:`batch` the result for one group depends on the scores of all other
+    groups, *e.g.*, on the other graphs of a mini-batch; passing :obj:`batch`
+    shifts each graph's scores by its own maximum so that graphs do not
+    influence each other.
 
     Unlike the official implementation, squareplus is evaluated as
     :math:`2 / (\sqrt{x^2 + 4} - x)`, which is equal for all :math:`x` but
     avoids cancellation for the shifted scores :math:`x \leq 0`.
-    Otherwise, scores far below the global maximum (*e.g.*, by :math:`10^4`
-    in :obj:`float32`) evaluate to zero, and their groups lose all weight.
+    Otherwise, scores far below the maximum (*e.g.*, by :math:`10^4` in
+    :obj:`float32`) evaluate to zero, and their groups lose all weight.
 
     Args:
         src (torch.Tensor): The source tensor of shape :obj:`[num_edges]` or
@@ -50,6 +53,11 @@ def squareplus(src: Tensor, index: Tensor,
             dimension, *e.g.*, the target node of each edge.
         num_nodes (int, optional): The number of groups, *i.e.*,
             :obj:`max(index) + 1`. (default: :obj:`None`)
+        batch (torch.Tensor, optional): The graph of each element along the
+            first dimension of :obj:`src`, of shape :obj:`[num_edges]`. If
+            given, scores are shifted by the maximum over all elements and
+            heads of each element's graph instead of the global maximum.
+            (default: :obj:`None`)
 
     Returns:
         torch.Tensor: The normalized coefficients, with the shape of
@@ -57,7 +65,15 @@ def squareplus(src: Tensor, index: Tensor,
     """
     if src.numel() == 0:
         return src
-    out = src - src.max()
+    if batch is None:
+        src_max = src.max()
+    else:
+        elem_max = src if src.dim() == 1 else src.flatten(1).amax(dim=1)
+        graph_max = scatter(elem_max, batch, dim=0, reduce='max')
+        src_max = graph_max.index_select(0, batch)
+        if src.dim() > 1:
+            src_max = src_max.view(-1, *([1] * (src.dim() - 1)))
+    out = src - src_max
     # `hypot` computes `sqrt(out**2 + 4)` without overflowing `out**2`:
     out = 2 / (torch.hypot(out, out.new_tensor(2.0)) - out)
     out_sum = scatter(out, index, dim=0, dim_size=num_nodes, reduce='sum')
@@ -123,11 +139,10 @@ class KuramotoConv(MessagePassing):
     where :math:`d` denotes the number of attention channels per head, and
     :math:`\mathbf{b}^{(h)}_Q` and :math:`\mathbf{b}^{(h)}_K` are the biases
     of the query and key projections.
-    Users may instead pass :obj:`edge_weight`, in which case :math:`a_{i,j}`
-    is given by the edge weights. If :obj:`attention=False`, the edge weights
-    (or one if no edge weights are given) are always used, which recovers the
-    classical Kuramoto model on a (weighted) graph. For sparse adjacency
-    inputs, the edge weights are given by the values of the matrix and require
+    If :obj:`attention=False`, the coupling coefficients are given by
+    :obj:`edge_weight` (or the values of a sparse adjacency matrix, or one if
+    no edge weights are given), which recovers the classical Kuramoto model
+    on a (weighted) graph. Passing :obj:`edge_weight` requires
     :obj:`attention=False`.
 
     With the default :obj:`flow="source_to_target"`, node :math:`i` is coupled
@@ -216,10 +231,11 @@ class KuramotoConv(MessagePassing):
             :obj:`solver_kwargs["options"]` already sets one, and the grid
             follows :obj:`torchdiffeq`. Adaptive methods such as
             :obj:`"dopri5"` ignore it. (default: :obj:`1.0`)
-        attention (bool, optional): If set to :obj:`False`, will always use
-            edge weights instead of learned attention coefficients. If set to
-            :obj:`True`, the values of sparse input matrices are ignored.
-            (default: :obj:`True`)
+        attention (bool, optional): If set to :obj:`False`, will use edge
+            weights (or one if none are given) instead of learned attention
+            coefficients. If set to :obj:`True`, the values of sparse input
+            matrices are ignored, and passing :obj:`edge_weight` raises a
+            :obj:`ValueError`. (default: :obj:`True`)
         heads (int, optional): Number of attention heads :math:`H`.
             (default: :obj:`1`)
         attention_channels (int, optional): Size of the query and key
@@ -228,9 +244,11 @@ class KuramotoConv(MessagePassing):
             (default: :obj:`None`)
         normalization (str, optional): The attention normalization,
             :obj:`"softmax"` or :obj:`"squareplus"`. As in the official
-            implementation, :obj:`"squareplus"` first shifts all scores by
-            their global maximum, so that the coefficients of a graph depend
-            on the other graphs of a mini-batch. (default: :obj:`"softmax"`)
+            implementation, :obj:`"squareplus"` shifts all scores by their
+            global maximum when :obj:`batch=None`, so that the coefficients of
+            a graph depend on the other graphs of a mini-batch; passing
+            :obj:`batch` to :meth:`forward` shifts each graph's scores by its
+            own maximum instead. (default: :obj:`"softmax"`)
         normalize_over (str, optional): Whether attention coefficients sum to
             one over the incoming edges of each target node
             (:obj:`"target"`) or over the outgoing edges of each source node
@@ -259,7 +277,8 @@ class KuramotoConv(MessagePassing):
             unless :obj:`adjoint=True`. (default: :obj:`None`)
         **kwargs (optional): Additional arguments of
             :class:`torch_geometric.nn.conv.MessagePassing`. Only
-            :obj:`aggr="add"` and :obj:`decomposed_layers=1` are supported.
+            :obj:`aggr="add"`, :obj:`node_dim=0` and
+            :obj:`decomposed_layers=1` are supported.
 
     Shapes:
         - **input:**
@@ -267,7 +286,8 @@ class KuramotoConv(MessagePassing):
           edge indices :math:`(2, |\mathcal{E}|)`
           or sparse matrix :math:`(|\mathcal{V}|, |\mathcal{V}|)`,
           edge weights :math:`(|\mathcal{E}|)` *(optional)*,
-          natural frequencies :math:`(|\mathcal{V}|, F)` *(optional)*
+          natural frequencies :math:`(|\mathcal{V}|, F)` *(optional)*,
+          batch indices :math:`(|\mathcal{V}|)` *(optional)*
         - **output:** node features :math:`(|\mathcal{V}|, F)`
     """
     def __init__(
@@ -290,7 +310,8 @@ class KuramotoConv(MessagePassing):
         **kwargs: Any,
     ) -> None:
         kwargs.setdefault('aggr', 'add')
-        super().__init__(node_dim=0, **kwargs)
+        kwargs.setdefault('node_dim', 0)
+        super().__init__(**kwargs)
 
         # Sparse inputs are always summed over via `message_and_aggregate`,
         # and `propagate` cannot split the optional `x` and `h` arguments of
@@ -298,6 +319,9 @@ class KuramotoConv(MessagePassing):
         if self.aggr not in ('add', 'sum'):
             raise ValueError(f"'{self.__class__.__name__}' only supports "
                              f"aggr='add' (got {self.aggr!r})")
+        if self.node_dim != 0:
+            raise ValueError(f"'{self.__class__.__name__}' only supports "
+                             f"node_dim=0 (got {self.node_dim})")
         if self.decomposed_layers > 1:
             raise ValueError(f"'{self.__class__.__name__}' does not support "
                              f"'decomposed_layers' > 1 (got "
@@ -306,10 +330,12 @@ class KuramotoConv(MessagePassing):
         if in_channels <= 0:
             raise ValueError(f"'in_channels' must be positive "
                              f"(got {in_channels})")
-        if time <= 0:
-            raise ValueError(f"'time' must be positive (got {time})")
-        if step_size <= 0:
-            raise ValueError(f"'step_size' must be positive (got {step_size})")
+        if not math.isfinite(time) or time <= 0:
+            raise ValueError(f"'time' must be positive and finite "
+                             f"(got {time})")
+        if not math.isfinite(step_size) or step_size <= 0:
+            raise ValueError(f"'step_size' must be positive and finite "
+                             f"(got {step_size})")
         if normalization not in {'softmax', 'squareplus'}:
             raise ValueError(f"'normalization' must be 'softmax' or "
                              f"'squareplus' (got '{normalization}')")
@@ -367,6 +393,7 @@ class KuramotoConv(MessagePassing):
         edge_index: Adj,
         edge_weight: OptTensor = None,
         omega: OptTensor = None,
+        batch: OptTensor = None,
     ) -> Tensor:
         r"""Integrates the phases :math:`\mathbf{X}(0)` from time :math:`0`
         to :obj:`self.time` and returns the final phases
@@ -386,15 +413,21 @@ class KuramotoConv(MessagePassing):
                 weights, which are only used with :obj:`attention=False` and
                 ignored otherwise.
             edge_weight (torch.Tensor, optional): The edge weights of shape
-                :obj:`[num_edges]`. If given, they are used as coupling
-                coefficients :math:`a_{i,j}` in place of attention, also with
-                :obj:`attention=True`. Must be :obj:`None` for sparse
-                adjacency matrices, which carry their edge weights as values.
-                (default: :obj:`None`)
+                :obj:`[num_edges]`. Only supported with :obj:`attention=False`,
+                in which case they are used as coupling coefficients
+                :math:`a_{i,j}` (cast to the dtype of :obj:`x`). Must be
+                :obj:`None` for sparse adjacency matrices, which carry their
+                edge weights as values. (default: :obj:`None`)
             omega (torch.Tensor, optional): The natural frequencies
                 :math:`\boldsymbol{\Omega}`, with the shape of :obj:`x`.
                 If set to :obj:`None`, will use :math:`\mathbf{X}(0)`.
                 (default: :obj:`None`)
+            batch (torch.Tensor, optional): The graph of each node in a
+                mini-batch, of shape :obj:`[num_nodes]`. Only affects
+                :obj:`normalization="squareplus"`, whose scores are then
+                shifted per graph so that graphs do not influence each other.
+                If :obj:`None`, all nodes form one graph as in the official
+                implementation. (default: :obj:`None`)
 
         Returns:
             torch.Tensor: The final phases :math:`\mathbf{X}(T)`, with the
@@ -402,8 +435,9 @@ class KuramotoConv(MessagePassing):
 
         Raises:
             ValueError: If :obj:`edge_weight` is given for a sparse adjacency
-                matrix, or if a sparse adjacency matrix is not of shape
-                :obj:`[num_nodes, num_nodes]`.
+                matrix or with :obj:`attention=True`, if a sparse adjacency
+                matrix is not of shape :obj:`[num_nodes, num_nodes]`, or if
+                :obj:`batch` is not of shape :obj:`[num_nodes]`.
             ImportError: If :obj:`torchdiffeq` is needed but not installed.
         """
         is_sparse_tensor = isinstance(edge_index, SparseTensor)
@@ -412,8 +446,14 @@ class KuramotoConv(MessagePassing):
             raise ValueError(f"'{self.__class__.__name__}' expects the edge "
                              f"weights of sparse adjacency matrices as their "
                              f"values (with 'attention=False')")
+        if self.attention and edge_weight is not None:
+            raise ValueError(f"'{self.__class__.__name__}' only supports "
+                             f"'edge_weight' with 'attention=False'")
 
         num_nodes = x.size(0)
+        if batch is not None and batch.size() != (num_nodes, ):
+            raise ValueError(f"'batch' must have shape [{num_nodes}] "
+                             f"(got {list(batch.size())})")
         if is_sparse_tensor or is_torch_sparse:
             if isinstance(edge_index, SparseTensor):
                 size = edge_index.sparse_sizes()
@@ -424,8 +464,7 @@ class KuramotoConv(MessagePassing):
                     f"'edge_index' must have size {(num_nodes, num_nodes)} "
                     f'(got {size})')
 
-        # Given edge weights are used in place of attention coefficients:
-        use_attention = self.attention and edge_weight is None
+        use_attention = self.attention
 
         omega = x if omega is None else omega
         if self.detach_omega:
@@ -458,12 +497,14 @@ class KuramotoConv(MessagePassing):
             H, C = self.heads, self.attention_channels // self.heads
             query = self.lin_query(x).view(-1, H, C)
             key = self.lin_key(x).view(-1, H, C)
-            # edge_updater_type: (query: Tensor, key: Tensor)
-            alpha = self.edge_updater(edge_index, query=query, key=key)
+            # edge_updater_type: (query: Tensor, key: Tensor,
+            #                     batch: OptTensor)
+            alpha = self.edge_updater(edge_index, query=query, key=key,
+                                      batch=batch)
         elif edge_weight is None:
             alpha = x.new_ones(edge_index.size(1))
         else:
-            alpha = edge_weight
+            alpha = edge_weight.to(x.dtype)
 
         adj: Adj = edge_index
         edge_weight = alpha
@@ -594,6 +635,7 @@ class KuramotoConv(MessagePassing):
         edge_index_j: Tensor,
         dim_size: Optional[int],
         size_j: Optional[int],
+        batch: OptTensor,
     ) -> Tensor:
         alpha = (query_i * key_j).sum(dim=-1) / math.sqrt(query_i.size(-1))
 
@@ -603,7 +645,9 @@ class KuramotoConv(MessagePassing):
         if self.normalization == 'softmax':
             alpha = softmax(alpha, index, num_nodes=dim_size)
         else:
-            alpha = squareplus(alpha, index, num_nodes=dim_size)
+            edge_batch = None if batch is None else batch[index]
+            alpha = squareplus(alpha, index, num_nodes=dim_size,
+                               batch=edge_batch)
 
         return alpha.mean(dim=-1)
 
