@@ -108,6 +108,23 @@ class RandomLinkSplit(BaseTransform):
             assert isinstance(rev_edge_types, list)
             assert len(edge_types) == len(rev_edge_types)
 
+        for name, value in [
+            ('num_val', num_val),
+            ('num_test', num_test),
+            ('disjoint_train_ratio', disjoint_train_ratio),
+        ]:
+            if isinstance(value, float):
+                if not 0.0 <= value <= 1.0:
+                    raise ValueError(
+                        f"'{name}' as a ratio must lie in the interval "
+                        f"[0, 1] (got {value})")
+            elif value < 0:
+                raise ValueError(
+                    f"'{name}' must be non-negative (got {value})")
+        if neg_sampling_ratio < 0:
+            raise ValueError(f"'neg_sampling_ratio' must be non-negative "
+                             f"(got {neg_sampling_ratio})")
+
         self.num_val = num_val
         self.num_test = num_test
         self.is_undirected = is_undirected
