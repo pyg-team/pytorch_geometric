@@ -12,9 +12,12 @@ Usage:
 
 Each epoch logs the training loss and the train/validation accuracies, as
 well as the test accuracy of the epoch with the best validation accuracy so
-far, which is the reported result. The script ends by printing the median
-time per epoch. Pass `--seed 0` to seed initialization and dropout; GPU
-reductions may still be nondeterministic. Without a seed, results vary.
+far. After training, the script restores the weights of that epoch and
+evaluates them again, which gives the reported result, and prints the median
+time per epoch. Pass `--checkpoint model.pt` to also save the restored
+weights together with the configuration. Pass `--seed 0` to seed
+initialization and dropout; GPU reductions may still be nondeterministic.
+Without a seed, results vary.
 """
 import argparse
 import os.path as osp
@@ -49,6 +52,9 @@ parser.add_argument(
     help='Use a sparse adjacency matrix, which saves memory '
     'on small graphs such as Cora; avoid on large graphs because gradients '
     'of native sparse values can require dense N x N storage')
+parser.add_argument('--checkpoint', type=str, default=None,
+                    help='Save the weights of the best validation epoch and '
+                    'the configuration to this path')
 parser.add_argument('--wandb', action='store_true', help='Track experiment')
 args = parser.parse_args()
 if args.epochs <= 0:
@@ -117,9 +123,15 @@ def test():
     return accs
 
 
+def state_dict_copy():
+    """Returns a copy of the model weights that training does not change."""
+    return {k: v.detach().clone() for k, v in model.state_dict().items()}
+
+
 times = []
 best_val_acc = -1.0
 test_acc = 0.0
+best_state = state_dict_copy()
 for epoch in range(1, args.epochs + 1):
     start = time.time()
     loss = train()
@@ -127,6 +139,16 @@ for epoch in range(1, args.epochs + 1):
     if val_acc > best_val_acc:
         best_val_acc = val_acc
         test_acc = tmp_test_acc
+        best_state = state_dict_copy()
     log(Epoch=epoch, Loss=loss, Train=train_acc, Val=val_acc, Test=test_acc)
     times.append(time.time() - start)
+
+# Restore the weights of the best validation epoch, such that the final model
+# is the one whose test accuracy is reported:
+model.load_state_dict(best_state)
+train_acc, val_acc, test_acc = test()
+print(f'Restored model: Val: {val_acc:.4f}, Test: {test_acc:.4f}')
+if args.checkpoint is not None:
+    torch.save({'state_dict': best_state, 'args': vars(args)}, args.checkpoint)
+    print(f'Saved checkpoint to {args.checkpoint}')
 print(f'Median time per epoch: {torch.tensor(times).median():.4f}s')
