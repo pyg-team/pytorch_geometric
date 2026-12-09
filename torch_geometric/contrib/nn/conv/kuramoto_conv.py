@@ -104,12 +104,21 @@ def _is_integer(dtype: torch.dtype) -> bool:
 
 def _euler_step(func: Callable[[Tensor], Tensor], x: Tensor,
                 dt: float) -> Tensor:
+    r"""Returns the state after one explicit Euler step of size :obj:`dt`
+    for :math:`d\mathbf{x}/dt = \textrm{func}(\mathbf{x})`, starting from
+    :obj:`x`.
+    """
     return x + dt * func(x)
 
 
 def _rk4_step(func: Callable[[Tensor], Tensor], x: Tensor,
               dt: float) -> Tensor:
-    # The 3/8-rule variant of RK4, matching `torchdiffeq`'s "rk4" method:
+    r"""Returns the state after one step of size :obj:`dt` of the
+    fourth-order Runge-Kutta method in its 3/8-rule variant (Kutta's 3/8
+    rule) for :math:`d\mathbf{x}/dt = \textrm{func}(\mathbf{x})`, starting
+    from :obj:`x`. This is the scheme of :obj:`torchdiffeq`'s :obj:`"rk4"`
+    method, such that both agree on the same grid.
+    """
     k1 = func(x)
     k2 = func(x + dt * k1 / 3)
     k3 = func(x + dt * (k2 - k1 / 3))
@@ -184,12 +193,12 @@ class KuramotoConv(MessagePassing):
     \cos(\mathbf{x}_i) - \cos(\mathbf{x}_j) \sin(\mathbf{x}_i)`, which avoids
     materializing per-edge messages at every solver stage.
     Note that with attention, PyTorch backpropagates to the values of
-    :class:`torch.sparse` matrices through a dense
+    :class:`torch.sparse.Tensor` matrices through a dense
     :math:`|\mathcal{V}| \times |\mathcal{V}|` gradient (as of PyTorch 2.10),
-    which is slow and needs memory quadratic in the number of nodes
-    (*e.g.*, 107 GiB on :obj:`ogbn-arxiv`), such that :obj:`edge_index` or
-    :class:`torch_sparse.SparseTensor` inputs are preferable for training on
-    large graphs. PyTorch also cannot backpropagate to the values of
+    which is slow and needs memory quadratic in the number of nodes, such
+    that :obj:`edge_index` or :class:`torch_sparse.SparseTensor` inputs are
+    preferable for training on large graphs.
+    PyTorch also cannot backpropagate to the values of
     compressed (CSR or CSC) matrices with duplicate entries; coalesce such
     matrices first, or pass :obj:`edge_index` and :obj:`edge_weight` instead.
 
@@ -332,8 +341,11 @@ class KuramotoConv(MessagePassing):
             :math:`\boldsymbol{\Omega}`, as in the official implementation.
             (default: :obj:`False`)
         add_self_loops (bool, optional): If set to :obj:`False`, will not add
-            self-loops to the input graph. Self-loops added via this option
-            are assigned an edge weight of one. (default: :obj:`True`)
+            self-loops to the input graph. Otherwise, a self-loop is added to
+            every node that does not have one yet. With
+            :obj:`attention=False`, such added self-loops are assigned an edge
+            weight of one; with attention, they receive learned attention
+            coefficients like all other edges. (default: :obj:`True`)
         adjoint (bool, optional): If set to :obj:`True`, will backpropagate
             via the adjoint method of :obj:`torchdiffeq.odeint_adjoint`,
             which uses memory independent of the number of solver steps.
@@ -353,9 +365,15 @@ class KuramotoConv(MessagePassing):
             :obj:`adjoint_params` are set by the operator and cannot be
             passed. (default: :obj:`None`)
         **kwargs (optional): Additional arguments of
-            :class:`torch_geometric.nn.conv.MessagePassing`. Only
-            :obj:`aggr="add"`, :obj:`node_dim=0` and
-            :obj:`decomposed_layers=1` are supported.
+            :class:`torch_geometric.nn.conv.MessagePassing`. :obj:`aggr`
+            must be :obj:`"add"` (default), :obj:`"sum"` or a
+            :class:`~torch_geometric.nn.aggr.SumAggregation` module,
+            :obj:`node_dim` must be :obj:`0` (default) and
+            :obj:`decomposed_layers` must be :obj:`1` (default); other values
+            raise a :obj:`ValueError`. :obj:`flow="target_to_source"` reverses
+            the direction of edge indices, and raises a :obj:`ValueError` in
+            :meth:`forward` for sparse adjacency matrices, which need to be
+            transposed instead.
 
     Shapes:
         - **input:**
@@ -493,8 +511,8 @@ class KuramotoConv(MessagePassing):
             x (torch.Tensor): The initial phases :math:`\mathbf{X}(0)` of
                 shape :obj:`[num_nodes, in_channels]`.
             edge_index (torch.Tensor or SparseTensor): The edge indices of
-                shape :obj:`[2, num_edges]`, or a :class:`torch.sparse` or
-                :class:`SparseTensor` adjacency matrix of shape
+                shape :obj:`[2, num_edges]`, or a :class:`torch.sparse.Tensor`
+                or :class:`torch_sparse.SparseTensor` adjacency matrix of shape
                 :obj:`[num_nodes, num_nodes]` in the transposed layout
                 described above. The values of a sparse matrix are its edge
                 weights, which are only used with :obj:`attention=False` and
@@ -530,8 +548,11 @@ class KuramotoConv(MessagePassing):
                 :obj:`[2, num_edges]`, or if :obj:`batch` is not an integer
                 tensor of shape :obj:`[num_nodes]`. Also raised
                 if :obj:`x`, :obj:`omega`, or the coupling weights do not have
-                their documented shapes; broadcasting is not supported.
-            ImportError: If :obj:`torchdiffeq` is needed but not installed.
+                their documented shapes (broadcasting is not supported), and
+                for sparse adjacency matrices with
+                :obj:`flow="target_to_source"`.
+            ImportError: If :obj:`torchdiffeq` is needed but not installed
+                (usually raised at construction already).
         """
         is_sparse_tensor = isinstance(edge_index, SparseTensor)
         is_torch_sparse = is_torch_sparse_tensor(edge_index)
@@ -852,6 +873,22 @@ class KuramotoConv(MessagePassing):
         size_j: Optional[int],
         batch: OptTensor,
     ) -> Tensor:
+        r"""Computes the attention coefficients :math:`a_{i,j}` of all edges
+        :math:`(j, i)` from the initial phases, see the class docstring.
+
+        :obj:`query_i` and :obj:`key_j` hold the query and key projections
+        of each edge's target and source node, of shape
+        :obj:`[num_edges, heads, attention_channels // heads]`. Scores are
+        normalized over the incoming edges of each target node (:obj:`index`)
+        or, if :obj:`normalize_over="source"`, over the outgoing edges of
+        each source node (:obj:`edge_index_j`), and are then averaged over
+        heads. :obj:`batch` holds the graph of each node and only affects
+        :obj:`normalization="squareplus"`. It may be :obj:`None`, but needs to
+        be passed to :meth:`edge_updater` explicitly.
+
+        Returns:
+            torch.Tensor: The coefficients of shape :obj:`[num_edges]`.
+        """
         alpha = (query_i * key_j).sum(dim=-1) / math.sqrt(query_i.size(-1))
 
         if self.normalize_over == 'source':
@@ -873,6 +910,20 @@ class KuramotoConv(MessagePassing):
         h_j: OptTensor,
         edge_weight: OptTensor,
     ) -> Tensor:
+        r"""Computes the coupling messages of all edges :math:`(j, i)` for
+        edge-index inputs, scaled by the coefficients :obj:`edge_weight`
+        (:math:`a_{i,j}`).
+
+        Either :obj:`x_i` and :obj:`x_j` or :obj:`h_j` are given: :obj:`x_i`
+        and :obj:`x_j` hold the target and source phases for the default
+        formulation, whose message is
+        :math:`a_{i,j} \sin(\mathbf{x}_j - \mathbf{x}_i)`. With
+        :obj:`mean_field=True`, :obj:`h_j` holds the source rows of
+        :math:`[\sin(\mathbf{X}) \, \Vert \, \cos(\mathbf{X}) \, \Vert \,
+        \mathbf{X}]` instead, whose weighted sums give the real and imaginary
+        parts of :math:`\sum_j a_{i,j} e^{\iota \mathbf{x}_j}` and the
+        averaged phase :math:`\boldsymbol{\phi}_i`.
+        """
         if h_j is not None:  # Mean-field, `h = [sin(X) || cos(X) || X]`.
             out = h_j
         else:
@@ -886,6 +937,18 @@ class KuramotoConv(MessagePassing):
         x: OptTensor,
         h: OptTensor,
     ) -> Tensor:
+        r"""Computes the aggregated coupling term for sparse adjacency
+        inputs as sparse-dense matrix products with :obj:`adj_t`, whose values
+        are the coefficients :math:`a_{i,j}`.
+
+        Either :obj:`x` or :obj:`h` is given: for the default formulation,
+        :obj:`x` holds the phases :math:`\mathbf{X}`, and the coupling term
+        :math:`\sum_j a_{i,j} \sin(\mathbf{x}_j - \mathbf{x}_i)` is obtained
+        from a single product with :math:`[\sin(\mathbf{X}) \, \Vert \,
+        \cos(\mathbf{X})]`. With :obj:`mean_field=True`, :obj:`h` holds
+        :math:`[\sin(\mathbf{X}) \, \Vert \, \cos(\mathbf{X}) \, \Vert \,
+        \mathbf{X}]`, and its product with :obj:`adj_t` is returned as is.
+        """
         if h is not None:  # Mean-field, `h = [sin(X) || cos(X) || X]`.
             return spmm(adj_t, h)
 
