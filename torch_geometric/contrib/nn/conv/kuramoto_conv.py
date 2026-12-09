@@ -31,7 +31,7 @@ else:
     from torch.jit import _overload_method as overload
 
 # Methods that `torchdiffeq` integrates on a fixed grid of size `step_size`:
-_FIXED_GRID_METHODS = {
+FIXED_GRID_METHODS = {
     'euler', 'midpoint', 'heun2', 'heun3', 'rk4', 'explicit_adams',
     'implicit_adams', 'fixed_adams'
 }
@@ -958,7 +958,7 @@ class KuramotoConv(MessagePassing):
                              f"'{name}' sets itself")
 
         options = kwargs.get('options')
-        if (self.method in _FIXED_GRID_METHODS and options is not None
+        if (self.method in FIXED_GRID_METHODS and options is not None
                 and 'step_size' in options):
             raise ValueError(f"Set the step size of method '{self.method}' "
                              f"via 'step_size' rather than "
@@ -978,7 +978,7 @@ class KuramotoConv(MessagePassing):
             for key in ADJOINT_ONLY_KWARGS:
                 kwargs.pop(key, None)
 
-        if self.method in _FIXED_GRID_METHODS:
+        if self.method in FIXED_GRID_METHODS:
             kwargs['options'] = dict(kwargs.get('options') or {},
                                      step_size=self.step_size)
         return kwargs
