@@ -421,6 +421,7 @@ class KuramotoConv(MessagePassing):
             omega (torch.Tensor, optional): The natural frequencies
                 :math:`\boldsymbol{\Omega}`, with the shape of :obj:`x`.
                 If set to :obj:`None`, will use :math:`\mathbf{X}(0)`.
+                Broadcasting across nodes or channels is not supported.
                 (default: :obj:`None`)
             batch (torch.Tensor, optional): The graph of each node in a
                 mini-batch, of shape :obj:`[num_nodes]`. Only affects
@@ -437,7 +438,9 @@ class KuramotoConv(MessagePassing):
             ValueError: If :obj:`edge_weight` is given for a sparse adjacency
                 matrix or with :obj:`attention=True`, if a sparse adjacency
                 matrix is not of shape :obj:`[num_nodes, num_nodes]`, or if
-                :obj:`batch` is not of shape :obj:`[num_nodes]`.
+                :obj:`batch` is not of shape :obj:`[num_nodes]`. Also raised
+                if :obj:`x`, :obj:`omega`, or the coupling weights do not have
+                their documented shapes; broadcasting is not supported.
             ImportError: If :obj:`torchdiffeq` is needed but not installed.
         """
         is_sparse_tensor = isinstance(edge_index, SparseTensor)
@@ -449,6 +452,13 @@ class KuramotoConv(MessagePassing):
         if self.attention and edge_weight is not None:
             raise ValueError(f"'{self.__class__.__name__}' only supports "
                              f"'edge_weight' with 'attention=False'")
+
+        if x.dim() != 2 or x.size(-1) != self.in_channels:
+            raise ValueError(f"'x' must have shape [num_nodes, "
+                             f"{self.in_channels}] (got {list(x.size())})")
+        if omega is not None and omega.size() != x.size():
+            raise ValueError(f"'omega' must have the same shape as 'x' "
+                             f"(got {list(omega.size())})")
 
         num_nodes = x.size(0)
         if batch is not None and batch.size() != (num_nodes, ):
@@ -484,6 +494,11 @@ class KuramotoConv(MessagePassing):
         elif is_torch_sparse:
             edge_index, edge_weight = to_edge_index(edge_index)
             edge_index = edge_index.flip([0])
+
+        if not use_attention and edge_weight is not None:
+            if edge_weight.size() != (edge_index.size(1), ):
+                raise ValueError("'edge_weight' must have shape [num_edges] "
+                                 f"(got {list(edge_weight.size())})")
 
         if use_attention:  # Values of sparse inputs are ignored.
             edge_weight = None

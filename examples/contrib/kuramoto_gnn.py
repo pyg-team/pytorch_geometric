@@ -13,7 +13,8 @@ Usage:
 Each epoch logs the training loss and the train/validation accuracies, as
 well as the test accuracy of the epoch with the best validation accuracy so
 far, which is the reported result. The script ends by printing the median
-time per epoch. No random seed is fixed, so results vary between runs.
+time per epoch. Pass `--seed 0` to seed initialization and dropout; GPU
+reductions may still be nondeterministic. Without a seed, results vary.
 """
 import argparse
 import os.path as osp
@@ -29,7 +30,8 @@ from torch_geometric.datasets import Planetoid
 from torch_geometric.logging import init_wandb, log
 
 parser = argparse.ArgumentParser()
-parser.add_argument('--dataset', type=str, default='Cora')
+parser.add_argument('--dataset', type=str, default='Cora',
+                    choices=['Cora', 'CiteSeer', 'PubMed'])
 parser.add_argument('--hidden_channels', type=int, default=64)
 parser.add_argument('--heads', type=int, default=8)
 parser.add_argument('--coupling', type=float, default=1.0)
@@ -40,12 +42,19 @@ parser.add_argument('--method', type=str, default='rk4',
 parser.add_argument('--step_size', type=float, default=1.0)
 parser.add_argument('--lr', type=float, default=0.01)
 parser.add_argument('--epochs', type=int, default=200)
+parser.add_argument('--seed', type=int, default=None,
+                    help='Seed initialization and dropout for reproducibility')
 parser.add_argument(
     '--sparse', action='store_true',
     help='Use a sparse adjacency matrix, which saves memory '
-    'on small graphs such as Cora')
+    'on small graphs such as Cora; avoid on large graphs because gradients '
+    'of native sparse values can require dense N x N storage')
 parser.add_argument('--wandb', action='store_true', help='Track experiment')
 args = parser.parse_args()
+if args.epochs <= 0:
+    parser.error('--epochs must be positive')
+if args.seed is not None:
+    torch_geometric.seed_everything(args.seed)
 
 if torch.cuda.is_available():
     device = torch.device('cuda')
@@ -109,7 +118,8 @@ def test():
 
 
 times = []
-best_val_acc = test_acc = 0
+best_val_acc = -1.0
+test_acc = 0.0
 for epoch in range(1, args.epochs + 1):
     start = time.time()
     loss = train()

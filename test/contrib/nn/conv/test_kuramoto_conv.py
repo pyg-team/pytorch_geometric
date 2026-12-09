@@ -624,3 +624,25 @@ def test_compile_kuramoto_conv():
 
     out = torch.compile(conv)(x, edge_index)
     assert torch.allclose(conv(x, edge_index), out, atol=1e-6)
+
+
+@pytest.mark.parametrize('attention', [False, True])
+def test_kuramoto_conv_rejects_broadcast_frequencies(attention):
+    x, edge_index = get_graph()
+    conv = KuramotoConv(8, attention=attention)
+    for omega in [torch.zeros(1, 8), torch.zeros(6, 1), torch.zeros(8)]:
+        with pytest.raises(ValueError,
+                           match="'omega' must have the same shape"):
+            conv(x, edge_index, omega=omega)
+    with pytest.raises(ValueError, match="'x' must have shape"):
+        conv(torch.randn(6, 7), edge_index)
+    with pytest.raises(ValueError, match="'x' must have shape"):
+        conv(torch.randn(2, 6, 8), edge_index)
+
+
+def test_kuramoto_conv_rejects_broadcast_weights():
+    x, edge_index = get_graph()
+    conv = KuramotoConv(8, attention=False, add_self_loops=False)
+    for weight in [torch.ones(1), torch.ones(edge_index.size(1), 1)]:
+        with pytest.raises(ValueError, match="'edge_weight' must have shape"):
+            conv(x, edge_index, edge_weight=weight)
