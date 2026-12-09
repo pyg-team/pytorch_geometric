@@ -613,6 +613,52 @@ def test_kuramoto_conv_adjoint_empty_graph():
     assert torch.allclose(grad2, torch.full_like(x, 2.0), atol=1e-6)
 
 
+def check_zero_nodes(conv):
+    # Edge indices and empty sparse matrices on a graph without nodes give an
+    # empty output of the dtype of `x`, through which autograd still works:
+    empty_index = torch.empty(2, 0, dtype=torch.long)
+    for layout in [None, torch.sparse_coo, torch.sparse_csr]:
+        if layout is None:
+            adj = empty_index
+        elif layout == torch.sparse_coo:
+            adj = torch.sparse_coo_tensor(empty_index, torch.empty(0), (0, 0))
+        else:
+            adj = torch.sparse_csr_tensor(torch.zeros(1, dtype=torch.long),
+                                          torch.empty(0, dtype=torch.long),
+                                          torch.empty(0), size=(0, 0))
+
+        for dtype in [torch.float, torch.double]:
+            x = torch.randn(0, 8, dtype=dtype, requires_grad=True)
+            out = conv(x, adj)
+            assert out.size() == (0, 8)
+            assert out.dtype == dtype
+
+            out.sum().backward()
+            assert x.grad is not None and x.grad.size() == (0, 8)
+
+
+@pytest.mark.parametrize('attention', [True, False])
+@pytest.mark.parametrize('method', ['euler', 'rk4'])
+def test_kuramoto_conv_zero_nodes(method, attention):
+    conv = KuramotoConv(8, method=method, step_size=0.5, attention=attention)
+    check_zero_nodes(conv)
+
+
+@withPackage('torchdiffeq')
+@pytest.mark.parametrize('attention', [True, False])
+@pytest.mark.parametrize('method,adjoint', [
+    ('dopri5', False),
+    ('dopri5', True),
+    ('rk4', True),
+])
+def test_kuramoto_conv_zero_nodes_torchdiffeq(method, adjoint, attention):
+    # Adaptive solvers and the adjoint method would divide by zero in their
+    # error norms:
+    conv = KuramotoConv(8, method=method, adjoint=adjoint,
+                        attention=attention)
+    check_zero_nodes(conv)
+
+
 @pytest.mark.parametrize('mean_field', [False, True])
 @pytest.mark.parametrize('normalize_over', ['target', 'source'])
 def test_kuramoto_conv_directed_graph(normalize_over, mean_field):

@@ -593,6 +593,13 @@ class KuramotoConv(MessagePassing):
                 raise ValueError("'edge_weight' must have shape [num_edges] "
                                  f"(got {list(edge_weight.size())})")
 
+        if num_nodes == 0:
+            # There is nothing to integrate, and the adaptive solvers and the
+            # adjoint method of `torchdiffeq` would divide by `x.numel() == 0`
+            # in their error norms. The (empty) uncoupled solution keeps the
+            # output connected to `x` and `omega` for autograd:
+            return x + self.time * omega
+
         if use_attention:  # Values of sparse inputs are ignored.
             edge_weight = None
         elif edge_weight is None:  # Each copy of an edge counts once.
