@@ -332,3 +332,19 @@ def test_random_link_split_on_dataset(get_dataset):
     assert isinstance(test_dataset[0], Data)
     assert test_dataset[0].edge_label.min() == 0.0
     assert test_dataset[0].edge_label.max() == 1.0
+
+
+@pytest.mark.parametrize('kwargs', [
+    dict(num_val=-1),
+    dict(num_test=-1),
+    dict(num_val=-0.1),
+    dict(num_test=1.1),
+    dict(disjoint_train_ratio=-1),
+    dict(disjoint_train_ratio=1.1),
+    dict(neg_sampling_ratio=-1.0),
+])
+def test_random_link_split_invalid_arguments(kwargs):
+    # Negative counts used to be accepted and, via negative slicing of the
+    # edge permutation, leaked test edges into the training split:
+    with pytest.raises(ValueError):
+        RandomLinkSplit(**kwargs)
