@@ -1,3 +1,4 @@
+import io
 import math
 
 import pytest
@@ -111,3 +112,32 @@ def test_kuramoto_gnn_squareplus_batch(normalize_over):
 
     with pytest.raises(ValueError, match=r"'batch' must have shape \[9\]"):
         model(x, edge_index, batch=torch.zeros(4, dtype=torch.long))
+
+
+def test_kuramoto_gnn_checkpoint():
+    # Saving and loading the weights of a lazily initialized model with a
+    # learnable activation reproduces its outputs in a model rebuilt from the
+    # same configuration:
+    x = torch.randn(6, 8)
+    edge_index = torch.tensor([[0, 1, 2, 3, 4, 5], [1, 2, 3, 4, 5, 0]])
+    config = dict(in_channels=-1, hidden_channels=16, out_channels=3,
+                  time=1.5, step_size=0.5, heads=2, act='prelu',
+                  dropout=0.5)
+
+    model = KuramotoGNN(**config)
+    model(x, edge_index)  # Initializes the lazy encoder.
+    with torch.no_grad():
+        model.act.weight.fill_(0.3)  # A non-default activation parameter.
+    model.eval()
+    expected = model(x, edge_index)
+
+    buffer = io.BytesIO()
+    torch.save(model.state_dict(), buffer)
+    buffer.seek(0)
+
+    loaded = KuramotoGNN(**config)
+    loaded(x, edge_index)  # Initializes the lazy encoder before loading.
+    loaded.load_state_dict(torch.load(buffer, weights_only=True))
+    loaded.eval()
+    assert loaded.in_channels == 8
+    assert torch.equal(loaded(x, edge_index), expected)

@@ -10,6 +10,7 @@ from torch_geometric.nn.dense.linear import Linear
 from torch_geometric.typing import Adj, OptTensor, SparseTensor
 from torch_geometric.utils import (
     add_remaining_self_loops,
+    coalesce,
     index_sort,
     is_torch_sparse_tensor,
     scatter,
@@ -23,6 +24,14 @@ FIXED_GRID_METHODS = {
     'euler', 'midpoint', 'heun2', 'heun3', 'rk4', 'explicit_adams',
     'implicit_adams', 'fixed_adams'
 }
+# Methods integrated by the built-in solvers unless `adjoint=True`:
+BUILTIN_METHODS = {'euler', 'rk4'}
+# Options of `torchdiffeq.odeint_adjoint` that only affect the backward pass:
+ADJOINT_ONLY_KWARGS = {
+    'adjoint_rtol', 'adjoint_atol', 'adjoint_method', 'adjoint_options'
+}
+# Arguments of `torchdiffeq.odeint(_adjoint)` that the operator sets itself:
+RESERVED_SOLVER_KWARGS = {'func', 'y0', 't', 'method', 'adjoint_params'}
 
 
 def squareplus(src: Tensor, index: Tensor, num_nodes: Optional[int] = None,
@@ -145,6 +154,13 @@ class KuramotoConv(MessagePassing):
     on a (weighted) graph. Passing :obj:`edge_weight` requires
     :obj:`attention=False`.
 
+    Duplicate edges are handled the same way for all input formats. With
+    attention, the graph is treated as a simple graph: duplicates of an edge
+    :math:`(j, i)` are merged into one edge with a single coefficient
+    :math:`a_{i,j}`. Without attention, duplicates are merged by summing their
+    edge weights (each copy counting as one if no edge weights are given),
+    which leaves the coupling term unchanged.
+
     With the default :obj:`flow="source_to_target"`, node :math:`i` is coupled
     to the source nodes :math:`j` of edges :math:`(j, i)`, *i.e.*, messages
     flow from :obj:`edge_index[0]` to :obj:`edge_index[1]`.
@@ -244,8 +260,9 @@ class KuramotoConv(MessagePassing):
 
     Args:
         in_channels (int): Size of each input sample.
-        coupling (float, optional): The coupling strength :math:`K`.
-            (default: :obj:`1.0`)
+        coupling (float, optional): The coupling strength :math:`K`, which
+            needs to be finite. Zero decouples the oscillators, and negative
+            values give repulsive coupling. (default: :obj:`1.0`)
         time (float, optional): The integration time :math:`T > 0`, *i.e.*,
             the continuous depth of the operator. (default: :obj:`1.0`)
         method (str, optional): The ODE solver. :obj:`"euler"` and
@@ -261,15 +278,19 @@ class KuramotoConv(MessagePassing):
             shortened to end exactly at :obj:`time`. For the
             fixed-grid methods of :obj:`torchdiffeq` (including
             :obj:`"euler"` and :obj:`"rk4"` with :obj:`adjoint=True`), it is
-            passed as :obj:`options["step_size"]` unless
-            :obj:`solver_kwargs["options"]` already sets one, and the grid
-            follows :obj:`torchdiffeq`. Adaptive methods such as
-            :obj:`"dopri5"` ignore it. (default: :obj:`1.0`)
+            passed as :obj:`options["step_size"]`, and the grid follows
+            :obj:`torchdiffeq`, which ends at :obj:`time` in the same way.
+            :obj:`step_size` is the only way to set the step size of the
+            forward solve, such that :obj:`"euler"` and :obj:`"rk4"` compute
+            the same forward pass with and without :obj:`adjoint=True`.
+            Adaptive methods such as :obj:`"dopri5"` ignore it.
+            (default: :obj:`1.0`)
         attention (bool, optional): If set to :obj:`False`, will use edge
             weights (or one if none are given) instead of learned attention
             coefficients. If set to :obj:`True`, the values of sparse input
             matrices are ignored, and passing :obj:`edge_weight` raises a
-            :obj:`ValueError`. (default: :obj:`True`)
+            :obj:`ValueError`. This also decides how duplicate edges are
+            merged (see above). (default: :obj:`True`)
         heads (int, optional): Number of attention heads :math:`H`.
             (default: :obj:`1`)
         attention_channels (int, optional): Size of the query and key
@@ -306,9 +327,18 @@ class KuramotoConv(MessagePassing):
             (default: :obj:`False`)
         solver_kwargs (Dict[str, Any], optional): Additional arguments passed
             to :obj:`torchdiffeq.odeint` or :obj:`torchdiffeq.odeint_adjoint`,
-            *e.g.*, :obj:`rtol`, :obj:`atol` or :obj:`options`. Ignored by
-            the built-in :obj:`"euler"` and :obj:`"rk4"` solvers, *i.e.*,
-            unless :obj:`adjoint=True`. (default: :obj:`None`)
+            *e.g.*, :obj:`rtol`, :obj:`atol` or :obj:`options` of adaptive
+            methods. Options that would be ignored raise a
+            :obj:`ValueError` instead: for :obj:`"euler"` and :obj:`"rk4"`,
+            only the backward options of the adjoint method
+            (:obj:`adjoint_rtol`, :obj:`adjoint_atol`, :obj:`adjoint_method`
+            and :obj:`adjoint_options`) are accepted, and fixed-grid methods
+            take their step size from :obj:`step_size` rather than
+            :obj:`options["step_size"]`. The backward options take effect only
+            with :obj:`adjoint=True`, and are dropped otherwise, since there
+            is no adjoint backward pass then. :obj:`method`, :obj:`t` and
+            :obj:`adjoint_params` are set by the operator and cannot be
+            passed. (default: :obj:`None`)
         **kwargs (optional): Additional arguments of
             :class:`torch_geometric.nn.conv.MessagePassing`. Only
             :obj:`aggr="add"`, :obj:`node_dim=0` and
@@ -364,6 +394,8 @@ class KuramotoConv(MessagePassing):
         if in_channels <= 0:
             raise ValueError(f"'in_channels' must be positive "
                              f"(got {in_channels})")
+        if not math.isfinite(coupling):
+            raise ValueError(f"'coupling' must be finite (got {coupling})")
         if not math.isfinite(time) or time <= 0:
             raise ValueError(f"'time' must be positive and finite "
                              f"(got {time})")
@@ -403,6 +435,7 @@ class KuramotoConv(MessagePassing):
         self.add_self_loops = add_self_loops
         self.adjoint = adjoint
         self.solver_kwargs = solver_kwargs or {}
+        self._solver_kwargs()  # Rejects unsupported solver options early.
 
         if attention:
             self.lin_query = Linear(in_channels, attention_channels)
@@ -479,7 +512,8 @@ class KuramotoConv(MessagePassing):
         """
         is_sparse_tensor = isinstance(edge_index, SparseTensor)
         is_torch_sparse = is_torch_sparse_tensor(edge_index)
-        if (is_sparse_tensor or is_torch_sparse) and edge_weight is not None:
+        is_sparse = is_sparse_tensor or is_torch_sparse
+        if is_sparse and edge_weight is not None:
             raise ValueError(f"'{self.__class__.__name__}' expects the edge "
                              f"weights of sparse adjacency matrices as their "
                              f"values (with 'attention=False')")
@@ -498,7 +532,7 @@ class KuramotoConv(MessagePassing):
         if batch is not None and batch.size() != (num_nodes, ):
             raise ValueError(f"'batch' must have shape [{num_nodes}] "
                              f"(got {list(batch.size())})")
-        if is_sparse_tensor or is_torch_sparse:
+        if is_sparse:
             if isinstance(edge_index, SparseTensor):
                 size = edge_index.sparse_sizes()
             else:
@@ -536,6 +570,19 @@ class KuramotoConv(MessagePassing):
 
         if use_attention:  # Values of sparse inputs are ignored.
             edge_weight = None
+        elif edge_weight is None:  # Each copy of an edge counts once.
+            edge_weight = x.new_ones(edge_index.size(1))
+
+        # Merge duplicate edges, such that all input formats agree (sparse
+        # COO inputs are coalesced, while edge lists and CSR matrices may
+        # contain duplicates): with attention, each edge gets a single
+        # coefficient, as in a simple graph; without, duplicate weights are
+        # summed, which leaves the coupling term unchanged. Sparse inputs are
+        # sorted by target node, and edge lists usually by source node, which
+        # avoids reordering already coalesced inputs:
+        edge_index, edge_weight = coalesce(edge_index, edge_weight,
+                                           num_nodes=num_nodes,
+                                           sort_by_row=not is_sparse)
 
         if self.add_self_loops:
             edge_index, edge_weight = add_remaining_self_loops(
@@ -550,9 +597,8 @@ class KuramotoConv(MessagePassing):
             #                     batch: OptTensor)
             alpha = self.edge_updater(edge_index, query=query, key=key,
                                       batch=batch)
-        elif edge_weight is None:
-            alpha = x.new_ones(edge_index.size(1))
         else:
+            assert edge_weight is not None
             alpha = edge_weight.to(x.dtype)
 
         adj: Adj = edge_index
@@ -642,7 +688,8 @@ class KuramotoConv(MessagePassing):
         itself, since they are intermediate results rather than parameters
         of a :class:`torch.nn.Module`.
         """
-        if self.method in {'euler', 'rk4'} and not self.adjoint:
+        kwargs = self._solver_kwargs()
+        if self.method in BUILTIN_METHODS and not self.adjoint:
             step = _euler_step if self.method == 'euler' else _rk4_step
             num_steps = max(1, math.ceil(round(self.time / self.step_size, 8)))
             for _ in range(num_steps - 1):
@@ -656,12 +703,6 @@ class KuramotoConv(MessagePassing):
                               f"'torchdiffeq' package for method "
                               f"'{self.method}' or 'adjoint=True'") from e
 
-        kwargs = dict(self.solver_kwargs)
-        if self.method in FIXED_GRID_METHODS:
-            options = dict(kwargs.get('options') or {})
-            options.setdefault('step_size', self.step_size)
-            kwargs['options'] = options
-
         def ode_func(t: Tensor, x: Tensor) -> Tensor:
             return func(x)
 
@@ -672,6 +713,49 @@ class KuramotoConv(MessagePassing):
         else:
             out = odeint(ode_func, x, t, method=self.method, **kwargs)
         return out[-1]
+
+    def _solver_kwargs(self) -> Dict[str, Any]:
+        r"""Returns the keyword arguments for :obj:`torchdiffeq.odeint` or
+        :obj:`torchdiffeq.odeint_adjoint` from :obj:`self.solver_kwargs`.
+
+        The step size of fixed-grid methods is always :obj:`self.step_size`,
+        such that the forward pass of :obj:`"euler"` and :obj:`"rk4"` does not
+        depend on :obj:`adjoint`. Options that would be ignored raise a
+        :obj:`ValueError`, and backward-only options of the adjoint method are
+        dropped unless :obj:`adjoint=True`.
+        """
+        name = self.__class__.__name__
+        kwargs = dict(self.solver_kwargs)
+        reserved = sorted(RESERVED_SOLVER_KWARGS & kwargs.keys())
+        if len(reserved) > 0:
+            raise ValueError(f"'solver_kwargs' cannot set {reserved}, which "
+                             f"'{name}' sets itself")
+
+        options = kwargs.get('options')
+        if (self.method in FIXED_GRID_METHODS and options is not None
+                and 'step_size' in options):
+            raise ValueError(f"Set the step size of method '{self.method}' "
+                             f"via 'step_size' rather than "
+                             f"'solver_kwargs[\"options\"][\"step_size\"]'")
+        if options is not None and len(options) == 0:
+            del kwargs['options']
+
+        if self.method in BUILTIN_METHODS:
+            forward = sorted(set(kwargs.keys()) - ADJOINT_ONLY_KWARGS)
+            if len(forward) > 0:
+                raise ValueError(f"'solver_kwargs' {forward} are not "
+                                 f"supported for method '{self.method}', "
+                                 f"whose forward pass is set by 'step_size' "
+                                 f"alone")
+
+        if not self.adjoint:
+            for key in ADJOINT_ONLY_KWARGS:
+                kwargs.pop(key, None)
+
+        if self.method in FIXED_GRID_METHODS:
+            kwargs['options'] = dict(kwargs.get('options') or {},
+                                     step_size=self.step_size)
+        return kwargs
 
     # `MessagePassing` collects the arguments of `edge_update`, `message` and
     # `message_and_aggregate` from their signatures, so the overrides below
