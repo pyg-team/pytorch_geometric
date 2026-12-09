@@ -53,8 +53,8 @@ class KuramotoGNN(torch.nn.Module):
         dropout (float, optional): Dropout probability of the final oscillator
             states. (default: :obj:`0.0`)
         act (str or Callable, optional): The non-linear activation function
-            :math:`\sigma` applied to the final oscillator states.
-            (default: :obj:`"relu"`)
+            :math:`\sigma` applied to the final oscillator states. If set to
+            :obj:`None`, no activation is applied. (default: :obj:`"relu"`)
         act_kwargs (Dict[str, Any], optional): Arguments passed to the
             respective activation function defined by :obj:`act`.
             (default: :obj:`None`)
@@ -62,7 +62,17 @@ class KuramotoGNN(torch.nn.Module):
             phases :math:`\mathbf{X}(0)` to :math:`[0, \pi]`, as in the
             official implementation. (default: :obj:`False`)
         **kwargs (optional): Additional arguments of
-            :class:`~torch_geometric.contrib.nn.conv.KuramotoConv`.
+            :class:`~torch_geometric.contrib.nn.conv.KuramotoConv`, *e.g.*,
+            :obj:`method`, :obj:`step_size`, :obj:`heads` or
+            :obj:`mean_field`.
+
+    Shapes:
+        - **input:**
+          node features :math:`(|\mathcal{V}|, F_{in})`,
+          edge indices :math:`(2, |\mathcal{E}|)`
+          or sparse matrix :math:`(|\mathcal{V}|, |\mathcal{V}|)`,
+          edge weights :math:`(|\mathcal{E}|)` *(optional)*
+        - **output:** node features :math:`(|\mathcal{V}|, F_{out})`
     """
     def __init__(
         self,
@@ -113,7 +123,9 @@ class KuramotoGNN(torch.nn.Module):
 
         Args:
             x (torch.Tensor): The input node features.
-            edge_index (torch.Tensor or SparseTensor): The edge indices.
+            edge_index (torch.Tensor or SparseTensor): The edge indices, or a
+                sparse adjacency matrix in the layout of
+                :class:`~torch_geometric.contrib.nn.conv.KuramotoConv`.
             edge_weight (torch.Tensor, optional): The edge weights. If given,
                 they are used as coupling coefficients in place of attention.
                 (default: :obj:`None`)

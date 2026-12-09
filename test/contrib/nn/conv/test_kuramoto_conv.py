@@ -200,22 +200,26 @@ def test_kuramoto_conv_gradients():
     assert torch.allclose(x.grad, torch.ones_like(x))
 
 
-def test_kuramoto_conv_last_step():
+@pytest.mark.parametrize('method', ['euler', 'rk4'])
+def test_kuramoto_conv_last_step(method):
     x, edge_index = get_graph()
-    conv1 = KuramotoConv(8, time=1.25, method='euler', step_size=0.5)
-    conv2 = KuramotoConv(8, time=1.25, method='euler', step_size=0.25)
-    conv2.load_state_dict(conv1.state_dict())
+    conv = KuramotoConv(8, time=1.25, method=method, step_size=0.5)
+    out = conv(x, edge_index)
 
-    # Two steps of size 0.5 followed by one step of size 0.25:
-    out = conv1(x, edge_index)
-    conv1.time = 1.0
-    out1 = conv1(x, edge_index)
-    conv2.time = 1.0
-    conv2.step_size = 0.5
-    assert torch.allclose(conv2(x, edge_index), out1)
-    conv2.time = 1.25
-    assert not torch.allclose(conv2(x, edge_index), out1)
-    assert torch.allclose(conv2(x, edge_index), out)
+    A = dense_attention(conv, x, edge_index)
+
+    def func(h):
+        return dense_vector_field(h, x, A, conv.coupling)
+
+    # Two steps of size 0.5 followed by a shortened step of size 0.25:
+    expected = dense_integrate(func, x, time=1.0, num_steps=2, method=method)
+    expected = dense_integrate(func, expected, time=0.25, num_steps=1,
+                               method=method)
+    assert torch.allclose(out, expected, atol=1e-5)
+
+    # A full third step would end at time 1.5 instead:
+    overshoot = dense_integrate(func, x, time=1.5, num_steps=3, method=method)
+    assert not torch.allclose(out, overshoot, atol=1e-3)
 
 
 def test_kuramoto_conv_invalid_arguments():
@@ -227,6 +231,20 @@ def test_kuramoto_conv_invalid_arguments():
         KuramotoConv(8, normalize_over='both')
     with pytest.raises(ValueError, match="'time' must be positive"):
         KuramotoConv(8, time=0.0)
+    with pytest.raises(ValueError, match="'in_channels' must be positive"):
+        KuramotoConv(-1)
+    with pytest.raises(ValueError, match="'heads' must be positive"):
+        KuramotoConv(8, heads=0)
+    with pytest.raises(ValueError, match="'attention_channels' must be"):
+        KuramotoConv(8, attention_channels=0)
+    with pytest.raises(ValueError, match="only supports aggr='add'"):
+        KuramotoConv(8, aggr='mean')
+    with pytest.raises(ValueError, match="'decomposed_layers' > 1"):
+        KuramotoConv(8, decomposed_layers=2)
+
+    # The default aggregation can also be passed explicitly:
+    assert KuramotoConv(8, aggr='add').aggr == 'add'
+    assert KuramotoConv(8, aggr='sum').aggr == 'sum'
 
 
 @pytest.mark.parametrize('attention', [True, False])

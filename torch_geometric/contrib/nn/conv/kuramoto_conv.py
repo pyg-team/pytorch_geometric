@@ -30,7 +30,21 @@ def squareplus(src: Tensor, index: Tensor,
     r"""Normalizes :obj:`src` within the groups given by :obj:`index` via
     :math:`\textrm{squareplus}(x) = (x + \sqrt{x^2 + 4}) / 2` in place of
     :math:`\exp(x)`, as done in the official KuramotoGNN implementation.
-    Scores are shifted by their global maximum beforehand.
+
+    Scores are shifted by their global maximum beforehand, as in the official
+    implementation. Since squareplus is not shift-invariant (unlike
+    :meth:`~torch_geometric.utils.softmax`), the result for one group depends
+    on the scores of all other groups, *e.g.*, on the other graphs of a
+    mini-batch.
+
+    Args:
+        src (torch.Tensor): The source tensor.
+        index (torch.Tensor): The indices of elements for applying the
+            normalization.
+        num_nodes (int, optional): The number of groups, *i.e.*,
+            :obj:`max(index) + 1`. (default: :obj:`None`)
+
+    :rtype: :class:`torch.Tensor`
     """
     if src.numel() == 0:
         return src
@@ -160,7 +174,9 @@ class KuramotoConv(MessagePassing):
         method (str, optional): The ODE solver. :obj:`"euler"` and
             :obj:`"rk4"` use built-in fixed-step solvers; any other method,
             *e.g.*, :obj:`"dopri5"` (as used in the paper), is forwarded to
-            :obj:`torchdiffeq.odeint`. (default: :obj:`"rk4"`)
+            :obj:`torchdiffeq.odeint`. With :obj:`adjoint=True`, every method
+            is forwarded to :obj:`torchdiffeq.odeint_adjoint`.
+            (default: :obj:`"rk4"`)
         step_size (float, optional): The step size of fixed-step solvers.
             The last step is shortened to end exactly at :obj:`time`.
             (default: :obj:`1.0`)
@@ -175,8 +191,10 @@ class KuramotoConv(MessagePassing):
             :obj:`heads`. If set to :obj:`None`, will use :obj:`in_channels`.
             (default: :obj:`None`)
         normalization (str, optional): The attention normalization,
-            :obj:`"softmax"` or :obj:`"squareplus"`. (default:
-            :obj:`"softmax"`)
+            :obj:`"softmax"` or :obj:`"squareplus"`. As in the official
+            implementation, :obj:`"squareplus"` first shifts all scores by
+            their global maximum, so that the coefficients of a graph depend
+            on the other graphs of a mini-batch. (default: :obj:`"softmax"`)
         normalize_over (str, optional): Whether attention coefficients sum to
             one over the incoming edges of each target node
             (:obj:`"target"`) or over the outgoing edges of each source node
@@ -200,10 +218,12 @@ class KuramotoConv(MessagePassing):
             (default: :obj:`False`)
         solver_kwargs (Dict[str, Any], optional): Additional arguments passed
             to :obj:`torchdiffeq.odeint` or :obj:`torchdiffeq.odeint_adjoint`,
-            *e.g.*, :obj:`rtol`, :obj:`atol` or :obj:`options`.
-            (default: :obj:`None`)
+            *e.g.*, :obj:`rtol`, :obj:`atol` or :obj:`options`. Not used by
+            the built-in :obj:`"euler"` and :obj:`"rk4"` solvers, *i.e.*,
+            unless :obj:`adjoint=True`. (default: :obj:`None`)
         **kwargs (optional): Additional arguments of
-            :class:`torch_geometric.nn.conv.MessagePassing`.
+            :class:`torch_geometric.nn.conv.MessagePassing`. Only
+            :obj:`aggr="add"` and :obj:`decomposed_layers=1` are supported.
 
     Shapes:
         - **input:**
@@ -233,8 +253,23 @@ class KuramotoConv(MessagePassing):
         solver_kwargs: Optional[Dict[str, Any]] = None,
         **kwargs: Any,
     ) -> None:
-        super().__init__(aggr='add', node_dim=0, **kwargs)
+        kwargs.setdefault('aggr', 'add')
+        super().__init__(node_dim=0, **kwargs)
 
+        # Sparse inputs are always summed over via `message_and_aggregate`,
+        # and `propagate` cannot split the optional `x` and `h` arguments of
+        # `message` into decomposed layers:
+        if self.aggr not in ('add', 'sum'):
+            raise ValueError(f"'{self.__class__.__name__}' only supports "
+                             f"aggr='add' (got {self.aggr!r})")
+        if self.decomposed_layers > 1:
+            raise ValueError(f"'{self.__class__.__name__}' does not support "
+                             f"'decomposed_layers' > 1 (got "
+                             f"{self.decomposed_layers})")
+
+        if in_channels <= 0:
+            raise ValueError(f"'in_channels' must be positive "
+                             f"(got {in_channels})")
         if time <= 0:
             raise ValueError(f"'time' must be positive (got {time})")
         if step_size <= 0:
@@ -246,7 +281,13 @@ class KuramotoConv(MessagePassing):
             raise ValueError(f"'normalize_over' must be 'target' or 'source' "
                              f"(got '{normalize_over}')")
 
-        attention_channels = attention_channels or in_channels
+        if heads <= 0:
+            raise ValueError(f"'heads' must be positive (got {heads})")
+        if attention_channels is None:
+            attention_channels = in_channels
+        if attention_channels <= 0:
+            raise ValueError(f"'attention_channels' must be positive "
+                             f"(got {attention_channels})")
         if attention and attention_channels % heads != 0:
             raise ValueError(f"'attention_channels' ({attention_channels}) "
                              f"must be divisible by 'heads' ({heads})")
@@ -295,7 +336,9 @@ class KuramotoConv(MessagePassing):
 
         Args:
             x (torch.Tensor): The initial phases :math:`\mathbf{X}(0)`.
-            edge_index (torch.Tensor or SparseTensor): The edge indices.
+            edge_index (torch.Tensor or SparseTensor): The edge indices, or a
+                :class:`torch.sparse` or :class:`SparseTensor` adjacency
+                matrix in the transposed layout described above.
             edge_weight (torch.Tensor, optional): The edge weights. If given,
                 they are used as coupling coefficients :math:`a_{i,j}` in place
                 of attention. (default: :obj:`None`)
