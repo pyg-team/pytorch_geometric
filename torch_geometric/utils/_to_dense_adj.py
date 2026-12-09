@@ -3,8 +3,10 @@ from typing import Optional
 import torch
 from torch import Tensor
 
+from torch_geometric import is_compiling
 from torch_geometric.typing import OptTensor
 from torch_geometric.utils import cumsum, scatter
+from torch_geometric.utils.functions import index_to_size, to_int
 
 
 def to_dense_adj(
@@ -61,11 +63,11 @@ def to_dense_adj(
                 [5., 0.]]])
     """
     if batch is None:
-        max_index = int(edge_index.max()) + 1 if edge_index.numel() > 0 else 0
+        max_index = index_to_size(edge_index)
         batch = edge_index.new_zeros(max_index)
 
     if batch_size is None:
-        batch_size = int(batch.max()) + 1 if batch.numel() > 0 else 1
+        batch_size = to_int(batch.max()) + 1 if batch.numel() > 0 else 1
 
     one = batch.new_ones(batch.size(0))
     num_nodes = scatter(one, batch, dim=0, dim_size=batch_size, reduce='sum')
@@ -76,9 +78,10 @@ def to_dense_adj(
     idx2 = edge_index[1] - cum_nodes[batch][edge_index[1]]
 
     if max_num_nodes is None:
-        max_num_nodes = int(num_nodes.max())
+        max_num_nodes = to_int(num_nodes.max())
 
-    elif ((idx1.numel() > 0 and idx1.max() >= max_num_nodes)
+    elif (is_compiling()  # Avoid data-dependent control flow.
+          or (idx1.numel() > 0 and idx1.max() >= max_num_nodes)
           or (idx2.numel() > 0 and idx2.max() >= max_num_nodes)):
         mask = (idx1 < max_num_nodes) & (idx2 < max_num_nodes)
         idx0 = idx0[mask]
