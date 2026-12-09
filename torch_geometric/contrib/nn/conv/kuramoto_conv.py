@@ -4,6 +4,7 @@ from typing import Any, Callable, Dict, Optional, Tuple
 import torch
 from torch import Tensor
 
+from torch_geometric import EdgeIndex
 from torch_geometric.index import index2ptr
 from torch_geometric.nn.conv import MessagePassing
 from torch_geometric.nn.dense.linear import Linear
@@ -579,7 +580,10 @@ class KuramotoConv(MessagePassing):
         # coefficient, as in a simple graph; without, duplicate weights are
         # summed, which leaves the coupling term unchanged. Sparse inputs are
         # sorted by target node, and edge lists usually by source node, which
-        # avoids reordering already coalesced inputs:
+        # avoids reordering already coalesced inputs. An `EdgeIndex` is
+        # converted to a plain edge list, which `coalesce` supports:
+        if isinstance(edge_index, EdgeIndex):
+            edge_index = edge_index.as_tensor()
         edge_index, edge_weight = coalesce(edge_index, edge_weight,
                                            num_nodes=num_nodes,
                                            sort_by_row=not is_sparse)
