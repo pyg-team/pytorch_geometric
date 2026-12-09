@@ -6,6 +6,7 @@ from torch import Tensor
 
 from torch_geometric import EdgeIndex
 from torch_geometric.index import index2ptr
+from torch_geometric.nn.aggr import SumAggregation
 from torch_geometric.nn.conv import MessagePassing
 from torch_geometric.nn.dense.linear import Linear
 from torch_geometric.typing import Adj, OptTensor, SparseTensor
@@ -21,7 +22,7 @@ from torch_geometric.utils import (
 )
 
 # Methods that `torchdiffeq` integrates on a fixed grid of size `step_size`:
-FIXED_GRID_METHODS = {
+_FIXED_GRID_METHODS = {
     'euler', 'midpoint', 'heun2', 'heun3', 'rk4', 'explicit_adams',
     'implicit_adams', 'fixed_adams'
 }
@@ -35,8 +36,8 @@ ADJOINT_ONLY_KWARGS = {
 RESERVED_SOLVER_KWARGS = {'func', 'y0', 't', 'method', 'adjoint_params'}
 
 
-def squareplus(src: Tensor, index: Tensor, num_nodes: Optional[int] = None,
-               batch: Optional[Tensor] = None) -> Tensor:
+def _squareplus(src: Tensor, index: Tensor, num_nodes: Optional[int] = None,
+                batch: Optional[Tensor] = None) -> Tensor:
     r"""Normalizes :obj:`src` within the groups given by :obj:`index` via
     :math:`\textrm{squareplus}(x) = (x + \sqrt{x^2 + 4}) / 2` in place of
     :math:`\exp(x)`, as done in the official KuramotoGNN implementation.
@@ -385,22 +386,28 @@ class KuramotoConv(MessagePassing):
         solver_kwargs: Optional[Dict[str, Any]] = None,
         **kwargs: Any,
     ) -> None:
-        kwargs.setdefault('aggr', 'add')
+        # `MessagePassing` stores `str(aggr)`, and only fuses message passing
+        # for sparse inputs (via `message_and_aggregate`, which always sums)
+        # for strings such as 'add'. Since its fused code is generated once
+        # per class, `aggr` is checked before initialization, and a
+        # `SumAggregation` module is passed on as 'add':
+        aggr = kwargs.setdefault('aggr', 'add')
+        if isinstance(aggr, SumAggregation):
+            aggr = kwargs['aggr'] = 'add'
+        if not isinstance(aggr, str) or aggr not in {'add', 'sum'}:
+            raise ValueError(f"'{self.__class__.__name__}' only supports "
+                             f"aggr='add' (got {aggr!r})")
         kwargs.setdefault('node_dim', 0)
         super().__init__(**kwargs)
 
-        # Sparse inputs are always summed over via `message_and_aggregate`,
-        # and `propagate` cannot split the optional `x` and `h` arguments of
-        # `message` into decomposed layers:
-        if self.aggr not in ('add', 'sum'):
-            raise ValueError(f"'{self.__class__.__name__}' only supports "
-                             f"aggr='add' (got {self.aggr!r})")
         if self.node_dim != 0:
             raise ValueError(f"'{self.__class__.__name__}' only supports "
                              f"node_dim=0 (got {self.node_dim})")
-        if self.decomposed_layers > 1:
-            raise ValueError(f"'{self.__class__.__name__}' does not support "
-                             f"'decomposed_layers' > 1 (got "
+        # `propagate` cannot split the optional `x` and `h` arguments of
+        # `message` into decomposed layers:
+        if self.decomposed_layers != 1:
+            raise ValueError(f"'{self.__class__.__name__}' only supports "
+                             f"decomposed_layers=1 (got "
                              f"{self.decomposed_layers})")
 
         if in_channels <= 0:
@@ -529,6 +536,13 @@ class KuramotoConv(MessagePassing):
         is_sparse_tensor = isinstance(edge_index, SparseTensor)
         is_torch_sparse = is_torch_sparse_tensor(edge_index)
         is_sparse = is_sparse_tensor or is_torch_sparse
+        if is_sparse and self.flow == 'target_to_source':
+            # Raised by `MessagePassing` as well, but only after all
+            # preprocessing and attention computations:
+            raise ValueError(f"'{self.__class__.__name__}' does not support "
+                             f"flow='target_to_source' for sparse adjacency "
+                             f"matrices (pass the transposed matrix, e.g., "
+                             f"'adj_t.t()', with the default flow instead)")
         if is_sparse and edge_weight is not None:
             raise ValueError(f"'{self.__class__.__name__}' expects the edge "
                              f"weights of sparse adjacency matrices as their "
@@ -800,7 +814,7 @@ class KuramotoConv(MessagePassing):
                              f"'{name}' sets itself")
 
         options = kwargs.get('options')
-        if (self.method in FIXED_GRID_METHODS and options is not None
+        if (self.method in _FIXED_GRID_METHODS and options is not None
                 and 'step_size' in options):
             raise ValueError(f"Set the step size of method '{self.method}' "
                              f"via 'step_size' rather than "
@@ -820,7 +834,7 @@ class KuramotoConv(MessagePassing):
             for key in ADJOINT_ONLY_KWARGS:
                 kwargs.pop(key, None)
 
-        if self.method in FIXED_GRID_METHODS:
+        if self.method in _FIXED_GRID_METHODS:
             kwargs['options'] = dict(kwargs.get('options') or {},
                                      step_size=self.step_size)
         return kwargs
@@ -847,8 +861,8 @@ class KuramotoConv(MessagePassing):
             alpha = softmax(alpha, index, num_nodes=dim_size)
         else:
             edge_batch = None if batch is None else batch[index]
-            alpha = squareplus(alpha, index, num_nodes=dim_size,
-                               batch=edge_batch)
+            alpha = _squareplus(alpha, index, num_nodes=dim_size,
+                                batch=edge_batch)
 
         return alpha.mean(dim=-1)
 
@@ -882,6 +896,20 @@ class KuramotoConv(MessagePassing):
         return sin_aggr * cos_x - cos_aggr * sin_x
 
     def __repr__(self) -> str:
-        return (f'{self.__class__.__name__}({self.in_channels}, '
-                f'coupling={self.coupling}, time={self.time}, '
-                f'method={self.method!r}, heads={self.heads})')
+        args = [
+            f'{self.in_channels}',
+            f'coupling={self.coupling}',
+            f'time={self.time}',
+            f'method={self.method!r}',
+            f'heads={self.heads}' if self.attention else 'attention=False',
+        ]
+        # Further options are only shown if they differ from their defaults:
+        defaults = dict(step_size=1.0, normalization='softmax',
+                        normalize_over='target', mean_field=False,
+                        detach_omega=False, add_self_loops=True,
+                        adjoint=False)
+        for name, default in defaults.items():
+            value = getattr(self, name)
+            if value != default:
+                args.append(f'{name}={value!r}')
+        return f'{self.__class__.__name__}({", ".join(args)})'

@@ -8,8 +8,9 @@ import torch
 import torch_geometric.typing
 from torch_geometric import EdgeIndex
 from torch_geometric.contrib.nn.conv import KuramotoConv
-from torch_geometric.contrib.nn.conv.kuramoto_conv import squareplus
+from torch_geometric.contrib.nn.conv.kuramoto_conv import _squareplus
 from torch_geometric.index import index2ptr
+from torch_geometric.nn.aggr import MeanAggregation, SumAggregation
 from torch_geometric.testing import (
     onlyFullTest,
     onlyLinux,
@@ -92,7 +93,7 @@ def get_weighted_directed_graph(dtype=torch.double):
 def test_squareplus():
     src = torch.randn(10, 2)
     index = torch.tensor([0, 0, 1, 1, 1, 2, 2, 3, 3, 3])
-    out = squareplus(src, index)
+    out = _squareplus(src, index)
     assert out.size() == (10, 2)
 
     # Agrees with the direct formula after the global shift:
@@ -104,7 +105,7 @@ def test_squareplus():
     assert torch.allclose(out_sum, torch.ones(4, 2))
 
     empty = torch.empty(0, dtype=torch.long)
-    assert squareplus(torch.empty(0), empty).numel() == 0
+    assert _squareplus(torch.empty(0), empty).numel() == 0
 
 
 @pytest.mark.parametrize('shape', [(4, ), (4, 2)])
@@ -114,13 +115,13 @@ def test_squareplus_batch(shape):
     index1 = torch.tensor([0, 0, 1, 1])
     index2 = torch.tensor([0, 1, 1])
 
-    out1 = squareplus(src1, index1)
-    out2 = squareplus(src2, index2)
+    out1 = _squareplus(src1, index1)
+    out2 = _squareplus(src2, index2)
     expected = torch.cat([out1, out2], dim=0)
 
     # Single graph with all-zero batch matches the unbatched result exactly:
     assert torch.equal(
-        squareplus(src1, index1, batch=torch.zeros(4, dtype=torch.long)),
+        _squareplus(src1, index1, batch=torch.zeros(4, dtype=torch.long)),
         out1,
     )
 
@@ -128,9 +129,9 @@ def test_squareplus_batch(shape):
     index = torch.cat([index1, index2 + 2])
     batch = torch.tensor([0, 0, 0, 0, 1, 1, 1])
 
-    out = squareplus(src, index, batch=batch)
+    out = _squareplus(src, index, batch=batch)
     torch.testing.assert_close(out, expected, rtol=1e-5, atol=1e-6)
-    assert not torch.allclose(squareplus(src, index)[:4], out1)
+    assert not torch.allclose(_squareplus(src, index)[:4], out1)
 
     grad1, grad2 = torch.autograd.grad(out.square().sum(), [src1, src2])
     assert torch.isfinite(grad1).all() and torch.isfinite(grad2).all()
@@ -142,7 +143,7 @@ def test_squareplus_large_score_gap(gap):
     # direct formula cancels to zero for `gap=1e4` and overflows for `1e20`:
     src = torch.tensor([0.0, -gap, -gap], requires_grad=True)
     index = torch.tensor([0, 1, 1])
-    out = squareplus(src, index)
+    out = _squareplus(src, index)
     assert torch.allclose(out, torch.tensor([1.0, 0.5, 0.5]))
 
     grad, = torch.autograd.grad((out * torch.tensor([1., 2., 3.])).sum(), src)
@@ -160,7 +161,7 @@ def test_kuramoto_conv():
 
     conv = KuramotoConv(8, time=2.0, step_size=0.5, heads=2)
     assert str(conv) == ('KuramotoConv(8, coupling=1.0, time=2.0, '
-                         "method='rk4', heads=2)")
+                         "method='rk4', heads=2, step_size=0.5)")
 
     out = conv(x, edge_index)
     assert out.size() == (6, 8)
@@ -492,17 +493,23 @@ def test_kuramoto_conv_invalid_arguments():
         KuramotoConv(8, heads=0)
     with pytest.raises(ValueError, match="'attention_channels' must be"):
         KuramotoConv(8, attention_channels=0)
-    with pytest.raises(ValueError, match="only supports aggr='add'"):
-        KuramotoConv(8, aggr='mean')
+    # Other aggregations are rejected before `MessagePassing` generates the
+    # (class-wide) code of `propagate`:
+    for aggr in ['mean', 'max', MeanAggregation(), ['sum', 'mean'], None]:
+        with pytest.raises(ValueError, match="only supports aggr='add'"):
+            KuramotoConv(8, aggr=aggr)
     with pytest.raises(ValueError, match="only supports node_dim=0"):
         KuramotoConv(8, node_dim=1)
-    with pytest.raises(ValueError, match="'decomposed_layers' > 1"):
-        KuramotoConv(8, decomposed_layers=2)
+    for decomposed_layers in [0, -1, 2]:
+        with pytest.raises(ValueError,
+                           match="only supports decomposed_layers=1"):
+            KuramotoConv(8, decomposed_layers=decomposed_layers)
 
     # The default aggregation and node_dim can also be passed explicitly:
     assert KuramotoConv(8, aggr='add').aggr == 'add'
     assert KuramotoConv(8, aggr='sum').aggr == 'sum'
     assert KuramotoConv(8, node_dim=0).node_dim == 0
+    assert KuramotoConv(8, decomposed_layers=1).decomposed_layers == 1
 
     x, edge_index = get_graph()
     conv = KuramotoConv(8)
@@ -534,6 +541,78 @@ def test_kuramoto_conv_sparse_size_mismatch(attention):
         with pytest.raises(ValueError,
                            match=r'must have size \(4, 4\) \(got \(6, 6\)\)'):
             conv(x, adj_t.t())
+
+
+def test_kuramoto_conv_sum_aggregation():
+    # A `SumAggregation` module is equivalent to the default aggr='add', also
+    # for sparse inputs, which use the fused sparse matrix product:
+    x, edge_index = get_graph()
+    csr = to_torch_csr_tensor(edge_index.flip([0]), size=(6, 6))
+    conv1 = KuramotoConv(8, time=1.0, step_size=0.5, heads=2)
+    conv2 = KuramotoConv(8, time=1.0, step_size=0.5, heads=2,
+                         aggr=SumAggregation())
+    assert conv2.aggr == 'add'
+    assert isinstance(conv2.aggr_module, SumAggregation)
+    assert conv2.fuse
+
+    conv2.load_state_dict(conv1.state_dict())
+    for adj in [edge_index, csr]:
+        assert torch.allclose(conv2(x, adj), conv1(x, adj), atol=1e-6)
+
+
+def test_kuramoto_conv_repr():
+    conv = KuramotoConv(8)
+    assert str(conv) == ('KuramotoConv(8, coupling=1.0, time=1.0, '
+                         "method='rk4', heads=1)")
+
+    # Without attention, `heads` is replaced by `attention=False`:
+    conv = KuramotoConv(8, coupling=0.5, method='euler', attention=False)
+    assert str(conv) == ('KuramotoConv(8, coupling=0.5, time=1.0, '
+                         "method='euler', attention=False)")
+
+    # Options that differ from their defaults are appended:
+    conv = KuramotoConv(8, time=2.0, step_size=0.25, heads=2,
+                        normalization='squareplus', normalize_over='source',
+                        mean_field=True, detach_omega=True,
+                        add_self_loops=False)
+    assert str(conv) == ('KuramotoConv(8, coupling=1.0, time=2.0, '
+                         "method='rk4', heads=2, step_size=0.25, "
+                         "normalization='squareplus', "
+                         "normalize_over='source', mean_field=True, "
+                         'detach_omega=True, add_self_loops=False)')
+
+
+@withPackage('torchdiffeq')
+def test_kuramoto_conv_repr_adjoint():
+    conv = KuramotoConv(8, method='dopri5', adjoint=True)
+    assert str(conv) == ('KuramotoConv(8, coupling=1.0, time=1.0, '
+                         "method='dopri5', heads=1, adjoint=True)")
+
+
+@pytest.mark.parametrize('attention', [True, False])
+def test_kuramoto_conv_target_to_source(attention):
+    # Reversing the flow of edge indices is equivalent to reversing the edges:
+    x, omega, edge_index, edge_weight = get_weighted_directed_graph()
+    weight = None if attention else edge_weight
+    conv1 = KuramotoConv(3, time=1.0, step_size=0.25, heads=1,
+                         attention=attention).double()
+    conv2 = KuramotoConv(3, time=1.0, step_size=0.25, heads=1,
+                         attention=attention, flow='target_to_source').double()
+    conv2.load_state_dict(conv1.state_dict())
+
+    expected = conv1(x, edge_index.flip([0]), weight, omega=omega)
+    out = conv2(x, edge_index, weight, omega=omega)
+    assert torch.allclose(out, expected, atol=1e-10)
+
+    # Sparse matrices are rejected before any preprocessing:
+    adj = to_torch_csr_tensor(edge_index.flip([0]), edge_weight, (5, 5))
+    with pytest.raises(ValueError, match="flow='target_to_source'"):
+        conv2(x, adj, omega=omega)
+
+    if torch_geometric.typing.WITH_TORCH_SPARSE:
+        adj_t = SparseTensor.from_edge_index(edge_index, edge_weight, (5, 5))
+        with pytest.raises(ValueError, match="flow='target_to_source'"):
+            conv2(x, adj_t.t(), omega=omega)
 
 
 @withPackage('torchdiffeq')

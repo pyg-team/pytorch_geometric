@@ -41,6 +41,15 @@ def test_kuramoto_gnn(clamp):
     assert not torch.allclose(model.eval()(x, edge_index), out)
 
 
+def test_kuramoto_gnn_repr():
+    # The repr of the operator lists options that differ from their defaults:
+    model = KuramotoGNN(16, 8, 3, attention=False, step_size=0.5,
+                        mean_field=True)
+    assert str(model) == ('KuramotoGNN(16, 8, 3, conv=KuramotoConv(8, '
+                          "coupling=1.0, time=1.0, method='rk4', "
+                          'attention=False, step_size=0.5, mean_field=True))')
+
+
 def test_kuramoto_gnn_reset_parameters():
     # Learnable activations are reset as well:
     model = KuramotoGNN(16, 8, 3, act='prelu')
