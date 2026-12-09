@@ -72,6 +72,60 @@ def test_kuramoto_gnn_clamp():
     assert phases[0].min() >= 0.0 and phases[0].max() <= math.pi
 
 
+def test_kuramoto_gnn_omega():
+    x = torch.randn(6, 16)
+    edge_index = torch.tensor([[0, 1, 2, 3, 4], [1, 2, 3, 4, 5]])
+
+    model = KuramotoGNN(16, 8, 3, time=1.0, step_size=0.5, heads=2)
+    model.eval()
+    phases = []
+    model.conv.register_forward_pre_hook(
+        lambda module, inputs: phases.append(inputs[0].detach()))
+    expected = model(x, edge_index)
+
+    # The initial phases are the default natural frequencies:
+    out = model(x, edge_index, omega=phases[0])
+    assert torch.allclose(out, expected, atol=1e-6)
+
+    # Other natural frequencies are passed to the operator:
+    omega = torch.randn(6, 8)
+    out = model(x, edge_index, omega=omega)
+    assert out.size() == (6, 3)
+    assert not torch.allclose(out, expected)
+    assert torch.equal(model(x, edge_index, omega=omega), out)
+
+    # Natural frequencies have the shape of the initial phases:
+    with pytest.raises(ValueError, match="'omega' must have the same shape"):
+        model(x, edge_index, omega=torch.randn(6, 16))
+
+
+def test_kuramoto_gnn_invalid_arguments():
+    for in_channels in [0, -2]:
+        with pytest.raises(ValueError,
+                           match="'in_channels' must be positive or -1"):
+            KuramotoGNN(in_channels, 8, 3)
+    for hidden_channels in [0, -1]:
+        with pytest.raises(ValueError,
+                           match="'hidden_channels' must be positive"):
+            KuramotoGNN(16, hidden_channels, 3)
+    for out_channels in [0, -1]:
+        with pytest.raises(ValueError,
+                           match="'out_channels' must be positive"):
+            KuramotoGNN(16, 8, out_channels)
+    for p in [-0.1, 1.5, float('nan')]:
+        with pytest.raises(ValueError,
+                           match=r"'input_dropout' must be in \[0, 1\]"):
+            KuramotoGNN(16, 8, 3, input_dropout=p)
+        with pytest.raises(ValueError, match=r"'dropout' must be in \[0, 1\]"):
+            KuramotoGNN(16, 8, 3, dropout=p)
+
+    # The boundaries of the valid ranges are accepted:
+    model = KuramotoGNN(-1, 1, 1, input_dropout=0.0, dropout=1.0)
+    assert model.in_channels == -1
+    model = KuramotoGNN(1, 1, 1, input_dropout=1.0, dropout=0.0)
+    assert model.in_channels == 1
+
+
 def test_kuramoto_gnn_edge_weight():
     x = torch.randn(6, 16)
     edge_index = torch.tensor([[0, 1, 2, 3, 4], [1, 2, 3, 4, 5]])

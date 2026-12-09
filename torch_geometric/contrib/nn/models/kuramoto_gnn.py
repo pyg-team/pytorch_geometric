@@ -19,7 +19,8 @@ class KuramotoGNN(torch.nn.Module):
 
     A linear encoder maps node features to initial phases
     :math:`\mathbf{X}(0)`, which also serve as natural frequencies
-    :math:`\boldsymbol{\Omega} = \mathbf{X}(0)`.
+    :math:`\boldsymbol{\Omega} = \mathbf{X}(0)` unless :obj:`omega` is passed
+    to :meth:`forward`.
     The phases are then evolved by a single
     :class:`~torch_geometric.contrib.nn.conv.KuramotoConv` up to time
     :math:`T`, and decoded by a linear layer:
@@ -60,9 +61,9 @@ class KuramotoGNN(torch.nn.Module):
         time (float, optional): The integration time :math:`T`.
             (default: :obj:`1.0`)
         input_dropout (float, optional): Dropout probability of the input
-            features. (default: :obj:`0.0`)
+            features, in :math:`[0, 1]`. (default: :obj:`0.0`)
         dropout (float, optional): Dropout probability of the final oscillator
-            states. (default: :obj:`0.0`)
+            states, in :math:`[0, 1]`. (default: :obj:`0.0`)
         act (str or Callable, optional): The non-linear activation function
             :math:`\sigma` applied to the final oscillator states. If set to
             :obj:`None`, no activation is applied. (default: :obj:`"relu"`)
@@ -83,7 +84,9 @@ class KuramotoGNN(torch.nn.Module):
           edge indices :math:`(2, |\mathcal{E}|)`
           or sparse matrix :math:`(|\mathcal{V}|, |\mathcal{V}|)`,
           edge weights :math:`(|\mathcal{E}|)` *(optional)*,
-          batch indices :math:`(|\mathcal{V}|)` *(optional)*
+          batch indices :math:`(|\mathcal{V}|)` *(optional)*,
+          natural frequencies :math:`(|\mathcal{V}|, F_{hidden})`
+          *(optional)*
         - **output:** node features :math:`(|\mathcal{V}|, F_{out})`
     """
     def __init__(
@@ -101,6 +104,21 @@ class KuramotoGNN(torch.nn.Module):
         **kwargs: Any,
     ) -> None:
         super().__init__()
+
+        if in_channels != -1 and in_channels <= 0:
+            raise ValueError(f"'in_channels' must be positive or -1 "
+                             f"(got {in_channels})")
+        if hidden_channels <= 0:
+            raise ValueError(f"'hidden_channels' must be positive "
+                             f"(got {hidden_channels})")
+        if out_channels <= 0:
+            raise ValueError(f"'out_channels' must be positive "
+                             f"(got {out_channels})")
+        if not 0.0 <= input_dropout <= 1.0:
+            raise ValueError(f"'input_dropout' must be in [0, 1] "
+                             f"(got {input_dropout})")
+        if not 0.0 <= dropout <= 1.0:
+            raise ValueError(f"'dropout' must be in [0, 1] (got {dropout})")
 
         self.hidden_channels = hidden_channels
         self.out_channels = out_channels
@@ -134,6 +152,7 @@ class KuramotoGNN(torch.nn.Module):
         edge_index: Adj,
         edge_weight: OptTensor = None,
         batch: OptTensor = None,
+        omega: OptTensor = None,
     ) -> Tensor:
         r"""Maps node features to node-level outputs.
 
@@ -155,6 +174,13 @@ class KuramotoGNN(torch.nn.Module):
                 shifted per graph so that graphs do not influence each other.
                 If :obj:`None`, all nodes form one graph as in the official
                 implementation. (default: :obj:`None`)
+            omega (torch.Tensor, optional): The natural frequencies
+                :math:`\boldsymbol{\Omega}` of shape
+                :obj:`[num_nodes, hidden_channels]`, *e.g.*, for frequency
+                ablations. They are passed to the operator unchanged, *i.e.*,
+                without dropout or clamping. If set to :obj:`None`, will use
+                the initial phases :math:`\mathbf{X}(0)`.
+                (default: :obj:`None`)
 
         Returns:
             torch.Tensor: The un-normalized outputs of shape
@@ -165,7 +191,7 @@ class KuramotoGNN(torch.nn.Module):
         x = self.encoder(x)
         if self.clamp:
             x = x.clamp(min=0.0, max=math.pi)
-        x = self.conv(x, edge_index, edge_weight, batch=batch)
+        x = self.conv(x, edge_index, edge_weight, omega=omega, batch=batch)
         if self.act is not None:
             x = self.act(x)
         x = F.dropout(x, p=self.dropout, training=self.training)
