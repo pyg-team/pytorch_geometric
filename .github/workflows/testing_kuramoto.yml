@@ -1,0 +1,97 @@
+name: Testing Kuramoto
+
+on:  # yamllint disable-line rule:truthy
+  push:
+    branches:
+      - master
+    paths:
+      # The Kuramoto modules, their tests and example:
+      - 'torch_geometric/contrib/nn/conv/kuramoto_conv.py'
+      - 'torch_geometric/contrib/nn/models/kuramoto_gnn.py'
+      - 'test/contrib/nn/conv/test_kuramoto_conv.py'
+      - 'test/contrib/nn/models/test_kuramoto_gnn.py'
+      - 'examples/contrib/kuramoto_gnn.py'
+      # Shared code they build on:
+      - 'torch_geometric/nn/conv/message_passing.py'
+      - 'torch_geometric/nn/conv/*.jinja'
+      - 'torch_geometric/inspector.py'
+      - 'torch_geometric/template.py'
+      - 'torch_geometric/edge_index.py'
+      - 'torch_geometric/index.py'
+      - 'torch_geometric/typing.py'
+      - 'torch_geometric/utils/**'
+      - 'torch_geometric/nn/dense/linear.py'
+      - 'torch_geometric/nn/inits.py'
+      - 'torch_geometric/nn/resolver.py'
+      - 'torch_geometric/testing/**'
+      # Dependencies and CI setup:
+      - 'pyproject.toml'
+      - '.github/actions/setup/**'
+      - '.github/workflows/testing_kuramoto.yml'
+  pull_request:
+    paths:
+      # The Kuramoto modules, their tests and example:
+      - 'torch_geometric/contrib/nn/conv/kuramoto_conv.py'
+      - 'torch_geometric/contrib/nn/models/kuramoto_gnn.py'
+      - 'test/contrib/nn/conv/test_kuramoto_conv.py'
+      - 'test/contrib/nn/models/test_kuramoto_gnn.py'
+      - 'examples/contrib/kuramoto_gnn.py'
+      # Shared code they build on:
+      - 'torch_geometric/nn/conv/message_passing.py'
+      - 'torch_geometric/nn/conv/*.jinja'
+      - 'torch_geometric/inspector.py'
+      - 'torch_geometric/template.py'
+      - 'torch_geometric/edge_index.py'
+      - 'torch_geometric/index.py'
+      - 'torch_geometric/typing.py'
+      - 'torch_geometric/utils/**'
+      - 'torch_geometric/nn/dense/linear.py'
+      - 'torch_geometric/nn/inits.py'
+      - 'torch_geometric/nn/resolver.py'
+      - 'torch_geometric/testing/**'
+      # Dependencies and CI setup:
+      - 'pyproject.toml'
+      - '.github/actions/setup/**'
+      - '.github/workflows/testing_kuramoto.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ startsWith(github.ref, 'refs/pull/') || github.run_number }}  # yamllint disable-line
+  # Only cancel intermediate builds if on a PR:
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
+
+jobs:
+  kuramoto_pytest:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup packages
+        uses: ./.github/actions/setup
+
+      - name: Install main package
+        run: |
+          uv pip install -e ".[test]"
+          # Optional dependency of the adaptive and adjoint solvers:
+          uv pip install torchdiffeq
+
+      - name: Check installation
+        run: |
+          # Tests of these optional backends are skipped if they are missing,
+          # which would silently reduce coverage:
+          python -c "import torchdiffeq; print('torchdiffeq:', torchdiffeq.__version__)"
+          python -c "import torch_geometric.typing as typing; assert typing.WITH_TORCH_SPARSE, 'SparseTensor coverage requires torch_sparse'"
+
+      - name: Run tests
+        timeout-minutes: 15
+        run: |
+          pytest test/contrib/nn/conv/test_kuramoto_conv.py \
+            test/contrib/nn/models/test_kuramoto_gnn.py -rs | tee pytest.log
+          # Fail if any test was skipped for a missing `torchdiffeq`:
+          if grep -q "Package torchdiffeq not found" pytest.log; then
+            exit 1
+          fi
+        shell: bash
+        env:
+          FULL_TEST: 1
