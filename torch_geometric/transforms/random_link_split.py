@@ -122,9 +122,8 @@ class RandomLinkSplit(BaseTransform):
                 raise ValueError(
                     f"'{name}' must be non-negative (got {value})")
         if neg_sampling_ratio < 0:
-            raise ValueError(
-                f"'neg_sampling_ratio' must be non-negative "
-                f"(got {neg_sampling_ratio})")
+            raise ValueError(f"'neg_sampling_ratio' must be non-negative "
+                             f"(got {neg_sampling_ratio})")
 
         self.num_val = num_val
         self.num_test = num_test
