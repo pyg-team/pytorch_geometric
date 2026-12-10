@@ -76,6 +76,10 @@ def _squareplus(src: Tensor, index: Tensor, num_nodes: Optional[int] = None,
     :obj:`float64`, the output preserves the input dtype, gradients are
     finite, and coefficients within each non-empty group are positive (up to
     output-dtype underflow for extreme ratios within a group) and sum to one.
+    In :class:`KuramotoConv`, half-precision attention scores and their
+    normalization (:obj:`"softmax"` or :obj:`"squareplus"`) are also computed
+    in :obj:`float32`, so coefficients stay finite as long as the query and
+    key projections themselves are finite in the input dtype.
 
     Args:
         src (torch.Tensor): The source tensor of shape :obj:`[num_edges]` or
@@ -175,10 +179,18 @@ class KuramotoConv(MessagePassing):
     elementwise, such that every channel evolves as its own Kuramoto model on
     the same graph and with the same coupling coefficients :math:`a_{i,j}`.
     Phases are real numbers and are not wrapped into :math:`[0, 2\pi)`.
-    Node states :obj:`x` must be floating-point tensors; :obj:`float32`,
-    :obj:`float64`, :obj:`bfloat16`, :obj:`float16` and :obj:`torch.autocast`
-    are tested for :obj:`edge_index` inputs (native PyTorch sparse matrices on
-    CPU require :obj:`float32` or :obj:`float64`).
+    Node states :obj:`x` must be floating-point tensors (native PyTorch sparse
+    matrices on CPU require :obj:`float32` or :obj:`float64`). Reduced
+    precision (:obj:`float16`, :obj:`bfloat16` and :obj:`torch.autocast`) is
+    tested on CPU and CUDA only for :obj:`edge_index` inputs with the
+    built-in :obj:`"rk4"` solver, with and without attention. For these
+    dtypes, attention scores and their normalization are computed in
+    :obj:`float32`, so the coefficients stay finite whenever the query and
+    key projections are finite. :obj:`torchdiffeq` solvers (*e.g.*,
+    :obj:`"dopri5"`) and :obj:`adjoint=True` are not tested in reduced
+    precision; use :obj:`float32` for them, since the time grid
+    :obj:`[0, time]` has the dtype of :obj:`x` (in :obj:`float16`, *e.g.*,
+    :obj:`1e-8` rounds to zero).
 
     .. code-block:: python
 
@@ -1155,7 +1167,11 @@ class KuramotoConv(MessagePassing):
         each source node (:obj:`edge_index_j`), and are then averaged over
         heads. :obj:`batch` holds the graph of each node and only affects
         :obj:`normalization="squareplus"`. It may be :obj:`None`, but needs to
-        be passed to :meth:`edge_updater` explicitly.
+        be passed to :meth:`edge_updater` explicitly. For half-precision
+        inputs, scores, normalization and head averaging run in :obj:`float32`
+        before casting back (staying :obj:`float32` under CUDA
+        :obj:`torch.autocast`), so coefficients stay finite as long as
+        :obj:`query_i` and :obj:`key_j` are finite.
 
         Returns:
             torch.Tensor: The coefficients of shape :obj:`[num_edges]`.
