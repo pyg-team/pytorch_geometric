@@ -1,3 +1,4 @@
+import pytest
 import torch
 
 from torch_geometric.data import Data
@@ -82,3 +83,45 @@ def test_graph_saint():
         assert sample.edge_id.numel() == sample.num_edges
         assert sample.node_norm.numel() == sample.num_nodes
         assert sample.edge_norm.numel() == sample.num_edges
+
+
+@withPackage('torch_sparse')
+@pytest.mark.parametrize('sampler', ['node', 'edge', 'random_walk'])
+def test_graph_saint_edge_norm_is_unbiased(sampler):
+    # `edge_norm` has to normalize messages at the node that *receives* them
+    # (`edge_index[1]`): Conditioned on a node `v` being part of a subgraph,
+    # the normalized messages into `v` must sum up to its full in-degree in
+    # expectation (Proposition 3.1 of the GraphSAINT paper).
+    torch.manual_seed(12345)
+    num_nodes, num_edges = 40, 200
+    edge_index = torch.randint(0, num_nodes, (2, num_edges))
+    edge_index = torch.unique(edge_index, dim=1)
+    data = Data(edge_index=edge_index, n_id=torch.arange(num_nodes),
+                num_nodes=num_nodes)
+
+    if sampler == 'node':
+        loader = GraphSAINTNodeSampler(data, batch_size=15, num_steps=10,
+                                       sample_coverage=400, log=False)
+    elif sampler == 'edge':
+        loader = GraphSAINTEdgeSampler(data, batch_size=25, num_steps=10,
+                                       sample_coverage=400, log=False)
+    else:
+        loader = GraphSAINTRandomWalkSampler(data, batch_size=8, walk_length=2,
+                                             num_steps=10, sample_coverage=400,
+                                             log=False)
+
+    total = torch.zeros(num_nodes)
+    count = torch.zeros(num_nodes)
+    for _ in range(150):
+        for batch in loader:
+            col = batch.n_id[batch.edge_index[1]]
+            total.scatter_add_(0, col, batch.edge_norm)
+            count[batch.n_id] += 1
+
+    in_degree = torch.zeros(num_nodes).scatter_add_(
+        0, edge_index[1], torch.ones(edge_index.size(1)))
+    mask = (count >= 100) & (in_degree > 0)
+    assert mask.sum() >= 20
+
+    ratio = (total[mask] / count[mask]) / in_degree[mask]
+    assert (ratio - 1.0).abs().max().item() < 0.25
