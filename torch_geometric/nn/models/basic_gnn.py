@@ -19,6 +19,7 @@ from torch_geometric.nn.conv import (
     PNAConv,
     SAGEConv,
 )
+from torch_geometric.nn.conv.gcn_conv import gcn_norm
 from torch_geometric.nn.models import MLP
 from torch_geometric.nn.models.jumping_knowledge import JumpingKnowledge
 from torch_geometric.nn.resolver import (
@@ -273,6 +274,49 @@ class BasicGNN(torch.nn.Module):
 
         return x
 
+    @staticmethod
+    def _gcn_full_graph_norm(
+        data: Data,
+        conv: GCNConv,
+    ) -> Tuple[Tensor, OptTensor]:
+        # Computes the exact `gcn_norm` weights of the *full* graph once.
+        # Returns the weight of every edge of `data.edge_index` (self-loops
+        # are dropped and re-added by `gcn_norm`, so they get a weight of `0`)
+        # and, if `conv.add_self_loops`, the weight of the self-loop of every
+        # node:
+        edge_index = data.edge_index
+        _, weight = gcn_norm(edge_index, None, data.num_nodes, conv.improved,
+                             conv.add_self_loops, conv.flow, torch.float)
+        if not conv.add_self_loops:
+            return weight, None
+
+        mask = edge_index[0] != edge_index[1]
+        num_edges = int(mask.sum())
+        edge_weight = weight.new_zeros(edge_index.size(1))
+        edge_weight[mask] = weight[:num_edges]
+        return edge_weight, weight[num_edges:]
+
+    @staticmethod
+    def _gcn_block(
+        edge_index: Tensor,
+        e_id: Tensor,
+        n_id: Tensor,
+        batch_size: int,
+        edge_weight: Tensor,
+        loop_weight: OptTensor,
+    ) -> Tuple[Tensor, Tensor]:
+        # A block returned by `NeighborLoader` only holds the edges that point
+        # to its first `batch_size` nodes. Computing `gcn_norm` on it would
+        # use a wrong degree for all remaining (source-only) nodes. Instead,
+        # select the weights that were computed on the full graph:
+        weight = edge_weight[e_id]
+        if loop_weight is not None:
+            mask = edge_index[0] != edge_index[1]
+            loop = torch.arange(batch_size, device=edge_index.device)
+            edge_index = torch.cat([edge_index[:, mask], loop.repeat(2, 1)], 1)
+            weight = torch.cat([weight[mask], loop_weight[n_id[:batch_size]]])
+        return edge_index, weight
+
     @torch.no_grad()
     def inference_per_layer(
         self,
@@ -280,9 +324,19 @@ class BasicGNN(torch.nn.Module):
         x: Tensor,
         edge_index: Adj,
         batch_size: int,
+        gcn_block: Optional[Tuple[Tensor, Tensor]] = None,
     ) -> Tensor:
 
-        x = self.convs[layer](x, edge_index)[:batch_size]
+        conv = self.convs[layer]
+        if gcn_block is not None and isinstance(conv, GCNConv):
+            # Use the `gcn_norm` weights of the full graph (see `inference`):
+            out = conv.propagate(gcn_block[0], x=conv.lin(x),
+                                 edge_weight=gcn_block[1].to(x.dtype))
+            if conv.bias is not None:
+                out = out + conv.bias
+            x = out[:batch_size]
+        else:
+            x = conv(x, edge_index)[:batch_size]
 
         if layer == self.num_layers - 1 and self.jk_mode is None:
             return x
@@ -344,11 +398,22 @@ class BasicGNN(torch.nn.Module):
 
         x_all = loader.data.x.to(embedding_device)
 
+        # `GCNConv` normalizes by node degree, which is not available in the
+        # sampled blocks. Use the weights of the full graph instead:
+        gcn_weights = None
+        gcn_convs = [
+            conv for conv in self.convs if isinstance(conv, GCNConv)
+            and conv.normalize and conv.flow == 'source_to_target'
+        ]
+        if len(gcn_convs) > 0 and hasattr(loader.data, 'edge_index'):
+            gcn_weights = self._gcn_full_graph_norm(loader.data, gcn_convs[0])
+
         if cache:
 
             # Only cache necessary attributes:
             def transform(data: Data) -> Data:
-                kwargs = dict(n_id=data.n_id, batch_size=data.batch_size)
+                kwargs = dict(n_id=data.n_id, e_id=data.e_id,
+                              batch_size=data.batch_size)
                 if hasattr(data, 'adj_t'):
                     kwargs['adj_t'] = data.adj_t
                 else:
@@ -368,7 +433,16 @@ class BasicGNN(torch.nn.Module):
                 else:
                     edge_index = batch.edge_index.to(device)
 
-                x = self.inference_per_layer(i, x, edge_index, batch_size)
+                gcn_block = None
+                if gcn_weights is not None and hasattr(batch, 'edge_index'):
+                    gcn_block = self._gcn_block(
+                        edge_index, batch.e_id.to(device),
+                        batch.n_id.to(device), batch_size,
+                        gcn_weights[0].to(device), None if gcn_weights[1]
+                        is None else gcn_weights[1].to(device))
+
+                x = self.inference_per_layer(i, x, edge_index, batch_size,
+                                             gcn_block)
                 xs.append(x.to(embedding_device))
 
                 if progress_bar:
