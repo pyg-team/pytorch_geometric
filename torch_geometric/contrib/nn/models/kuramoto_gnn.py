@@ -198,6 +198,7 @@ class KuramotoGNN(torch.nn.Module):
         edge_index: Adj,
         edge_weight: OptTensor = None,
         batch: OptTensor = None,
+        *,
         omega: OptTensor = None,
     ) -> Tensor:
         r"""Maps node features to node-level outputs.
@@ -220,7 +221,7 @@ class KuramotoGNN(torch.nn.Module):
                 shifted per graph so that graphs do not influence each other.
                 If :obj:`None`, all nodes form one graph as in the official
                 implementation. (default: :obj:`None`)
-            omega (torch.Tensor, optional): The natural frequencies
+            omega (torch.Tensor, optional): Keyword-only natural frequencies
                 :math:`\boldsymbol{\Omega}` of shape
                 :obj:`[num_nodes, hidden_channels]`, *e.g.*, for frequency
                 ablations. They are passed to the operator unchanged, *i.e.*,

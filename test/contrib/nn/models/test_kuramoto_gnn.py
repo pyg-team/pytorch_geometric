@@ -96,7 +96,9 @@ def test_kuramoto_gnn_omega():
     assert not torch.allclose(out, expected)
     assert torch.equal(model(x, edge_index, omega=omega), out)
 
-    # Natural frequencies have the shape of the initial phases:
+    # Natural frequencies are keyword-only and match the initial phase shape:
+    with pytest.raises(TypeError):
+        model(x, edge_index, None, None, omega)
     with pytest.raises(ValueError, match="'omega' must have the same shape"):
         model(x, edge_index, omega=torch.randn(6, 16))
 
