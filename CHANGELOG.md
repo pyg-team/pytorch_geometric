@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- Fixed `BasicGNN.inference()` computing a different function than the full-batch forward pass for `GCN`/`GCNConv` by using the `gcn_norm` weights of the full graph instead of the degrees of the sampled blocks ([#XXXX](https://github.com/pyg-team/pytorch_geometric/pull/XXXX))
+- Fixed `BasicGNN.inference()` computing a different function than the full-batch forward pass for `GCN`/`GCNConv` by using the `gcn_norm` weights of the full graph instead of the degrees of the sampled blocks ([#10959](https://github.com/pyg-team/pytorch_geometric/pull/10959))
 
 - Fixed `HashTensor` string keys with `xxhash>=4.0` ([#10779](https://github.com/pyg-team/pytorch_geometric/pull/10779))
 
