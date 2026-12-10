@@ -20,6 +20,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Fixed `GraphSAINTSampler` computing `edge_norm` from the count of the source node `edge_index[0]` instead of the target node `edge_index[1]` that aggregates the message, which made the normalization biased on graphs where these counts differ ([#XXXX](https://github.com/pyg-team/pytorch_geometric/pull/XXXX))
+
 - Fixed `HashTensor` string keys with `xxhash>=4.0` ([#10779](https://github.com/pyg-team/pytorch_geometric/pull/10779))
 
 - Fixed bounded Nemotron triple extraction producing reasoning-only output and rejected empty cloud responses
