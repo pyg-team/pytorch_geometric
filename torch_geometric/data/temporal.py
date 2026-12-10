@@ -256,7 +256,7 @@ class TemporalData(BaseData):
     def train_val_test_split(self, val_ratio: float = 0.15,
                              test_ratio: float = 0.15):
         r"""Splits the data in training, validation and test sets according to
-        time.
+        time. For time-ordered events, equal timestamps stay in the same split.
 
         Args:
             val_ratio (float, optional): The proportion (in percents) of the
@@ -265,12 +265,20 @@ class TemporalData(BaseData):
             test_ratio (float, optional): The proportion (in percents) of the
                 dataset to include in the test split. (default: :obj:`0.15`)
         """
-        val_time, test_time = np.quantile(
-            self.t.cpu().numpy(),
-            [1. - val_ratio - test_ratio, 1. - test_ratio])
+        t = self.t.cpu().numpy()
+        quantiles = [1. - val_ratio - test_ratio, 1. - test_ratio]
+        if np.issubdtype(t.dtype, np.integer):
+            # An inclusive cutoff at an interpolated quantile includes all ties
+            # at its lower rank. Select that timestamp without casting to float.
+            if not all(0 <= q <= 1 for q in quantiles):
+                raise ValueError("Quantiles must be in the range [0, 1]")
+            ranks = [int(q * (t.size - 1)) for q in quantiles]
+            val_time, test_time = np.partition(t, ranks, axis=None)[ranks]
+        else:
+            val_time, test_time = np.quantile(t, quantiles).astype(t.dtype)
 
-        val_idx = int((self.t <= val_time).sum())
-        test_idx = int((self.t <= test_time).sum())
+        val_idx = int((t <= val_time).sum())
+        test_idx = int((t <= test_time).sum())
 
         return self[:val_idx], self[val_idx:test_idx], self[test_idx:]
 

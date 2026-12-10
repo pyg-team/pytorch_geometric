@@ -1,5 +1,6 @@
 import copy
 
+import pytest
 import torch
 
 from torch_geometric.data import TemporalData
@@ -81,8 +82,10 @@ def test_temporal_data():
     assert 'src' not in data
 
 
-def test_train_val_test_split():
+@pytest.mark.parametrize('dtype', [torch.long, torch.float])
+def test_train_val_test_split(dtype):
     data = get_temporal_data(num_events=100, msg_channels=16)
+    data.t = data.t.to(dtype)
 
     train_data, val_data, test_data = data.train_val_test_split(
         val_ratio=0.2, test_ratio=0.15)
@@ -93,6 +96,21 @@ def test_train_val_test_split():
 
     assert train_data.t.max() < val_data.t.min()
     assert val_data.t.max() < test_data.t.min()
+
+
+@pytest.mark.parametrize('offset',
+                         [0, 1_700_000_000, 1_700_000_000_000_000_000])
+@pytest.mark.parametrize('times,expected', [
+    (list(range(10)), [6, 2, 2]),
+    ([0, 1, 2, 3, 4, 5, 5, 7, 7, 9], [7, 2, 1]),
+])
+def test_train_val_test_split_integer_timestamps(offset, times, expected):
+    data = get_temporal_data(num_events=len(times), msg_channels=1)
+    data.t = torch.tensor(times) + offset
+
+    splits = data.train_val_test_split(val_ratio=0.2, test_ratio=0.2)
+
+    assert [len(split) for split in splits] == expected
 
 
 def test_temporal_indexing():
