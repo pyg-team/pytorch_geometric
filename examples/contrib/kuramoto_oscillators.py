@@ -72,5 +72,6 @@ for _ in range(args.steps):
 
 elapsed = time.time() - start
 print(f'Inverse problem ({args.steps} steps in {elapsed:.2f}s): '
-      f'true={args.true_coupling:.4f}, recovered={float(scale):.4f}, '
-      f'loss={float(loss):.2e}')
+      f'true={args.true_coupling:.4f}, '
+      f'recovered={float(scale.detach()):.4f}, '
+      f'loss={float(loss.detach()):.2e}')
