@@ -10,5 +10,5 @@ Modules included here might be moved to the main library in the future.
 | [`rbcd_attack_poisoning.py`](./rbcd_attack_poisoning.py)                           | An example of the RBCD (Resource-Based Critical Data) attack with data poisoning strategies |
 | [`pgm_explainer_node_classification.py`](./pgm_explainer_node_classification.py)   | An example of the PGM (Probabilistic Graphical Model) explainer for node classification     |
 | [`pgm_explainer_graph_classification.py`](./pgm_explainer_graph_classification.py) | An example of the PGM (Probabilistic Graphical Model) explainer for graph classification    |
-| [`kuramoto_gnn.py`](./kuramoto_gnn.py)                                             | An example of the Kuramoto oscillator-based KuramotoGNN for node classification             |
-| [`kuramoto_oscillators.py`](./kuramoto_oscillators.py)                             | Classical Kuramoto oscillator synchronization and coupling recovery on KarateClub           |
+| [`kuramoto_gnn.py`](./kuramoto_gnn.py)                                             | Continuous-depth KuramotoGNN for node classification on Cora, CiteSeer or PubMed            |
+| [`kuramoto_oscillators.py`](./kuramoto_oscillators.py)                             | Kuramoto synchronization on KarateClub; recovers a coupling strength by gradient descent    |

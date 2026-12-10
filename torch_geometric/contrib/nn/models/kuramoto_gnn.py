@@ -52,23 +52,18 @@ class KuramotoGNN(torch.nn.Module):
                             out_channels=7, time=8.0, heads=8)
         logits = model(x, edge_index)  # [4, 7]
 
-    .. note::
-
-        For an example of using :class:`KuramotoGNN`, see
-        `examples/contrib/kuramoto_gnn.py
-        <https://github.com/pyg-team/pytorch_geometric/blob/master/examples/
-        contrib/kuramoto_gnn.py>`_.
-
-    For choosing solver settings and checking step-size convergence, see
-    :class:`~torch_geometric.contrib.nn.conv.KuramotoConv`.
+    See `examples/contrib/kuramoto_gnn.py
+    <https://github.com/pyg-team/pytorch_geometric/blob/master/examples/
+    contrib/kuramoto_gnn.py>`_ for a training script, and
+    :class:`~torch_geometric.contrib.nn.conv.KuramotoConv` for its main
+    arguments, solver settings and a step-size convergence check.
 
     .. note::
 
-        **Released-code compatibility (advanced, optional).** This
-        configuration is only needed to approximate the authors' released
-        implementation; for ordinary usage, use the example above. To match
-        the authors' Cora configuration as closely as supported (requires
-        :obj:`torchdiffeq` for :obj:`"dopri5"`):
+        **Released-code compatibility (advanced).** Only needed for
+        comparisons with the authors' released implementation. The following
+        matches its Cora configuration as closely as supported
+        (:obj:`"dopri5"` requires :obj:`torchdiffeq`):
 
         .. code-block:: python
 
@@ -100,13 +95,13 @@ class KuramotoGNN(torch.nn.Module):
             out = model(x, edge_index.flip(0))
 
         Only the query and key weights (not biases) are initialized to
-        :math:`10^{-5}`. Passing :obj:`edge_index.flip(0)` matches the
-        released code's aggregation direction, which is opposite to PyG's
-        :obj:`source_to_target` (immaterial on undirected graphs). The
-        released code's cosine-similarity and Pearson attention and its batch
-        normalization (used in some of its dataset configurations) are not
-        ported, and matching the configuration is not the same as reproducing
-        its benchmark numbers.
+        :math:`10^{-5}`, so attention starts out almost uniform. Passing
+        :obj:`edge_index.flip(0)` matches the released code's aggregation
+        direction, which is opposite to PyG's :obj:`source_to_target`
+        (immaterial on undirected graphs). Its cosine-similarity and Pearson
+        attention and its batch normalization (used in some of its dataset
+        configurations) are not ported, and matching the configuration is not
+        the same as reproducing its benchmark numbers.
 
     Args:
         in_channels (int): Size of each input sample, or :obj:`-1` to derive
@@ -219,8 +214,9 @@ class KuramotoGNN(torch.nn.Module):
                 :obj:`[num_nodes, in_channels]`.
             edge_index (torch.Tensor or SparseTensor): The edge indices of
                 shape :obj:`[2, num_edges]`, or a sparse adjacency matrix of
-                shape :obj:`[num_nodes, num_nodes]` in the layout of
-                :class:`~torch_geometric.contrib.nn.conv.KuramotoConv`.
+                shape :obj:`[num_nodes, num_nodes]` in PyG's transposed layout
+                (:obj:`adj_t[i, j]` is an edge from node :math:`j` to node
+                :math:`i`).
             edge_weight (torch.Tensor, optional): The edge weights of shape
                 :obj:`[num_edges]`. Only supported with :obj:`attention=False`,
                 in which case they are used as coupling coefficients. Must be

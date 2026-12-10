@@ -24,7 +24,13 @@ evaluates them again, which gives the reported result, and prints the median
 time per epoch. Pass `--checkpoint model.pt` to also save the restored
 weights together with the configuration. Pass `--seed 0` to seed
 initialization and dropout; GPU reductions may still be nondeterministic.
-Without a seed, results vary.
+Without a seed, results vary. With `--dataset Cora --seed 0`, our runs
+(PyTorch 2.10) ended with
+
+    Restored model: Val: 0.8180, Test: 0.8150    # On a CPU.
+    Restored model: Val: 0.8140, Test: 0.8160    # On an NVIDIA A30 GPU.
+
+Other hardware and library versions may give slightly different numbers.
 
 To reload a saved checkpoint for evaluation (also on a CPU-only machine):
 

@@ -5,6 +5,15 @@ coupling strength from a simulated final state by gradient descent.
 Usage:
 
     python examples/contrib/kuramoto_oscillators.py
+
+With the default arguments (seed 0), a CPU run prints
+
+    Initial order parameter r: 0.1661
+    Weak coupling (K=0.05) order parameter r: 0.2541
+    Strong coupling (K=1.00) order parameter r: 0.9364
+
+and recovers the coupling strength 1.5038 (true value 1.5, loss 4.51e-06) in
+the inverse problem.
 """
 import argparse
 import math
