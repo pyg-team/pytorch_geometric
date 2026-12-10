@@ -56,9 +56,10 @@ parser.add_argument(
     '--sparse', action='store_true',
     help='Use a native PyTorch CSR adjacency matrix (same as '
     '--sparse-backend torch), which saves memory on small graphs such as '
-    'Cora; avoid it on large graphs, because whenever sparse values require '
-    'gradients (as with attention), their gradients need dense N x N '
-    'storage')
+    'Cora but is not necessarily faster than edge_index (on Cora, native CSR '
+    'training was slower than edge lists); avoid it on large graphs, because '
+    'whenever sparse values require gradients (as with attention), their '
+    'gradients need dense N x N storage')
 parser.add_argument(
     '--sparse-backend', choices=['torch', 'torch_sparse'], default=None,
     help="Use a sparse adjacency matrix of this backend: 'torch' (native "

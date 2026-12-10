@@ -714,6 +714,15 @@ def test_kuramoto_conv_invalid_arguments():
                            match="only supports decomposed_layers=1"):
             KuramotoConv(8, decomposed_layers=decomposed_layers)
 
+    # `decomposed_layers` changed after construction is rejected in `forward`:
+    x, edge_index = get_graph()
+    conv = KuramotoConv(8)
+    conv.decomposed_layers = 2
+    with pytest.raises(ValueError, match="only supports decomposed_layers=1"):
+        conv(x, edge_index)
+    conv.decomposed_layers = 1
+    assert conv(x, edge_index).size() == x.size()
+
     # The default aggregation and node_dim can also be passed explicitly:
     assert KuramotoConv(8, aggr='add').aggr == 'add'
     assert KuramotoConv(8, aggr='sum').aggr == 'sum'
@@ -734,6 +743,12 @@ def test_kuramoto_conv_invalid_arguments():
         conv(x, edge_index, batch=torch.zeros(6))
     with pytest.raises(ValueError, match="'batch' must be an integer tensor"):
         conv(x, edge_index, batch=torch.zeros(6, dtype=torch.bool))
+    # Negative batch entries are rejected (in eager mode):
+    for normalization in ['softmax', 'squareplus']:
+        conv_batch = KuramotoConv(8, normalization=normalization)
+        bad_batch = torch.tensor([0, 0, -1, 1, 1, 1])
+        with pytest.raises(ValueError, match='must not contain negative'):
+            conv_batch(x, edge_index, batch=bad_batch)
     with pytest.raises(ValueError, match="must be a floating-point tensor"):
         conv(torch.zeros(6, 8, dtype=torch.long), edge_index)
 
@@ -1168,6 +1183,15 @@ def check_zero_nodes(conv):
             if not conv.attention:
                 assert value.grad is not None
                 assert torch.equal(value.grad, torch.zeros(0))
+
+            if layout is None and not conv.attention:
+                # Without any edge weight:
+                x = torch.randn(0, 8, dtype=dtype, requires_grad=True)
+                out = conv(x, adj)
+                assert out.size() == (0, 8)
+                assert out.dtype == dtype
+                out.sum().backward()
+                assert x.grad is not None and x.grad.size() == (0, 8)
 
     # Edges on a graph without nodes are rejected:
     with pytest.raises(ValueError, match="must be empty for a graph"):

@@ -78,8 +78,11 @@ def _squareplus(src: Tensor, index: Tensor, num_nodes: Optional[int] = None,
     output-dtype underflow for extreme ratios within a group) and sum to one.
     In :class:`KuramotoConv`, half-precision attention scores and their
     normalization (:obj:`"softmax"` or :obj:`"squareplus"`) are also computed
-    in :obj:`float32`, so coefficients stay finite as long as the query and
-    key projections themselves are finite in the input dtype.
+    in :obj:`float32`, so coefficients stay finite as long as the scaled
+    query-key dot products are finite in :obj:`float32`, which holds for all
+    finite :obj:`float16` projections (but not for extremely large
+    :obj:`bfloat16` ones, since :obj:`bfloat16` has the exponent range of
+    :obj:`float32`).
 
     Args:
         src (torch.Tensor): The source tensor of shape :obj:`[num_edges]` or
@@ -185,9 +188,15 @@ class KuramotoConv(MessagePassing):
     tested on CPU and CUDA only for :obj:`edge_index` inputs with the
     built-in :obj:`"rk4"` solver, with and without attention. For these
     dtypes, attention scores and their normalization are computed in
-    :obj:`float32`, so the coefficients stay finite whenever the query and
-    key projections are finite (under :obj:`torch.autocast`, the
-    coefficients also stay :obj:`float32`). :obj:`torchdiffeq` solvers
+    :obj:`float32`, so the coefficients stay finite as long as the scaled
+    query-key dot products are finite in :obj:`float32`, which holds for all
+    finite :obj:`float16` projections (but not for extremely large
+    :obj:`bfloat16` ones, since :obj:`bfloat16` has the exponent range of
+    :obj:`float32`); under :obj:`torch.autocast`, the coefficients also stay
+    :obj:`float32`. Sparse adjacency inputs may fail in reduced precision,
+    because PyTorch's sparse matrix products do not support all
+    half-precision cases (*e.g.*, CSR on CPU in :obj:`bfloat16`), so use
+    :obj:`edge_index` there. :obj:`torchdiffeq` solvers
     (*e.g.*, :obj:`"dopri5"`) and :obj:`adjoint=True` are not tested in
     reduced precision; use :obj:`float32` for them, since the time grid
     :obj:`[0, time]` has the dtype of :obj:`x` (in :obj:`float16`, *e.g.*,
@@ -242,7 +251,8 @@ class KuramotoConv(MessagePassing):
     :math:`\mathbf{A} [\sin(\mathbf{X}) \, \Vert \, \cos(\mathbf{X})]` via
     :math:`\sin(\mathbf{x}_j - \mathbf{x}_i) = \sin(\mathbf{x}_j)
     \cos(\mathbf{x}_i) - \cos(\mathbf{x}_j) \sin(\mathbf{x}_i)`, which avoids
-    materializing per-edge messages at every solver stage.
+    materializing per-edge messages at every solver stage. This saves memory,
+    but is not necessarily faster than :obj:`edge_index` inputs.
     Note that whenever sparse values require gradients (with attention, or
     with :obj:`attention=False` when sparse input values require gradients),
     PyTorch backpropagates to the values of :class:`torch.sparse.Tensor`
@@ -698,8 +708,8 @@ class KuramotoConv(MessagePassing):
                 :obj:`attention=True`. (default: :obj:`None`)
 
         Returns:
-            torch.Tensor: The final phases :math:`\mathbf{X}(T)`, with the
-            shape of :obj:`x`, and the attention coefficients if
+            torch.Tensor or tuple: The final phases :math:`\mathbf{X}(T)`,
+            with the shape of :obj:`x`, and the attention coefficients if
             :obj:`return_attention_weights=True`.
 
         Raises:
@@ -711,9 +721,12 @@ class KuramotoConv(MessagePassing):
                 if edge indices are not an integer tensor of shape
                 :obj:`[2, num_edges]`, if dense edge indices contain indices
                 outside :obj:`[0, num_nodes - 1]` (checked in eager mode
-                only, and skipped under :meth:`torch.compile`), or if
+                only, and skipped under :meth:`torch.compile`), if
                 :obj:`batch` is not an integer tensor of shape
-                :obj:`[num_nodes]`. Also raised if
+                :obj:`[num_nodes]`, or if :obj:`batch` contains negative
+                entries (checked in eager mode only, as for edge indices).
+                Also raised if :obj:`self.decomposed_layers` is not :obj:`1`
+                (*e.g.*, if changed after construction), if
                 :obj:`x` is not a floating-point tensor, if :obj:`x`,
                 :obj:`omega`, or the coupling weights do not have their
                 documented shapes (broadcasting is not supported), and for
@@ -730,6 +743,12 @@ class KuramotoConv(MessagePassing):
                 f"'{self.__class__.__name__}' does not support PyG "
                 f"explainability ('explain=True'), because it merges and "
                 f"reorders edges before message passing")
+        # `decomposed_layers` has a public setter and may have been changed
+        # after construction:
+        if self.decomposed_layers != 1:
+            raise ValueError(f"'{self.__class__.__name__}' only supports "
+                             f"decomposed_layers=1 (got "
+                             f"{self.decomposed_layers})")
 
         is_sparse_tensor = isinstance(edge_index, SparseTensor)
         is_torch_sparse = is_torch_sparse_tensor(edge_index)
@@ -772,6 +791,13 @@ class KuramotoConv(MessagePassing):
                              f"(got {batch.dtype})")
         if batch is not None:
             batch = batch.long()
+            # Negative entries would fail inside `scatter` (with a device-side
+            # assert on CUDA). Checked in eager mode only, like edge indices:
+            if not is_compiling() and batch.numel() > 0:
+                min_batch = int(batch.min())
+                if min_batch < 0:
+                    raise ValueError(f"'batch' must not contain negative "
+                                     f"entries (got min {min_batch})")
 
         layout: Optional[torch.layout] = None
         if isinstance(edge_index, SparseTensor):
@@ -1203,7 +1229,10 @@ class KuramotoConv(MessagePassing):
         inputs, scores, normalization and head averaging run in :obj:`float32`
         before casting back (staying :obj:`float32` under
         :obj:`torch.autocast` on any device), so coefficients stay finite as
-        long as :obj:`query_i` and :obj:`key_j` are finite.
+        long as the scaled query-key dot products are finite in
+        :obj:`float32`, which holds for all finite :obj:`float16` projections
+        (but not for extremely large :obj:`bfloat16` ones, since
+        :obj:`bfloat16` has the exponent range of :obj:`float32`).
 
         Returns:
             torch.Tensor: The coefficients of shape :obj:`[num_edges]`.
