@@ -106,9 +106,11 @@ def _squareplus(src: Tensor, index: Tensor, num_nodes: Optional[int] = None,
 
 
 def _is_integer(dtype: torch.dtype) -> bool:
-    r"""Returns :obj:`True` if :obj:`dtype` is an integer type."""
-    return not (dtype.is_floating_point or dtype.is_complex
-                or dtype == torch.bool)
+    r"""Returns :obj:`True` if :obj:`dtype` is one of the integer types that
+    :class:`~torch_geometric.nn.conv.MessagePassing` accepts for edge
+    indices."""
+    return dtype in (torch.uint8, torch.int8, torch.int16, torch.int32,
+                     torch.int64)
 
 
 def _euler_step(func: Callable[[Tensor], Tensor], x: Tensor,
@@ -423,7 +425,7 @@ class KuramotoConv(MessagePassing):
         # per class, `aggr` is checked before initialization, and a
         # `SumAggregation` module is passed on as 'add':
         aggr = kwargs.setdefault('aggr', 'add')
-        if isinstance(aggr, SumAggregation):
+        if type(aggr) is SumAggregation:
             aggr = kwargs['aggr'] = 'add'
         if not isinstance(aggr, str) or aggr not in {'add', 'sum'}:
             raise ValueError(f"'{self.__class__.__name__}' only supports "
@@ -623,7 +625,10 @@ class KuramotoConv(MessagePassing):
                 if :obj:`x`, :obj:`omega`, or the coupling weights do not have
                 their documented shapes (broadcasting is not supported), and
                 for sparse adjacency matrices with
-                :obj:`flow="target_to_source"`.
+                :obj:`flow="target_to_source"`, for a non-empty
+                :obj:`edge_index` of a graph without nodes, and for
+                :obj:`return_attention_weights=True` with
+                :obj:`attention=False`.
             ImportError: If :obj:`torchdiffeq` is needed but not installed
                 (usually raised at construction already).
         """
@@ -715,11 +720,23 @@ class KuramotoConv(MessagePassing):
             # adjoint method of `torchdiffeq` would divide by `x.numel() == 0`
             # in their error norms. The (empty) uncoupled solution keeps the
             # output connected to `x` and `omega` for autograd:
+            if not is_sparse and edge_index.size(1) > 0:
+                raise ValueError(f"'edge_index' must be empty for a graph "
+                                 f"without nodes (got {edge_index.size(1)} "
+                                 f"edges)")
             out = x + self.time * omega
+            alpha = x.new_empty(0)
+            if use_attention:
+                assert self.lin_query is not None and self.lin_key is not None
+                # Applying the projections, as on non-empty graphs, gives the
+                # attention parameters zero gradients instead of none and
+                # checks the dtype of `x` against them:
+                zero = (self.lin_query(x).sum() + self.lin_key(x).sum()) * 0.0
+                out, alpha = out + zero, alpha + zero
             if return_attention_weights:
                 edge_index = torch.empty(2, 0, dtype=torch.long,
                                          device=x.device)
-                return out, self._attention_weights(edge_index, x.new_empty(0),
+                return out, self._attention_weights(edge_index, alpha,
                                                     num_nodes, layout,
                                                     is_sparse_tensor)
             return out
@@ -923,6 +940,9 @@ class KuramotoConv(MessagePassing):
         Without :obj:`torchdiffeq`, the method names cannot be checked, such
         that the :obj:`ImportError` is raised for any other method.
         """
+        if not isinstance(self.method, str):
+            raise ValueError(f"'method' must be a string "
+                             f"(got {self.method!r})")
         if self.method in BUILTIN_METHODS and not self.adjoint:
             return
 
@@ -935,12 +955,12 @@ class KuramotoConv(MessagePassing):
 
         try:  # The solver table is not part of the public API:
             from torchdiffeq._impl.odeint import SOLVERS
-        except ImportError:  # pragma: no cover
+        except (ImportError, AttributeError):  # pragma: no cover
             return  # Leaves the validation to `torchdiffeq`.
 
         if self.method not in SOLVERS:
             raise ValueError(f"'method' must be one of {sorted(SOLVERS)} "
-                             f"(got '{self.method}')")
+                             f"(got {self.method!r})")
 
     def _solver_kwargs(self) -> Dict[str, Any]:
         r"""Returns the keyword arguments for :obj:`torchdiffeq.odeint` or
@@ -1045,7 +1065,7 @@ class KuramotoConv(MessagePassing):
         :math:`a_{i,j} \sin(\mathbf{x}_j - \mathbf{x}_i)`. With
         :obj:`mean_field=True`, :obj:`h_j` holds the source rows of
         :math:`[\sin(\mathbf{X}) \, \Vert \, \cos(\mathbf{X}) \, \Vert \,
-        \mathbf{X}]` instead, whose weighted sums give the real and imaginary
+        \mathbf{X}]` instead, whose weighted sums give the imaginary and real
         parts of :math:`\sum_j a_{i,j} e^{\iota \mathbf{x}_j}` and the
         averaged phase :math:`\boldsymbol{\phi}_i`.
         """

@@ -811,6 +811,7 @@ def check_zero_nodes(conv):
                                           torch.empty(0), size=(0, 0))
 
         for dtype in [torch.float, torch.double]:
+            conv = copy.deepcopy(conv).to(dtype)
             x = torch.randn(0, 8, dtype=dtype, requires_grad=True)
             out = conv(x, adj)
             assert out.size() == (0, 8)
@@ -818,6 +819,14 @@ def check_zero_nodes(conv):
 
             out.sum().backward()
             assert x.grad is not None and x.grad.size() == (0, 8)
+            # As on non-empty graphs, every parameter gets a gradient:
+            for param in conv.parameters():
+                assert param.grad is not None
+                assert torch.all(param.grad == 0)
+
+    # Edges on a graph without nodes are rejected:
+    with pytest.raises(ValueError, match="must be empty for a graph"):
+        conv(torch.randn(0, 8), torch.tensor([[0], [0]]))
 
 
 @pytest.mark.parametrize('attention', [True, False])
