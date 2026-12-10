@@ -65,8 +65,8 @@ class KuramotoGNN(torch.nn.Module):
     .. note::
 
         **Released-code compatibility (advanced, optional).** This
-        configuration is only needed to reproduce the authors' released
-        implementation; for ordinary usage, use the defaults above. To match
+        configuration is only needed to approximate the authors' released
+        implementation; for ordinary usage, use the example above. To match
         the authors' Cora configuration as closely as supported (requires
         :obj:`torchdiffeq` for :obj:`"dopri5"`):
 
