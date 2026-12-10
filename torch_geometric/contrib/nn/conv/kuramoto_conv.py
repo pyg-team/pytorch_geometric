@@ -1,6 +1,14 @@
 import math
-import typing
-from typing import Any, Callable, Dict, Optional, Tuple, Union
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Literal,
+    Optional,
+    Tuple,
+    Union,
+    overload,
+)
 
 import torch
 from torch import Tensor
@@ -10,7 +18,7 @@ from torch_geometric.index import index2ptr
 from torch_geometric.nn.aggr import SumAggregation
 from torch_geometric.nn.conv import MessagePassing
 from torch_geometric.nn.dense.linear import Linear
-from torch_geometric.typing import Adj, NoneType, OptTensor, SparseTensor
+from torch_geometric.typing import Adj, OptTensor, SparseTensor
 from torch_geometric.utils import (
     add_remaining_self_loops,
     coalesce,
@@ -24,11 +32,6 @@ from torch_geometric.utils import (
     to_torch_csc_tensor,
     to_torch_csr_tensor,
 )
-
-if typing.TYPE_CHECKING:
-    from typing import overload
-else:
-    from torch.jit import _overload_method as overload
 
 # Methods that `torchdiffeq` integrates on a fixed grid of size `step_size`:
 FIXED_GRID_METHODS = {
@@ -555,8 +558,6 @@ class KuramotoConv(MessagePassing):
         if self.lin_key is not None:
             self.lin_key.reset_parameters()
 
-    # The overloads follow `GATConv`, whose signatures TorchScript needs;
-    # `bool = None` and `NoneType` (`Optional[Tensor]`) are its convention.
     @overload
     def forward(
         self,
@@ -565,35 +566,37 @@ class KuramotoConv(MessagePassing):
         edge_weight: OptTensor = None,
         omega: OptTensor = None,
         batch: OptTensor = None,
-        return_attention_weights: NoneType = None,
+        return_attention_weights: Optional[Literal[False]] = None,
     ) -> Tensor:
         pass
 
     @overload
     def forward(  # noqa: F811
-            self,
-            x: Tensor,
-            edge_index: Tensor,
-            edge_weight: OptTensor = None,
-            omega: OptTensor = None,
-            batch: OptTensor = None,
-            return_attention_weights: bool = None,  # type: ignore[assignment]
+        self,
+        x: Tensor,
+        edge_index: Tensor,
+        edge_weight: OptTensor = None,
+        omega: OptTensor = None,
+        batch: OptTensor = None,
+        *,
+        return_attention_weights: Literal[True],
     ) -> Tuple[Tensor, Tuple[Tensor, Tensor]]:
         pass
 
     @overload
     def forward(  # noqa: F811
-            self,
-            x: Tensor,
-            edge_index: SparseTensor,
-            edge_weight: OptTensor = None,
-            omega: OptTensor = None,
-            batch: OptTensor = None,
-            return_attention_weights: bool = None,  # type: ignore[assignment]
+        self,
+        x: Tensor,
+        edge_index: SparseTensor,
+        edge_weight: OptTensor = None,
+        omega: OptTensor = None,
+        batch: OptTensor = None,
+        *,
+        return_attention_weights: Literal[True],
     ) -> Tuple[Tensor, SparseTensor]:
         pass
 
-    def forward(  # type: ignore[misc] # noqa: F811
+    def forward(  # noqa: F811
         self,
         x: Tensor,
         edge_index: Adj,
