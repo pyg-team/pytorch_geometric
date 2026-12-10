@@ -108,7 +108,8 @@ def _squareplus(src: Tensor, index: Tensor, num_nodes: Optional[int] = None,
 def _is_integer(dtype: torch.dtype) -> bool:
     r"""Returns :obj:`True` if :obj:`dtype` is one of the integer types that
     :class:`~torch_geometric.nn.conv.MessagePassing` accepts for edge
-    indices."""
+    indices.
+    """
     return dtype in (torch.uint8, torch.int8, torch.int16, torch.int32,
                      torch.int64)
 
@@ -523,25 +524,25 @@ class KuramotoConv(MessagePassing):
 
     @overload
     def forward(  # noqa: F811
-        self,
-        x: Tensor,
-        edge_index: Tensor,
-        edge_weight: OptTensor = None,
-        omega: OptTensor = None,
-        batch: OptTensor = None,
-        return_attention_weights: bool = None,  # type: ignore[assignment]
+            self,
+            x: Tensor,
+            edge_index: Tensor,
+            edge_weight: OptTensor = None,
+            omega: OptTensor = None,
+            batch: OptTensor = None,
+            return_attention_weights: bool = None,  # type: ignore[assignment]
     ) -> Tuple[Tensor, Tuple[Tensor, Tensor]]:
         pass
 
     @overload
     def forward(  # noqa: F811
-        self,
-        x: Tensor,
-        edge_index: SparseTensor,
-        edge_weight: OptTensor = None,
-        omega: OptTensor = None,
-        batch: OptTensor = None,
-        return_attention_weights: bool = None,  # type: ignore[assignment]
+            self,
+            x: Tensor,
+            edge_index: SparseTensor,
+            edge_weight: OptTensor = None,
+            omega: OptTensor = None,
+            batch: OptTensor = None,
+            return_attention_weights: bool = None,  # type: ignore[assignment]
     ) -> Tuple[Tensor, SparseTensor]:
         pass
 
