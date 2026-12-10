@@ -496,7 +496,7 @@ class KuramotoConv(MessagePassing):
           and the coefficients. For a :class:`torch_sparse.SparseTensor`,
           then :math:`((|\mathcal{V}|, F), (|\mathcal{V}|, |\mathcal{V}|))`,
           *i.e.*, a :class:`torch_sparse.SparseTensor` holding the
-          coefficients
+          coefficients.
     """
     def __init__(
         self,
@@ -584,7 +584,9 @@ class KuramotoConv(MessagePassing):
         self.detach_omega = detach_omega
         self.add_self_loops = add_self_loops
         self.adjoint = adjoint
-        self.solver_kwargs = solver_kwargs or {}
+        # A copy, such that later changes to the caller's dictionary do not
+        # bypass the checks below:
+        self.solver_kwargs = dict(solver_kwargs or {})
         self._solver_kwargs()  # Rejects unsupported solver options early.
         self._check_method()
 

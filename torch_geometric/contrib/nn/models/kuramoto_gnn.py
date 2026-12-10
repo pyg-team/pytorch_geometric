@@ -242,7 +242,9 @@ class KuramotoGNN(torch.nn.Module):
                 :meth:`~torch_geometric.contrib.nn.conv.KuramotoConv.forward`
                 (*e.g.*, :obj:`edge_weight` with :obj:`attention=True`). These
                 checks are done by the operator, whose errors propagate
-                unchanged (see its :obj:`Raises` section).
+                unchanged (see its :obj:`Raises` section). An :obj:`x` of the
+                wrong dtype or number of features fails earlier, in the
+                linear encoder, with PyTorch's own error.
         """
         x = F.dropout(x, p=self.input_dropout, training=self.training)
         x = self.encoder(x)
