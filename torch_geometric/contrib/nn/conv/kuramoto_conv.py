@@ -50,35 +50,25 @@ RESERVED_SOLVER_KWARGS = frozenset(
 
 def _squareplus(src: Tensor, index: Tensor, num_nodes: Optional[int] = None,
                 batch: Optional[Tensor] = None) -> Tensor:
-    r"""Normalizes :obj:`src` within the groups given by :obj:`index` via
+    r"""Normalizes :obj:`src` within groups given by :obj:`index` via
     :math:`\textrm{squareplus}(x) = (x + \sqrt{x^2 + 4}) / 2` in place of
-    :math:`\exp(x)`, as done in the official KuramotoGNN implementation.
+    :math:`\exp(x)`, as in the official KuramotoGNN implementation.
 
-    Scores are shifted beforehand: by their global maximum when :obj:`batch` is
-    :obj:`None` (as in the official implementation), or by the maximum of
-    their own graph when :obj:`batch` is given. Since squareplus is not
-    shift-invariant (unlike :meth:`~torch_geometric.utils.softmax`), without
-    :obj:`batch` the result for one group depends on the scores of all other
-    groups, *e.g.*, on the other graphs of a mini-batch; passing :obj:`batch`
-    shifts each graph's scores by its own maximum so that graphs do not
-    influence each other.
-
-    Unlike the official implementation, which evaluates squareplus directly
-    (such that scores far below the maximum cancel or underflow to zero, and
-    their groups lose all weight), this uses the identity
-    :math:`\log \textrm{squareplus}(x) = \textrm{asinh}(x / 2)` for all real
-    :math:`x`: the normalization is evaluated as
-    :meth:`~torch_geometric.utils.softmax` applied to
-    :math:`\textrm{asinh}(x / 2)`, with half-precision inputs promoted to
-    :obj:`float32` internally and cast back. Halving before shifting by the
-    maximum avoids overflow even when scores span the full finite range. For
-    every finite input in :obj:`float16`, :obj:`bfloat16`, :obj:`float32` and
-    :obj:`float64`, the output preserves the input dtype, gradients are
-    finite, and coefficients within each non-empty group are positive (up to
-    output-dtype underflow for extreme ratios within a group) and sum to one.
-    In :class:`KuramotoConv`, half-precision attention scores and their
-    normalization (:obj:`"softmax"` or :obj:`"squareplus"`) are also computed
-    in :obj:`float32` (see the notes on reduced precision there).
+    Because squareplus is not shift-invariant (unlike
+    :meth:`~torch_geometric.utils.softmax`), scores are shifted beforehand by
+    the global maximum (:obj:`batch=None`, as in the official code) or by each
+    graph's maximum (:obj:`batch` given) so graphs do not influence each
+    other's normalized scores. Direct evaluation cancels or underflows to zero
+    for scores far below the maximum, dropping whole groups; instead, this uses
+    :math:`\log \textrm{squareplus}(x) = \textrm{asinh}(x / 2)` and evaluates
+    :meth:`~torch_geometric.utils.softmax` on
+    :math:`\textrm{asinh}(0.5 x - 0.5 x_{\max})` (halving before shifting
+    avoids overflow across the finite range), promoting :obj:`float16` and
+    :obj:`bfloat16` to :obj:`float32` internally before casting back. For
+    finite inputs in :obj:`float16`, :obj:`bfloat16`, :obj:`float32` and
+    :obj:`float64`, gradients are finite and coefficients within each
+    non-empty group are positive (up to output-dtype underflow for extreme
+    within-group ratios).
 
     Args:
         src (torch.Tensor): The source tensor of shape :obj:`[num_edges]` or
@@ -158,195 +148,74 @@ class KuramotoConv(MessagePassing):
     to Graph Neural Networks: Reducing Over-smoothing via a Kuramoto
     Model-based Approach" <https://arxiv.org/abs/2311.03260>`_ paper.
 
-    Node features are treated as phases of coupled oscillators, which evolve
-    according to the Kuramoto model
+    Node features represent oscillator phases; instead of a fixed stack of
+    message-passing layers, the layer integrates coupled dynamics from time
+    :math:`0` to :obj:`time` and returns final states of the input's shape. By
+    default, the input also supplies natural frequencies and scaled dot-product
+    attention supplies coupling weights, both fixed during integration; with
+    prescribed frequencies and edge weights, it simulates classical coupled
+    oscillators.
 
     .. math::
         \frac{d \mathbf{x}_i(t)}{dt} = \boldsymbol{\omega}_i + K
         \sum_{j \in \mathcal{N}(i) \cup \{ i \}} a_{i,j}
         \sin \left( \mathbf{x}_j(t) - \mathbf{x}_i(t) \right),
 
-    which is integrated from :math:`t = 0` to :math:`t = T`, starting from
-    the input features :math:`\mathbf{X}(0)`, to return :math:`\mathbf{X}(T)`.
-    The self-loop :math:`j = i` is included only if
-    :obj:`add_self_loops=True` (default).
-    By default, the natural frequencies are given by
-    :math:`\boldsymbol{\Omega} = \mathbf{X}(0)`.
-    The paper argues that different natural frequencies let nodes
-    synchronize in frequency rather than in phase, which reduces
-    over-smoothing for long integration times.
-
-    Each of the :math:`F` feature channels is a separate phase: the sine acts
-    elementwise, such that every channel evolves as its own Kuramoto model on
-    the same graph and with the same coupling coefficients :math:`a_{i,j}`.
-    Phases are real numbers and are not wrapped into :math:`[0, 2\pi)`.
-    Node states :obj:`x` must be floating-point tensors (native PyTorch sparse
-    matrices on CPU require :obj:`float32` or :obj:`float64`). Reduced
-    precision (:obj:`float16`, :obj:`bfloat16` and :obj:`torch.autocast`) is
-    tested on CPU and CUDA only for :obj:`edge_index` inputs with the
-    built-in :obj:`"rk4"` solver, with and without attention. For these
-    dtypes, attention scores and their normalization are computed in
-    :obj:`float32`, so the coefficients stay finite as long as the scaled
-    query-key dot products are finite in :obj:`float32`, which holds for all
-    finite :obj:`float16` projections (but not for extremely large
-    :obj:`bfloat16` ones, since :obj:`bfloat16` has the exponent range of
-    :obj:`float32`); under :obj:`torch.autocast`, they are computed in
-    :obj:`float32` and then take the dtype of :obj:`x` (staying
-    :obj:`float32` for :obj:`float32` inputs). Sparse adjacency inputs may
-    fail in reduced precision, because PyTorch's sparse matrix products do
-    not support all half-precision cases (*e.g.*, CSR on CPU in
-    :obj:`bfloat16`), so use :obj:`edge_index` there. :obj:`torchdiffeq`
-    solvers (*e.g.*, :obj:`"dopri5"`) and :obj:`adjoint=True` are not tested
-    in reduced precision; use :obj:`float32` for them, since the time grid
-    :obj:`[0, time]` has the dtype of :obj:`x` (in :obj:`float16`, *e.g.*,
-    :obj:`1e-8` rounds to zero).
+    where :math:`\mathbf{x}_i(0)` are initial phases,
+    :math:`\boldsymbol{\omega}_i` are natural frequencies (default
+    :math:`\boldsymbol{\Omega} = \mathbf{X}(0)`), :math:`K` is coupling
+    strength, and :math:`a_{i,j}` are coupling coefficients. Existing
+    self-loops are kept (after duplicate merging); :obj:`add_self_loops=True`
+    (default) adds missing self-loops :math:`(i, i)` (weight :obj:`1.0` when
+    :obj:`attention=False`). Self-loops contribute :math:`\sin(0) = 0` to
+    coupling, yet with attention still receive weight :math:`a_{i,i}` (and
+    enter :obj:`mean_field=True`). Each of the :math:`F` channels evolves as
+    its own Kuramoto model with the same :math:`a_{i,j}`; phases are real
+    numbers not wrapped into :math:`[0, 2\pi)`. The paper argues that distinct
+    natural frequencies let nodes synchronize in frequency rather than phase,
+    reducing over-smoothing at long integration times.
 
     .. code-block:: python
 
-        conv = KuramotoConv(in_channels=16, time=4.0, heads=4)
-        out = conv(x, edge_index)
+        import torch
+        from torch_geometric.contrib.nn.conv import KuramotoConv
 
-        # Classical Kuramoto oscillator simulation with custom frequencies:
-        sim = KuramotoConv(in_channels=1, coupling=2.0, time=5.0,
-                           step_size=0.1, attention=False)
-        phases = sim(x0, edge_index, edge_weight=w, omega=omega)
+        x = torch.randn(4, 8)
+        edge_index = torch.tensor([[0, 1, 2, 3], [1, 2, 3, 0]])
+        conv = KuramotoConv(8, time=4.0, heads=2)
+        out = conv(x, edge_index)  # [4, 8]
 
-    By default, the coupling coefficients :math:`a_{i,j}` are given by
-    scaled dot-product attention, computed once from :math:`\mathbf{X}(0)`
-    (and kept fixed during integration) and averaged over :math:`H` heads:
+    See `examples/contrib/kuramoto_gnn.py
+    <https://github.com/pyg-team/pytorch_geometric/blob/master/examples/
+    contrib/kuramoto_gnn.py>`_ (node classification) and
+    `examples/contrib/kuramoto_oscillators.py
+    <https://github.com/pyg-team/pytorch_geometric/blob/master/examples/
+    contrib/kuramoto_oscillators.py>`_ (oscillator simulation and coupling
+    recovery).
 
-    .. math::
-        a_{i,j} = \frac{1}{H} \sum_{h=1}^H \textrm{softmax}_j \left(
-        \frac{(\mathbf{W}^{(h)}_Q \mathbf{x}_i(0) + \mathbf{b}^{(h)}_Q)^{\top}
-        (\mathbf{W}^{(h)}_K \mathbf{x}_j(0) + \mathbf{b}^{(h)}_K)}{\sqrt{d}}
-        \right),
+    **Argument organization.** Arguments fall into three groups:
 
-    where :math:`d` denotes the number of attention channels per head, and
-    :math:`\mathbf{b}^{(h)}_Q` and :math:`\mathbf{b}^{(h)}_K` are the biases
-    of the query and key projections.
-    If :obj:`attention=False`, the coupling coefficients are given by
-    :obj:`edge_weight` (or the values of a sparse adjacency matrix, or one if
-    no edge weights are given), which recovers the classical Kuramoto model
-    on a (weighted) graph. Passing :obj:`edge_weight` requires
-    :obj:`attention=False`.
-
-    Edge lists, :class:`~torch_geometric.EdgeIndex`, native PyTorch sparse
-    tensors (COO, CSR, CSC) and :class:`torch_sparse.SparseTensor` give the
-    same result because duplicate edges are merged first in the same way across
-    all formats: with attention, as a simple graph with a single coefficient
-    :math:`a_{i,j}`; without attention, by summing their edge weights, where
-    each unweighted copy contributes a weight of one.
-
-    With the default :obj:`flow="source_to_target"`, node :math:`i` is coupled
-    to the source nodes :math:`j` of edges :math:`(j, i)`, *i.e.*, messages
-    flow from :obj:`edge_index[0]` to :obj:`edge_index[1]`.
-    Sparse adjacency matrices follow PyG's transposed layout, in which entry
-    :math:`(i, j)` holds the coupling of node :math:`i` to node :math:`j`
-    (*e.g.*, as returned by
-    :class:`~torch_geometric.transforms.ToSparseTensor`).
-
-    For sparse adjacency inputs, each evaluation of the vector field reduces
-    to a single sparse-dense matrix product
-    :math:`\mathbf{A} [\sin(\mathbf{X}) \, \Vert \, \cos(\mathbf{X})]` via
-    :math:`\sin(\mathbf{x}_j - \mathbf{x}_i) = \sin(\mathbf{x}_j)
-    \cos(\mathbf{x}_i) - \cos(\mathbf{x}_j) \sin(\mathbf{x}_i)`, which avoids
-    materializing per-edge messages at every solver stage. This saves memory,
-    but is not necessarily faster than :obj:`edge_index` inputs.
-    Note that whenever sparse values require gradients (with attention, or
-    with :obj:`attention=False` when sparse input values require gradients),
-    PyTorch backpropagates to the values of :class:`torch.sparse.Tensor`
-    matrices through a dense :math:`|\mathcal{V}| \times |\mathcal{V}|`
-    gradient (as of PyTorch 2.10), which is slow and needs memory quadratic
-    in the number of nodes, such that :obj:`edge_index` or
-    :class:`torch_sparse.SparseTensor` inputs are preferable for training on
-    large graphs.
-    PyTorch also cannot backpropagate to the values of
-    compressed (CSR or CSC) matrices with duplicate entries; coalesce such
-    matrices first, or pass :obj:`edge_index` and :obj:`edge_weight` instead.
-
-    PyG explainability (:obj:`explain=True`) is not supported and raises a
-    :obj:`NotImplementedError` in :meth:`forward`, because edges are merged and
-    reordered before message passing.
-
-    If :obj:`mean_field=True`, the coupling term is replaced by the
-    mean-field formulation of the official implementation
-
-    .. math::
-        \frac{d \mathbf{x}_i(t)}{dt} = \boldsymbol{\omega}_i + K
-        \mathbf{r}_i \odot \sin(\boldsymbol{\phi}_i - \mathbf{x}_i),
-        \qquad \mathbf{r}_i = \Big| \sum_j a_{i,j} e^{\iota \mathbf{x}_j}
-        \Big|, \quad \boldsymbol{\phi}_i = \sum_j a_{i,j} \mathbf{x}_j,
-
-    which uses the weighted phase sum :math:`\boldsymbol{\phi}_i` (a weighted
-    average if the coefficients of each node sum to one) in place of the
-    argument of :math:`\sum_j a_{i,j} e^{\iota \mathbf{x}_j}`, and is thus
-    not identical to the equation above. The magnitude
-    :math:`\mathbf{r}_i` is evaluated exactly, such that the coupling term
-    vanishes where :math:`\sum_j a_{i,j} e^{\iota \mathbf{x}_j}` does, *e.g.*,
-    for nodes without incoming edges when :obj:`add_self_loops=False`.
-    Unlike the equation above, :math:`\mathbf{r}_i` is not differentiable
-    there, and backpropagation uses the subgradient zero (as for
-    :meth:`torch.linalg.vector_norm`) to keep gradients finite.
-    Adaptive solvers may converge slowly near such points.
-
-    .. note::
-
-        The `official implementation
-        <https://github.com/Fsoft-AIC/Reducing-Over-smoothing-via-a-Kuramoto-
-        Model-based-Approach>`_ always uses :obj:`mean_field=True` and
-        :obj:`detach_omega=True`, and clamps :math:`\mathbf{X}(0)` to
-        :math:`[0, \pi]` (see :obj:`clamp` in
-        :class:`~torch_geometric.contrib.nn.models.KuramotoGNN`).
-        The attention normalization and direction are dataset-specific
-        hyperparameters there, *e.g.*, :obj:`normalization="squareplus"` and
-        :obj:`normalize_over="source"` on Cora.
-        It further initializes the query and key weights to :math:`10^{-5}`,
-        such that attention coefficients start out (almost) uniform.
-        :class:`~torch_geometric.contrib.nn.models.KuramotoGNN` gives the
-        complete configuration.
-
-    .. note::
-
-        For examples, see `examples/contrib/kuramoto_gnn.py
-        <https://github.com/pyg-team/pytorch_geometric/blob/master/examples/
-        contrib/kuramoto_gnn.py>`_ (node classification) and
-        `examples/contrib/kuramoto_oscillators.py
-        <https://github.com/pyg-team/pytorch_geometric/blob/master/examples/
-        contrib/kuramoto_oscillators.py>`_ (oscillator simulation and
-        coupling recovery).
-
-    **Argument organization.** The arguments fall into three groups:
-
-    - **Paper model:** :obj:`coupling`, :obj:`time`, :obj:`heads`, the
-      attention options (:obj:`attention`, :obj:`attention_channels`,
-      :obj:`normalization`, :obj:`normalize_over`) and :obj:`add_self_loops`.
-    - **Numerical controls:** :obj:`method`, :obj:`step_size`, :obj:`adjoint`
+    - **Paper model:** :obj:`coupling`, :obj:`time`, :obj:`heads`, attention
+      options (:obj:`attention`, :obj:`attention_channels`,
+      :obj:`normalization`, :obj:`normalize_over`), and :obj:`add_self_loops`.
+    - **Numerical controls:** :obj:`method`, :obj:`step_size`, :obj:`adjoint`,
       and :obj:`solver_kwargs`; fixed-step :obj:`"euler"` and :obj:`"rk4"` are
-      built in so that :obj:`torchdiffeq` is not a mandatory dependency.
+      built in so :obj:`torchdiffeq` is not a mandatory dependency.
     - **Released-code variants:** :obj:`mean_field`,
-      :obj:`normalization="squareplus"`, :obj:`normalize_over="source"` and
+      :obj:`normalization="squareplus"`, :obj:`normalize_over="source"`, and
       :obj:`detach_omega` (plus :obj:`clamp` on
-      :class:`~torch_geometric.contrib.nn.models.KuramotoGNN`), kept as options
-      of the same class to allow controlled comparisons against the paper's
-      equation.
+      :class:`~torch_geometric.contrib.nn.models.KuramotoGNN`), kept for
+      controlled comparisons against the paper's equation.
 
     **Choosing the solver settings.** For node classification, start with
-    :obj:`coupling=1.0`, :obj:`method="rk4"`, :obj:`step_size=1.0` and
-    :obj:`time` between :obj:`4.0` and :obj:`8.0` (the example uses
-    :obj:`time=8.0, heads=8`): on Cora and Actor, halving :obj:`step_size`
-    changed test accuracy by about 0.1 points or less, and with the default
-    softmax attention, :obj:`"euler"`, :obj:`"rk4"` and :obj:`"dopri5"` gave
-    similar accuracy on Cora. Fixed-step solvers can become inaccurate when
-    :obj:`coupling * step_size` is large, silently degrading training (in an
-    exploratory check on Cora, not a guarantee, :obj:`coupling=4.0` with
-    :obj:`step_size=1.0` failed to fit the training nodes, whereas
-    :obj:`step_size=0.5` trained normally). With
-    :obj:`normalize_over="source"`, incoming weights are unnormalized and
-    fixed-step solvers need much smaller steps (on Cora, Euler needed
-    :obj:`step_size=0.1` at :obj:`time=8.0`). To check convergence, retrain or
-    re-evaluate with half the :obj:`step_size` and compare, or use an adaptive
-    solver such as :obj:`method="dopri5"` (requires :obj:`torchdiffeq`) with
-    tolerances passed through :obj:`solver_kwargs`:
+    :obj:`coupling=1.0`, :obj:`method="rk4"`, :obj:`step_size=1.0`, and
+    :obj:`time` in :obj:`4.0`–:obj:`8.0` (the :obj:`kuramoto_gnn.py` example
+    uses :obj:`time=8.0`, :obj:`heads=8`). Fixed-step solvers lose accuracy
+    when :obj:`coupling * step_size` is large, silently degrading training, and
+    :obj:`normalize_over="source"` leaves incoming weights unnormalized,
+    needing much smaller steps. Check convergence by halving :obj:`step_size`
+    or using an adaptive solver (:obj:`method="dopri5"`, requires
+    :obj:`torchdiffeq`) with tolerances in :obj:`solver_kwargs`:
 
     .. code-block:: python
 
@@ -363,119 +232,197 @@ class KuramotoConv(MessagePassing):
             agree = (out.argmax(-1) == out_fine.argmax(-1)).float().mean()
             diff = (out - out_fine).abs().max()
 
-    High prediction agreement (:obj:`agree` close to :obj:`1.0`) suggests
-    that classification decisions are insensitive to the refinement; compare
-    the logits (:obj:`diff`) or the phases as well when numerical accuracy
+    High :obj:`agree` (near :obj:`1.0`) suggests decisions are insensitive to
+    refinement; compare logits (:obj:`diff`) or phases when numerical accuracy
     matters.
+
+    .. note::
+
+        **Attention, edge formats, and mini-batches.** With
+        :obj:`attention=True`, :math:`a_{i,j}` is scaled dot-product attention
+        computed once from :math:`\mathbf{X}(0)` and averaged over :math:`H`
+        heads (:math:`d` channels/head; biases :math:`\mathbf{b}^{(h)}_Q,
+        \mathbf{b}^{(h)}_K`):
+
+        .. math::
+            a_{i,j} = \frac{1}{H} \sum_{h=1}^H \textrm{softmax}_j \left(
+            \frac{(\mathbf{W}^{(h)}_Q \mathbf{x}_i(0)
+            + \mathbf{b}^{(h)}_Q)^{\top} (\mathbf{W}^{(h)}_K \mathbf{x}_j(0)
+            + \mathbf{b}^{(h)}_K)}{\sqrt{d}} \right).
+
+        Edge lists, :class:`~torch_geometric.EdgeIndex`, native PyTorch sparse
+        tensors (COO, CSR, CSC), and :class:`torch_sparse.SparseTensor` give
+        the same result because duplicates are merged first in the same way
+        across all formats (with attention, one coefficient :math:`a_{i,j}`;
+        without, summed weights, unweighted copies counting as :obj:`1`). With
+        default :obj:`flow="source_to_target"`, messages flow from
+        :obj:`edge_index[0]` to :obj:`edge_index[1]`; sparse inputs follow
+        PyG's transposed layout where :math:`(i, j)` couples :math:`i` to
+        :math:`j` (*e.g.*,
+        :class:`~torch_geometric.transforms.ToSparseTensor`). With
+        :obj:`normalization="squareplus"`, :obj:`batch=None` shifts scores
+        globally (coupling graphs in a mini-batch), while :obj:`batch` shifts
+        each graph by its own maximum so coefficients do not depend on other
+        graphs. With built-in fixed-step solvers (:obj:`"euler"`,
+        :obj:`"rk4"`), each graph's trajectory is then independent of the other
+        graphs up to floating-point rounding; adaptive :obj:`torchdiffeq`
+        solvers choose their steps from an error norm over the whole batched
+        state, so batched and separate results can differ within the solver
+        tolerance.
+
+    .. note::
+
+        **Mean-field mode.** If :obj:`mean_field=True`, coupling uses the
+        official implementation's mean-field form
+
+        .. math::
+            \frac{d \mathbf{x}_i(t)}{dt} = \boldsymbol{\omega}_i + K
+            \mathbf{r}_i \odot \sin(\boldsymbol{\phi}_i - \mathbf{x}_i),
+            \; \mathbf{r}_i = \Big| \sum_j a_{i,j} e^{\iota \mathbf{x}_j}
+            \Big|, \; \boldsymbol{\phi}_i = \sum_j a_{i,j} \mathbf{x}_j,
+
+        using weighted phase sum :math:`\boldsymbol{\phi}_i` (a weighted
+        average if a node's coefficients sum to one) instead of the argument
+        of :math:`\sum_j a_{i,j} e^{\iota \mathbf{x}_j}`, so it differs from
+        the default equation (and self-loops enter :math:`\mathbf{r}_i` and
+        :math:`\boldsymbol{\phi}_i`). :math:`\mathbf{r}_i` is evaluated
+        exactly, so coupling vanishes where :math:`\sum_j a_{i,j}
+        e^{\iota \mathbf{x}_j} = 0` (*e.g.*, nodes without incoming edges,
+        including self-loops, when :obj:`add_self_loops=False`); unlike the
+        default equation, :math:`\mathbf{r}_i` is not differentiable there and
+        backward uses subgradient zero (like :meth:`torch.linalg.vector_norm`)
+        to keep gradients finite, and adaptive solvers may converge slowly near
+        such points.
+
+    .. note::
+
+        **Sparse inputs and backward memory.** Sparse inputs compute each step
+        via one :math:`\mathbf{A} [\sin(\mathbf{X}) \, \Vert \,
+        \cos(\mathbf{X})]` product (:math:`\sin(\mathbf{x}_j - \mathbf{x}_i) =
+        \sin(\mathbf{x}_j)\cos(\mathbf{x}_i) -
+        \cos(\mathbf{x}_j)\sin(\mathbf{x}_i)`), saving memory over per-edge
+        messages but not necessarily faster than :obj:`edge_index`. When sparse
+        values require gradients (attention, or :obj:`attention=False` with
+        sparse input values requiring gradients), :class:`torch.sparse.Tensor`
+        backpropagates via a dense :math:`|\mathcal{V}| \times |\mathcal{V}|`
+        gradient (as of PyTorch 2.10), which is slow and needs memory quadratic
+        in node count; prefer :obj:`edge_index` or
+        :class:`torch_sparse.SparseTensor` on large graphs. Compressed
+        (CSR/CSC) matrices with duplicates cannot backpropagate to values in
+        PyTorch; coalesce first or pass :obj:`edge_index` and
+        :obj:`edge_weight`.
+
+    .. note::
+
+        **Reduced precision and autocast.** :obj:`x` must be floating-point
+        (CPU native sparse matrices require :obj:`float32` or :obj:`float64`).
+        Reduced precision (:obj:`float16`, :obj:`bfloat16`,
+        :obj:`torch.autocast`) is tested on CPU and CUDA only for
+        :obj:`edge_index` with built-in :obj:`"rk4"`, with and without
+        attention. Attention scores and normalization run in :obj:`float32`,
+        so coefficients stay finite as long as scaled query-key dot products
+        are finite in :obj:`float32`, which holds for all finite
+        :obj:`float16` projections (but not for extremely large :obj:`bfloat16`
+        ones, since :obj:`bfloat16` has the exponent range of :obj:`float32`);
+        under :obj:`torch.autocast`, they run in :obj:`float32` and take
+        :obj:`x.dtype` (staying :obj:`float32` for :obj:`float32` inputs).
+        Sparse inputs may fail in reduced precision (*e.g.*, CPU CSR in
+        :obj:`bfloat16`), so use :obj:`edge_index`. :obj:`torchdiffeq` solvers
+        (*e.g.*, :obj:`"dopri5"`) and :obj:`adjoint=True` are not tested in
+        reduced precision; use :obj:`float32`, as the time grid
+        :obj:`[0, time]` has :obj:`x.dtype` (in :obj:`float16`, *e.g.*,
+        :obj:`1e-8` rounds to zero).
+
+    .. note::
+
+        **Released-code compatibility and benchmark remarks.** The `official
+        implementation
+        <https://github.com/Fsoft-AIC/Reducing-Over-smoothing-via-a-Kuramoto-
+        Model-based-Approach>`_ always uses :obj:`mean_field=True`,
+        :obj:`detach_omega=True`, :math:`\mathbf{X}(0)` clamped to
+        :math:`[0, \pi]` (:obj:`clamp` in
+        :class:`~torch_geometric.contrib.nn.models.KuramotoGNN`),
+        dataset-specific :obj:`normalization`/:obj:`normalize_over` (*e.g.*,
+        :obj:`"squareplus"`, :obj:`"source"` on Cora), and query/key weights
+        initialized to :math:`10^{-5}` for near-uniform attention (see
+        :class:`~torch_geometric.contrib.nn.models.KuramotoGNN`). In
+        exploratory checks (not guarantees), halving :obj:`step_size` on Cora
+        and Actor changed test accuracy by about 0.1 points or less, and with
+        softmax attention :obj:`"euler"`, :obj:`"rk4"`, and :obj:`"dopri5"`
+        gave similar Cora accuracy; on Cora, :obj:`coupling=4.0` with
+        :obj:`step_size=1.0` failed to fit training nodes whereas
+        :obj:`step_size=0.5` trained normally, and with
+        :obj:`normalize_over="source"` at :obj:`time=8.0`, Euler needed
+        :obj:`step_size=0.1`.
 
     Args:
         in_channels (int): Size of each input sample.
-        coupling (float, optional): The coupling strength :math:`K`, which
-            needs to be finite. Zero decouples the oscillators, and negative
-            values give repulsive coupling. (default: :obj:`1.0`)
-        time (float, optional): The integration time :math:`T > 0`, *i.e.*,
-            the continuous depth of the operator. (default: :obj:`1.0`)
-        method (str, optional): The ODE solver. :obj:`"euler"` and
-            :obj:`"rk4"` use built-in fixed-step solvers (the latter in the
-            3/8-rule variant of :obj:`torchdiffeq`); any other method,
-            *e.g.*, :obj:`"dopri5"` (as used in the paper), is forwarded to
-            :obj:`torchdiffeq.odeint`, which needs to be installed. With
-            :obj:`adjoint=True`, every method is forwarded to
-            :obj:`torchdiffeq.odeint_adjoint`. With :obj:`torchdiffeq`
-            installed, unknown method names raise a :obj:`ValueError` at
-            construction; without :obj:`torchdiffeq`, any method other than
-            :obj:`"euler"` and :obj:`"rk4"` (as well as :obj:`adjoint=True`
-            with any method) raises an :obj:`ImportError` at construction
-            instead, since unknown names cannot be told apart from
-            :obj:`torchdiffeq` solvers. (default: :obj:`"rk4"`)
-        step_size (float, optional): The step size :math:`> 0` of fixed-step
-            solvers. The built-in :obj:`"euler"` and :obj:`"rk4"` solvers take
-            :obj:`ceil(time / step_size)` steps, the last of which is
-            shortened to end exactly at :obj:`time`. For the
-            fixed-grid methods of :obj:`torchdiffeq` (including
-            :obj:`"euler"` and :obj:`"rk4"` with :obj:`adjoint=True`), it is
-            passed as :obj:`options["step_size"]`, and the grid follows
-            :obj:`torchdiffeq`, which ends at :obj:`time` in the same way.
-            :obj:`step_size` is the only way to set the step size of the
-            forward solve, such that :obj:`"euler"` and :obj:`"rk4"` compute
-            the same forward pass with and without :obj:`adjoint=True`.
-            Adaptive methods such as :obj:`"dopri5"` ignore it.
+        coupling (float, optional): Finite coupling strength :math:`K`; zero
+            decouples oscillators and negative values give repulsive coupling.
             (default: :obj:`1.0`)
-        attention (bool, optional): If set to :obj:`False`, will use edge
-            weights (or one if none are given) instead of learned attention
-            coefficients. If set to :obj:`True`, the values of sparse input
-            matrices are ignored, and passing :obj:`edge_weight` raises a
-            :obj:`ValueError`. This also decides how duplicate edges are
-            merged (see above). (default: :obj:`True`)
-        heads (int, optional): Number of attention heads :math:`H`. Ignored
-            if :obj:`attention=False`, but still needs to be positive.
+        time (float, optional): Finite integration time :math:`T > 0`
+            (continuous depth). (default: :obj:`1.0`)
+        method (str, optional): ODE solver. :obj:`"euler"` and :obj:`"rk4"`
+            (3/8-rule) are built in; others (*e.g.*, :obj:`"dopri5"`) use
+            :obj:`torchdiffeq.odeint`, and :obj:`adjoint=True` forwards all to
+            :obj:`torchdiffeq.odeint_adjoint`. Unknown names raise
+            :obj:`ValueError` at construction if :obj:`torchdiffeq` is
+            installed; otherwise non-built-in methods or :obj:`adjoint=True`
+            raise :obj:`ImportError` at construction. (default: :obj:`"rk4"`)
+        step_size (float, optional): Finite step size :math:`> 0` of
+            fixed-step solvers. Built-in :obj:`"euler"`/:obj:`"rk4"` take
+            :obj:`ceil(time / step_size)` steps (last shortened to end at
+            :obj:`time`), matching :obj:`torchdiffeq` fixed-grid methods
+            (:obj:`options["step_size"]`) and giving identical forward passes
+            with and without :obj:`adjoint=True`. Adaptive methods ignore it.
+            (default: :obj:`1.0`)
+        attention (bool, optional): If :obj:`False`, uses :obj:`edge_weight`
+            (or :obj:`1` if omitted) instead of attention; if :obj:`True`,
+            ignores sparse values and rejects :obj:`edge_weight`
+            (:obj:`ValueError`). Controls duplicate merging (see note). When
+            :obj:`False`, :obj:`heads`, :obj:`attention_channels`,
+            :obj:`normalization`, and :obj:`normalize_over` are ignored in
+            computation but validated (divisibility by :obj:`heads` checked
+            only when :obj:`True`). (default: :obj:`True`)
+        heads (int, optional): Positive number of attention heads :math:`H`.
             (default: :obj:`1`)
-        attention_channels (int, optional): Size of the query and key
-            projections, summed over all heads. Needs to be divisible by
-            :obj:`heads`. If set to :obj:`None`, will use :obj:`in_channels`.
-            Ignored if :obj:`attention=False`, but still needs to be
-            positive (the divisibility is then not checked).
-            (default: :obj:`None`)
-        normalization (str, optional): The attention normalization,
-            :obj:`"softmax"` or :obj:`"squareplus"`. As in the official
-            implementation, :obj:`"squareplus"` shifts all scores by their
-            global maximum when :obj:`batch=None`, so that the coefficients of
-            a graph depend on the other graphs of a mini-batch; passing
-            :obj:`batch` to :meth:`forward` shifts each graph's scores by its
-            own maximum instead. Ignored if :obj:`attention=False`, but still
-            needs to be one of the above. (default: :obj:`"softmax"`)
-        normalize_over (str, optional): Whether attention coefficients sum to
-            one over the incoming edges of each target node
-            (:obj:`"target"`) or over the outgoing edges of each source node
-            (:obj:`"source"`). With :obj:`"source"`, the coefficients of a
-            target node may sum to much more than one, and fixed-step
-            solvers may then require much smaller step sizes. Ignored if
-            :obj:`attention=False`, but still needs to be one of the above.
+        attention_channels (int, optional): Positive query/key projection size
+            (defaults to :obj:`in_channels`); divisible by :obj:`heads` when
+            :obj:`attention=True`. (default: :obj:`None`)
+        normalization (str, optional): :obj:`"softmax"` or :obj:`"squareplus"`
+            (see note above for :obj:`batch`). (default: :obj:`"softmax"`)
+        normalize_over (str, optional): Normalize over target incoming
+            (:obj:`"target"`) or source outgoing (:obj:`"source"`) edges.
             (default: :obj:`"target"`)
-        mean_field (bool, optional): If set to :obj:`True`, will use the
-            mean-field formulation of the official implementation.
+        mean_field (bool, optional): Use the official mean-field coupling
+            (see note). (default: :obj:`False`)
+        detach_omega (bool, optional): Detach :math:`\boldsymbol{\Omega}` from
+            autograd, as in the official code. (default: :obj:`False`)
+        add_self_loops (bool, optional): Keeps existing self-loops (after
+            duplicate merging); if :obj:`True`, adds missing ones with weight
+            :obj:`1.0` (:obj:`attention=False`) or learned attention.
+            (default: :obj:`True`)
+        adjoint (bool, optional): Backpropagate via
+            :obj:`torchdiffeq.odeint_adjoint` (memory independent of steps).
             (default: :obj:`False`)
-        detach_omega (bool, optional): If set to :obj:`True`, gradients will
-            not flow through the natural frequencies
-            :math:`\boldsymbol{\Omega}`, as in the official implementation.
-            (default: :obj:`False`)
-        add_self_loops (bool, optional): If set to :obj:`False`, will not add
-            self-loops to the input graph. Otherwise, a self-loop is added to
-            every node that does not have one yet. With
-            :obj:`attention=False`, such added self-loops are assigned an edge
-            weight of one; with attention, they receive learned attention
-            coefficients like all other edges. (default: :obj:`True`)
-        adjoint (bool, optional): If set to :obj:`True`, will backpropagate
-            via the adjoint method of :obj:`torchdiffeq.odeint_adjoint`,
-            which uses memory independent of the number of solver steps.
-            (default: :obj:`False`)
-        solver_kwargs (Dict[str, Any], optional): Additional arguments passed
-            to :obj:`torchdiffeq.odeint` or :obj:`torchdiffeq.odeint_adjoint`,
-            *e.g.*, :obj:`rtol`, :obj:`atol` or :obj:`options` of adaptive
-            methods. For :obj:`"euler"` and :obj:`"rk4"`, only the backward
-            options of the adjoint method (:obj:`adjoint_rtol`,
-            :obj:`adjoint_atol`, :obj:`adjoint_method` and
-            :obj:`adjoint_options`) are accepted, and other options raise a
-            :obj:`ValueError`. Fixed-grid methods take their step size from
-            :obj:`step_size`, and :obj:`options["step_size"]` raises a
-            :obj:`ValueError`. Of the other fixed-grid methods, only
-            :obj:`"implicit_adams"` and :obj:`"fixed_adams"` use :obj:`rtol`
-            and :obj:`atol`, which :obj:`torchdiffeq` ignores otherwise. The
-            backward options take effect only with :obj:`adjoint=True`, and
-            are dropped otherwise, since there is no adjoint backward pass
-            then. :obj:`func`, :obj:`y0`, :obj:`t`, :obj:`method` and
-            :obj:`adjoint_params` are set by the operator and cannot be
-            passed. (default: :obj:`None`)
-        **kwargs (optional): Additional arguments of
-            :class:`torch_geometric.nn.conv.MessagePassing`. :obj:`aggr`
-            must be :obj:`"add"` (default), :obj:`"sum"` or a
-            :class:`~torch_geometric.nn.aggr.SumAggregation` module,
-            :obj:`node_dim` must be :obj:`0` (default) and
-            :obj:`decomposed_layers` must be :obj:`1` (default); other values
-            raise a :obj:`ValueError`. :obj:`flow="target_to_source"` reverses
-            the direction of edge indices, and raises a :obj:`ValueError` in
-            :meth:`forward` for sparse adjacency matrices, which need to be
-            transposed instead.
+        solver_kwargs (Dict[str, Any], optional): Extra :obj:`torchdiffeq`
+            args (*e.g.*, :obj:`rtol`, :obj:`atol`, :obj:`options`).
+            :obj:`"euler"`/:obj:`"rk4"` accept only :obj:`adjoint_rtol`,
+            :obj:`adjoint_atol`, :obj:`adjoint_method`, :obj:`adjoint_options`
+            (else :obj:`ValueError`); backward keys apply only with
+            :obj:`adjoint=True` and are dropped otherwise. Fixed-grid methods
+            reject :obj:`options["step_size"]` (:obj:`ValueError`); among
+            other fixed-grid methods, only :obj:`"implicit_adams"` and
+            :obj:`"fixed_adams"` use :obj:`rtol`/:obj:`atol` (ignored
+            otherwise). :obj:`func`, :obj:`y0`, :obj:`t`, :obj:`method`,
+            :obj:`adjoint_params` are reserved. (default: :obj:`None`)
+        **kwargs (optional): :class:`torch_geometric.nn.conv.MessagePassing`
+            args: :obj:`aggr` in :obj:`"add"` (default), :obj:`"sum"`, or
+            :class:`~torch_geometric.nn.aggr.SumAggregation`,
+            :obj:`node_dim=0` (default), :obj:`decomposed_layers=1` (default;
+            others raise :obj:`ValueError`); :obj:`flow="target_to_source"`
+            reverses :obj:`edge_index` and raises :obj:`ValueError` in
+            :meth:`forward` for sparse inputs (transpose instead).
 
     Shapes:
         - **input:**
@@ -485,18 +432,14 @@ class KuramotoConv(MessagePassing):
           edge weights :math:`(|\mathcal{E}|)` *(optional)*,
           batch indices :math:`(|\mathcal{V}|)` *(optional)*,
           natural frequencies :math:`(|\mathcal{V}|, F)` *(optional)*
-        - **output:** node features :math:`(|\mathcal{V}|, F)`.
-          If :obj:`return_attention_weights=True` for edge indices, then
-          :math:`((|\mathcal{V}|, F), ((2, |\mathcal{E}'|),
-          (|\mathcal{E}'|)))`, where :math:`\mathcal{E}'` denotes the edges
-          after merging duplicates and adding self-loops. For a
-          :class:`torch.sparse.Tensor`, then :math:`((|\mathcal{V}|, F),
-          ((|\mathcal{V}|, |\mathcal{V}|), (|\mathcal{E}'|)))`, *i.e.*, a
-          sparse matrix in the layout of the input holding the coefficients,
-          and the coefficients. For a :class:`torch_sparse.SparseTensor`,
-          then :math:`((|\mathcal{V}|, F), (|\mathcal{V}|, |\mathcal{V}|))`,
-          *i.e.*, a :class:`torch_sparse.SparseTensor` holding the
-          coefficients.
+        - **output:** node features :math:`(|\mathcal{V}|, F)`; with
+          :obj:`return_attention_weights=True`, a tuple with
+          :math:`((2, |\mathcal{E}'|), (|\mathcal{E}'|))` (edge indices),
+          :math:`((|\mathcal{V}|, |\mathcal{V}|), (|\mathcal{E}'|))`
+          (:class:`torch.sparse.Tensor`), or
+          :math:`(|\mathcal{V}|, |\mathcal{V}|)`
+          (:class:`torch_sparse.SparseTensor`), where :math:`\mathcal{E}'` are
+          merged edges with any added self-loops (see :meth:`forward`).
     """
     def __init__(
         self,
@@ -664,9 +607,6 @@ class KuramotoConv(MessagePassing):
         to :obj:`self.time` and returns the final phases
         :math:`\mathbf{X}(T)`.
 
-        The coupling coefficients :math:`a_{i,j}` are computed once, before
-        integration, and are kept fixed for all solver steps.
-
         Args:
             x (torch.Tensor): The initial phases :math:`\mathbf{X}(0)` of
                 shape :obj:`[num_nodes, in_channels]`.
@@ -685,10 +625,12 @@ class KuramotoConv(MessagePassing):
                 edge weights as values. (default: :obj:`None`)
             batch (torch.Tensor, optional): The graph of each node in a
                 mini-batch, of shape :obj:`[num_nodes]`. Only affects
-                :obj:`normalization="squareplus"`, whose scores are then
-                shifted per graph so that graphs do not influence each other.
-                If :obj:`None`, all nodes form one graph as in the official
-                implementation. (default: :obj:`None`)
+                :obj:`normalization="squareplus"`, shifting each graph's
+                scores by its own maximum so attention coefficients do not
+                depend on other graphs (see the class docstring for mini-batch
+                behavior with fixed-step vs. adaptive solvers). If :obj:`None`,
+                all nodes form one graph as in the official implementation.
+                (default: :obj:`None`)
             omega (torch.Tensor, optional): Keyword-only natural frequencies
                 :math:`\boldsymbol{\Omega}`, with the shape of :obj:`x`
                 (cast to the dtype of :obj:`x`, like :obj:`edge_weight`).
@@ -699,10 +641,11 @@ class KuramotoConv(MessagePassing):
                 :obj:`True`, will additionally return the attention
                 coefficients :math:`a_{i,j}` (averaged over heads) of all
                 edges that couple the oscillators, *i.e.*, after merging
-                duplicate edges and adding self-loops. For edge indices
-                (including :class:`~torch_geometric.EdgeIndex`), they are
-                returned as a tuple :obj:`(edge_index, attention_weights)` of
-                shapes :obj:`[2, num_edges]` and :obj:`[num_edges]`. For a
+                duplicate edges and adding missing self-loops (when
+                :obj:`add_self_loops=True`). For edge indices (including
+                :class:`~torch_geometric.EdgeIndex`), they are returned as a
+                tuple :obj:`(edge_index, attention_weights)` of shapes
+                :obj:`[2, num_edges]` and :obj:`[num_edges]`. For a
                 :class:`torch.sparse.Tensor`, they are returned as a tuple
                 :obj:`(adj_t, attention_weights)`, where :obj:`adj_t` is a
                 sparse matrix in the layout of the input (COO, CSR or CSC)
@@ -743,7 +686,9 @@ class KuramotoConv(MessagePassing):
                 :obj:`attention=False`.
             ImportError: If :obj:`torchdiffeq` is needed but not installed
                 (usually raised at construction already).
-            NotImplementedError: If :obj:`self.explain` is :obj:`True`.
+            NotImplementedError: If :obj:`self.explain` is :obj:`True` (not
+                supported because edges are merged and reordered before message
+                passing).
         """
         if self.explain:
             raise NotImplementedError(
