@@ -346,6 +346,42 @@ def test_kuramoto_conv_edge_weight_dtype():
         assert torch.allclose(out_st, expected, atol=1e-12)
 
 
+def test_kuramoto_conv_edge_weight_dtype_duplicates():
+    # Edge weights are cast to the dtype of `x` before duplicate edges are
+    # merged, such that duplicate weights are summed in that dtype:
+    x = torch.tensor([[0.0], [1.0]], dtype=torch.double)
+    edge_index = torch.tensor([[0, 0, 1], [1, 1, 0]])
+    conv = KuramotoConv(1, attention=False, add_self_loops=False)
+
+    # Duplicate `torch.bool` weights sum to two instead of `True`:
+    expected = conv(x, edge_index, torch.ones(3, dtype=torch.double))
+    out = conv(x, edge_index, torch.ones(3, dtype=torch.bool))
+    assert torch.allclose(out, expected, rtol=0, atol=1e-12)
+    out = conv(x.float(), edge_index, torch.ones(3, dtype=torch.bool))
+    expected_f32 = conv(x.float(), edge_index, torch.ones(3))
+    assert torch.allclose(out, expected_f32, rtol=0, atol=1e-6)
+    assert torch.allclose(out.double(), expected, atol=1e-6)
+
+    # `2048 + 1` is not representable in float16, but it is in float64:
+    edge_index = torch.tensor([[0, 0], [1, 1]])
+    weight = torch.tensor([2048.0, 1.0], dtype=torch.float16)
+    conv = KuramotoConv(1, time=1e-3, step_size=1e-3, attention=False,
+                        add_self_loops=False)
+    expected = conv(x, edge_index, weight.double())
+    out = conv(x, edge_index, weight)
+    assert torch.allclose(out, expected, rtol=0, atol=1e-12)
+
+    # The cast keeps the edge weights in the autograd graph:
+    weight_f64 = weight.double().requires_grad_()
+    weight_f32 = weight.float().requires_grad_()
+    grad_f64, = torch.autograd.grad(
+        conv(x, edge_index, weight_f64).sum(), weight_f64)
+    grad_f32, = torch.autograd.grad(
+        conv(x, edge_index, weight_f32).sum(), weight_f32)
+    assert grad_f32.dtype == torch.float32
+    assert torch.allclose(grad_f32.double(), grad_f64, atol=1e-6)
+
+
 @pytest.mark.parametrize('attention', [True, False])
 def test_kuramoto_conv_omega_dtype(attention):
     # A float64 `omega` is cast to the dtype of float32 `x`, like edge weights,
@@ -1038,25 +1074,52 @@ def test_kuramoto_conv_adjoint_empty_graph():
     assert torch.allclose(grad2, grad1, atol=1e-6)
     assert torch.allclose(grad2, torch.full_like(x, 2.0), atol=1e-6)
 
+    # Without edges, the attention parameters get zero gradients (rather than
+    # none) with and without the adjoint method, also if `x` does not require
+    # gradients:
+    for requires_grad in [False, True]:
+        for conv in [conv1, conv2]:
+            conv.zero_grad(set_to_none=True)
+            x_ = x.detach().requires_grad_(requires_grad)
+            conv(x_, edge_index).sum().backward()
+            for param in conv.parameters():
+                assert param.grad is not None
+                assert torch.all(param.grad == 0)
+
+    # The same holds for edge weights that require gradients:
+    for adjoint in [False, True]:
+        conv = KuramotoConv(8, time=1.0, method='rk4', step_size=0.5,
+                            attention=False, add_self_loops=False,
+                            adjoint=adjoint)
+        edge_weight = torch.empty(0, requires_grad=True)
+        out = conv(x.detach(), edge_index, edge_weight)
+        grad, = torch.autograd.grad(out.sum(), edge_weight)
+        assert torch.equal(grad, torch.zeros(0))
+
 
 def check_zero_nodes(conv):
     # Edge indices and empty sparse matrices on a graph without nodes give an
     # empty output of the dtype of `x`, through which autograd still works:
     empty_index = torch.empty(2, 0, dtype=torch.long)
     for layout in [None, torch.sparse_coo, torch.sparse_csr]:
-        if layout is None:
-            adj = empty_index
-        elif layout == torch.sparse_coo:
-            adj = torch.sparse_coo_tensor(empty_index, torch.empty(0), (0, 0))
-        else:
-            adj = torch.sparse_csr_tensor(torch.zeros(1, dtype=torch.long),
-                                          torch.empty(0, dtype=torch.long),
-                                          torch.empty(0), size=(0, 0))
-
         for dtype in [torch.float, torch.double]:
+            # Without attention, (empty) edge weights or sparse values that
+            # require gradients are kept in the autograd graph as well:
+            value = torch.empty(0, requires_grad=not conv.attention)
+            edge_weight = None
+            if layout is None:
+                adj = empty_index
+                edge_weight = None if conv.attention else value
+            elif layout == torch.sparse_coo:
+                adj = torch.sparse_coo_tensor(empty_index, value, (0, 0))
+            else:
+                adj = torch.sparse_csr_tensor(torch.zeros(1, dtype=torch.long),
+                                              torch.empty(0, dtype=torch.long),
+                                              value, size=(0, 0))
+
             conv = copy.deepcopy(conv).to(dtype)
             x = torch.randn(0, 8, dtype=dtype, requires_grad=True)
-            out = conv(x, adj)
+            out = conv(x, adj, edge_weight)
             assert out.size() == (0, 8)
             assert out.dtype == dtype
 
@@ -1066,6 +1129,9 @@ def check_zero_nodes(conv):
             for param in conv.parameters():
                 assert param.grad is not None
                 assert torch.all(param.grad == 0)
+            if not conv.attention:
+                assert value.grad is not None
+                assert torch.equal(value.grad, torch.zeros(0))
 
     # Edges on a graph without nodes are rejected:
     with pytest.raises(ValueError, match="must be empty for a graph"):

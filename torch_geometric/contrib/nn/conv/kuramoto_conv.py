@@ -822,7 +822,8 @@ class KuramotoConv(MessagePassing):
             # There is nothing to integrate, and the adaptive solvers and the
             # adjoint method of `torchdiffeq` would divide by `x.numel() == 0`
             # in their error norms. The (empty) uncoupled solution keeps the
-            # output connected to `x` and `omega` for autograd:
+            # output connected to `x` and `omega` for autograd (and to the
+            # attention parameters or edge weights via the terms below):
             if not is_sparse and edge_index.size(1) > 0:
                 raise ValueError(f"'edge_index' must be empty for a graph "
                                  f"without nodes (got {edge_index.size(1)} "
@@ -836,6 +837,10 @@ class KuramotoConv(MessagePassing):
                 # checks the dtype of `x` against them:
                 zero = (self.lin_query(x).sum() + self.lin_key(x).sum()) * 0.0
                 out, alpha = out + zero, alpha + zero
+            elif edge_weight is not None:
+                # Gives (empty) edge weights or sparse values that require
+                # gradients a zero gradient instead of none:
+                out = out + edge_weight.to(x.dtype).sum() * 0.0
             if return_attention_weights:
                 edge_index = torch.empty(2, 0, dtype=torch.long,
                                          device=x.device)
@@ -857,6 +862,10 @@ class KuramotoConv(MessagePassing):
             edge_weight = None
         elif edge_weight is None:  # Each copy of an edge counts once.
             edge_weight = x.new_ones(edge_index.size(1))
+        else:
+            # Cast before merging duplicates, which are summed in the dtype
+            # of `edge_weight` (*e.g.*, as a logical OR for `torch.bool`):
+            edge_weight = edge_weight.to(x.dtype)
 
         # Merge duplicate edges, such that all input formats agree (sparse
         # COO inputs are coalesced, while edge lists and CSR matrices may
@@ -884,7 +893,7 @@ class KuramotoConv(MessagePassing):
                                       batch=batch)
         else:
             assert edge_weight is not None
-            alpha = edge_weight.to(x.dtype)
+            alpha = edge_weight
 
         adj: Adj = edge_index
         edge_weight = alpha
@@ -932,6 +941,12 @@ class KuramotoConv(MessagePassing):
         adjoint_params = tuple(t for t in (alpha, omega)
                                if t.requires_grad and t.numel() > 0)
         out = self._integrate(vector_field, x, adjoint_params)
+        if self.adjoint and alpha.requires_grad and alpha.numel() == 0:
+            # `adjoint_params` excludes empty tensors, which `torchdiffeq`
+            # does not support. On graphs without edges, this gives the
+            # attention parameters (or edge weights) zero gradients instead
+            # of none, as without the adjoint method:
+            out = out + (alpha.sum() * 0.0).to(out.dtype)
         if return_attention_weights:
             return out, self._attention_weights(
                 edge_index,
