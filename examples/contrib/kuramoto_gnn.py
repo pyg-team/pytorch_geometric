@@ -63,9 +63,10 @@ parser.add_argument(
     help="Use a sparse adjacency matrix of this backend: 'torch' (native "
     "PyTorch CSR, as --sparse) or 'torch_sparse' (a torch_sparse "
     'SparseTensor; requires the torch_sparse package)')
-parser.add_argument('--checkpoint', type=str, default=None,
-                    help='Save the weights of the best validation epoch and '
-                    'the configuration to this path')
+parser.add_argument(
+    '--checkpoint', type=str, default=None,
+    help='Save the weights of the best validation epoch and '
+    'the configuration to this path')
 parser.add_argument('--wandb', action='store_true', help='Track experiment')
 args = parser.parse_args()
 if args.epochs <= 0:

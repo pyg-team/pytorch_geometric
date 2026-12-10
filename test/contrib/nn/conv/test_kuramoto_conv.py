@@ -597,7 +597,8 @@ def test_kuramoto_conv_target_to_source(attention):
     conv1 = KuramotoConv(3, time=1.0, step_size=0.25, heads=1,
                          attention=attention).double()
     conv2 = KuramotoConv(3, time=1.0, step_size=0.25, heads=1,
-                         attention=attention, flow='target_to_source').double()
+                         attention=attention,
+                         flow='target_to_source').double()
     conv2.load_state_dict(conv1.state_dict())
 
     expected = conv1(x, edge_index.flip([0]), weight, omega=omega)
@@ -658,9 +659,9 @@ def test_kuramoto_conv_return_attention_weights(normalization):
         # coefficients as values in the order of the matrix:
         index_t = edge_index.flip([0])
         for layout, to_sparse in [
-                (torch.sparse_coo, to_torch_coo_tensor),
-                (torch.sparse_csr, to_torch_csr_tensor),
-                (torch.sparse_csc, to_torch_csc_tensor),
+            (torch.sparse_coo, to_torch_coo_tensor),
+            (torch.sparse_csr, to_torch_csr_tensor),
+            (torch.sparse_csc, to_torch_csc_tensor),
         ]:
             adj = to_sparse(index_t, size=(6, 6))
             out, (adj_t, alpha) = conv(x, adj, return_attention_weights=True)
@@ -836,8 +837,7 @@ def test_kuramoto_conv_zero_nodes(method, attention):
 def test_kuramoto_conv_zero_nodes_torchdiffeq(method, adjoint, attention):
     # Adaptive solvers and the adjoint method would divide by zero in their
     # error norms:
-    conv = KuramotoConv(8, method=method, adjoint=adjoint,
-                        attention=attention)
+    conv = KuramotoConv(8, method=method, adjoint=adjoint, attention=attention)
     check_zero_nodes(conv)
 
 
@@ -1228,8 +1228,7 @@ def test_kuramoto_conv_gradcheck_attention(normalization, normalize_over):
     names = [name for name, _ in conv.named_parameters()]
 
     def func(x, *params):
-        return functional_call(conv, dict(zip(names, params)),
-                               (x, edge_index))
+        return functional_call(conv, dict(zip(names, params)), (x, edge_index))
 
     inputs = [x.clone().requires_grad_()]
     inputs += [p.detach().clone().requires_grad_() for p in conv.parameters()]

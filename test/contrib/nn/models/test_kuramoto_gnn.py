@@ -188,9 +188,8 @@ def test_kuramoto_gnn_checkpoint():
     # same configuration:
     x = torch.randn(6, 8)
     edge_index = torch.tensor([[0, 1, 2, 3, 4, 5], [1, 2, 3, 4, 5, 0]])
-    config = dict(in_channels=-1, hidden_channels=16, out_channels=3,
-                  time=1.5, step_size=0.5, heads=2, act='prelu',
-                  dropout=0.5)
+    config = dict(in_channels=-1, hidden_channels=16, out_channels=3, time=1.5,
+                  step_size=0.5, heads=2, act='prelu', dropout=0.5)
 
     model = KuramotoGNN(**config)
     model(x, edge_index)  # Initializes the lazy encoder.

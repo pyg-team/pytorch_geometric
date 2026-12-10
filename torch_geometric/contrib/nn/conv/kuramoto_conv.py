@@ -505,6 +505,8 @@ class KuramotoConv(MessagePassing):
         if self.lin_key is not None:
             self.lin_key.reset_parameters()
 
+    # The overloads follow `GATConv`, whose signatures TorchScript needs;
+    # `bool = None` and `NoneType` (`Optional[Tensor]`) are its convention.
     @overload
     def forward(
         self,
@@ -525,7 +527,7 @@ class KuramotoConv(MessagePassing):
         edge_weight: OptTensor = None,
         omega: OptTensor = None,
         batch: OptTensor = None,
-        return_attention_weights: bool = None,
+        return_attention_weights: bool = None,  # type: ignore[assignment]
     ) -> Tuple[Tensor, Tuple[Tensor, Tensor]]:
         pass
 
@@ -537,11 +539,11 @@ class KuramotoConv(MessagePassing):
         edge_weight: OptTensor = None,
         omega: OptTensor = None,
         batch: OptTensor = None,
-        return_attention_weights: bool = None,
+        return_attention_weights: bool = None,  # type: ignore[assignment]
     ) -> Tuple[Tensor, SparseTensor]:
         pass
 
-    def forward(  # noqa: F811
+    def forward(  # type: ignore[misc] # noqa: F811
         self,
         x: Tensor,
         edge_index: Adj,
@@ -717,9 +719,9 @@ class KuramotoConv(MessagePassing):
             if return_attention_weights:
                 edge_index = torch.empty(2, 0, dtype=torch.long,
                                          device=x.device)
-                return out, self._attention_weights(
-                    edge_index, x.new_empty(0), num_nodes, layout,
-                    is_sparse_tensor)
+                return out, self._attention_weights(edge_index, x.new_empty(0),
+                                                    num_nodes, layout,
+                                                    is_sparse_tensor)
             return out
 
         if use_attention:  # Values of sparse inputs are ignored.
@@ -979,8 +981,8 @@ class KuramotoConv(MessagePassing):
                 kwargs.pop(key, None)
 
         if self.method in FIXED_GRID_METHODS:
-            kwargs['options'] = dict(kwargs.get('options') or {},
-                                     step_size=self.step_size)
+            kwargs['options'] = dict(
+                kwargs.get('options') or {}, step_size=self.step_size)
         return kwargs
 
     # `MessagePassing` collects the arguments of `edge_update`, `message` and
@@ -1092,8 +1094,7 @@ class KuramotoConv(MessagePassing):
         # Further options are only shown if they differ from their defaults:
         defaults = dict(step_size=1.0, normalization='softmax',
                         normalize_over='target', mean_field=False,
-                        detach_omega=False, add_self_loops=True,
-                        adjoint=False)
+                        detach_omega=False, add_self_loops=True, adjoint=False)
         for name, default in defaults.items():
             value = getattr(self, name)
             if value != default:
