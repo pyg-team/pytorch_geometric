@@ -186,9 +186,10 @@ class KuramotoConv(MessagePassing):
     built-in :obj:`"rk4"` solver, with and without attention. For these
     dtypes, attention scores and their normalization are computed in
     :obj:`float32`, so the coefficients stay finite whenever the query and
-    key projections are finite. :obj:`torchdiffeq` solvers (*e.g.*,
-    :obj:`"dopri5"`) and :obj:`adjoint=True` are not tested in reduced
-    precision; use :obj:`float32` for them, since the time grid
+    key projections are finite (under :obj:`torch.autocast`, the
+    coefficients also stay :obj:`float32`). :obj:`torchdiffeq` solvers
+    (*e.g.*, :obj:`"dopri5"`) and :obj:`adjoint=True` are not tested in
+    reduced precision; use :obj:`float32` for them, since the time grid
     :obj:`[0, time]` has the dtype of :obj:`x` (in :obj:`float16`, *e.g.*,
     :obj:`1e-8` rounds to zero).
 
@@ -1184,17 +1185,18 @@ class KuramotoConv(MessagePassing):
         :obj:`normalization="squareplus"`. It may be :obj:`None`, but needs to
         be passed to :meth:`edge_updater` explicitly. For half-precision
         inputs, scores, normalization and head averaging run in :obj:`float32`
-        before casting back (staying :obj:`float32` under CUDA
-        :obj:`torch.autocast`), so coefficients stay finite as long as
-        :obj:`query_i` and :obj:`key_j` are finite.
+        before casting back (staying :obj:`float32` under
+        :obj:`torch.autocast` on any device), so coefficients stay finite as
+        long as :obj:`query_i` and :obj:`key_j` are finite.
 
         Returns:
             torch.Tensor: The coefficients of shape :obj:`[num_edges]`.
         """
         dtype = torch.promote_types(query_i.dtype, key_j.dtype)
         is_half = dtype in (torch.float16, torch.bfloat16)
-        cast_back = is_half and not (query_i.is_cuda
-                                     and torch.is_autocast_enabled('cuda'))
+        # Under `torch.autocast`, coefficients stay in float32 on any device:
+        cast_back = is_half and not torch.is_autocast_enabled(
+            query_i.device.type)
         if is_half:
             query_i = query_i.float()
             key_j = key_j.float()

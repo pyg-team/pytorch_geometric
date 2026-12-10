@@ -1894,6 +1894,11 @@ def test_kuramoto_conv_autocast(device, attention, normalization):
     with torch.autocast(device.type, dtype=amp_dtype):
         out = conv(x, ei, ew, omega=omega)
         loss = out.sin().sum()
+        if attention:
+            # Coefficients stay float32 under autocast on every device:
+            _, (_, alpha) = conv(x, ei, omega=omega,
+                                 return_attention_weights=True)
+            assert alpha.dtype == torch.float32
     inputs = [x, omega] + ([] if attention else [ew]) + list(conv.parameters())
     grads = torch.autograd.grad(loss, inputs)
     torch.testing.assert_close(out.cpu().double(), ref_out, rtol=2e-2,
@@ -1924,21 +1929,26 @@ def _set_overflow_attention_weights(conv):
         conv.lin_key.bias.zero_()
 
 
+@withDevice
 @pytest.mark.parametrize('dtype,tol', [
     (torch.bfloat16, 5e-2),
     (torch.float16, 5e-3),
 ])
 @pytest.mark.parametrize('normalization', ['softmax', 'squareplus'])
 @pytest.mark.parametrize('normalize_over', ['target', 'source'])
-def test_kuramoto_conv_attention_overflow(dtype, tol, normalization,
+def test_kuramoto_conv_attention_overflow(device, dtype, tol, normalization,
                                           normalize_over):
+    if (dtype == torch.bfloat16 and device.type == 'cuda'
+            and not torch.cuda.is_bf16_supported()):
+        pytest.skip('bfloat16 is not supported on this CUDA device')
     # Query/key entries of +-200 across 4 channels per head give dot products
     # of +-160,000, which overflow float16 before normalization unless scores
     # are computed in float32:
     x, edge_index = _overflow_attention_inputs(dtype)
+    x, edge_index = x.to(device), edge_index.to(device)
     conv = KuramotoConv(4, coupling=0.8, time=1.0, step_size=0.5, heads=2,
                         attention_channels=8, normalization=normalization,
-                        normalize_over=normalize_over).to(dtype)
+                        normalize_over=normalize_over).to(device, dtype)
     _set_overflow_attention_weights(conv)
 
     conv32 = copy.deepcopy(conv).float()
