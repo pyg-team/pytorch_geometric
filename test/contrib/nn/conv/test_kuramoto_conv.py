@@ -1881,17 +1881,20 @@ def test_kuramoto_conv_edge_order_invariance(attention, normalization,
 @pytest.mark.parametrize('normalization', ['softmax', 'squareplus'])
 def test_kuramoto_conv_pyg_batch(normalization):
     torch.manual_seed(0)
+    # In float64, the batched and the per-graph gradients agree up to
+    # rounding (in float32, their different summation orders differ by up
+    # to ~1e-5 relative):
     data_list = [
-        Data(x=torch.randn(4, 8), edge_index=torch.tensor([[0, 1, 2, 3, 0],
-                                                           [1, 2, 3, 0, 2]])),
-        Data(x=torch.randn(3, 8),
+        Data(x=torch.randn(4, 8, dtype=torch.double),
+             edge_index=torch.tensor([[0, 1, 2, 3, 0], [1, 2, 3, 0, 2]])),
+        Data(x=torch.randn(3, 8, dtype=torch.double),
              edge_index=torch.empty(2, 0, dtype=torch.long)),
-        Data(x=torch.randn(5, 8) * 10.0,
+        Data(x=torch.randn(5, 8, dtype=torch.double) * 10.0,
              edge_index=torch.tensor([[0, 1, 2, 3, 4, 1], [1, 2, 3, 4, 0,
                                                            3]])),
     ]
     conv = KuramotoConv(8, time=1.0, step_size=0.5, heads=2,
-                        normalization=normalization)
+                        normalization=normalization).double()
 
     per_out, per_grads = [], []
     for d in data_list:
