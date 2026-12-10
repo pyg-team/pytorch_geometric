@@ -5,6 +5,8 @@ import pytest
 import torch
 
 from torch_geometric.contrib.nn.models import KuramotoGNN
+from torch_geometric.data import Batch, Data
+from torch_geometric.loader import DataLoader
 from torch_geometric.utils import to_torch_csc_tensor
 
 
@@ -208,3 +210,55 @@ def test_kuramoto_gnn_checkpoint():
     loaded.eval()
     assert loaded.in_channels == 8
     assert torch.equal(loaded(x, edge_index), expected)
+
+
+def test_kuramoto_gnn_act_none():
+    x = torch.randn(6, 16)
+    edge_index = torch.tensor([[0, 1, 2, 3, 4], [1, 2, 3, 4, 5]])
+
+    model = KuramotoGNN(16, 8, 3, act=None)
+    assert model.act is None
+    out = model(x, edge_index)
+    assert out.size() == (6, 3)
+    out.sum().backward()
+    for param in model.parameters():
+        assert param.grad is not None
+
+
+@pytest.mark.parametrize('normalization', ['softmax', 'squareplus'])
+def test_kuramoto_gnn_pyg_batch(normalization):
+    torch.manual_seed(0)
+    data_list = [
+        Data(x=torch.randn(4, 16), edge_index=torch.tensor([[0, 1, 2, 3, 0],
+                                                            [1, 2, 3, 0, 2]])),
+        Data(x=torch.randn(3, 16),
+             edge_index=torch.empty(2, 0, dtype=torch.long)),
+        Data(x=torch.randn(5, 16) * 10.0,
+             edge_index=torch.tensor([[0, 1, 2, 3, 4, 1], [1, 2, 3, 4, 0,
+                                                           3]])),
+    ]
+    model = KuramotoGNN(16, 8, 3, time=1.0, step_size=0.5, heads=2,
+                        normalization=normalization)
+    model.eval()
+
+    per_out, per_grads = [], []
+    for d in data_list:
+        model.zero_grad()
+        out_i = model(d.x, d.edge_index)
+        out_i.square().sum().backward()
+        per_out.append(out_i.detach())
+        per_grads.append([p.grad.detach().clone() for p in model.parameters()])
+    expected_out = torch.cat(per_out, dim=0)
+    expected_grads = [sum(gs) for gs in zip(*per_grads)]
+
+    for batch in [
+            Batch.from_data_list(data_list),
+            next(iter(DataLoader(data_list, batch_size=len(data_list)))),
+    ]:
+        model.zero_grad()
+        out = model(batch.x, batch.edge_index, batch=batch.batch)
+        out.square().sum().backward()
+        torch.testing.assert_close(out, expected_out, rtol=1e-5, atol=1e-6)
+        for p, expected_g in zip(model.parameters(), expected_grads):
+            torch.testing.assert_close(p.grad, expected_g, rtol=1e-5,
+                                       atol=1e-6)

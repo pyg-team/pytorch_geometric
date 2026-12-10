@@ -9,9 +9,12 @@ import torch_geometric.typing
 from torch_geometric import EdgeIndex
 from torch_geometric.contrib.nn.conv import KuramotoConv
 from torch_geometric.contrib.nn.conv.kuramoto_conv import _squareplus
+from torch_geometric.data import Batch, Data
 from torch_geometric.index import index2ptr
+from torch_geometric.loader import DataLoader
 from torch_geometric.nn.aggr import MeanAggregation, SumAggregation
 from torch_geometric.testing import (
+    has_package,
     onlyFullTest,
     onlyLinux,
     withDevice,
@@ -137,17 +140,88 @@ def test_squareplus_batch(shape):
     assert torch.isfinite(grad1).all() and torch.isfinite(grad2).all()
 
 
-@pytest.mark.parametrize('gap', [1e4, 1e20])
-def test_squareplus_large_score_gap(gap):
-    # Scores far below the global maximum keep their relative weights. The
-    # direct formula cancels to zero for `gap=1e4` and overflows for `1e20`:
-    src = torch.tensor([0.0, -gap, -gap], requires_grad=True)
-    index = torch.tensor([0, 1, 1])
+@pytest.mark.parametrize('dtype,gap', [
+    (torch.float16, 1e4),
+    (torch.float16, 2e4),
+    (torch.float16, 4e4),
+    (torch.float16, 6e4),
+    (torch.bfloat16, 1e4),
+    (torch.bfloat16, 2e4),
+    (torch.bfloat16, 4e4),
+    (torch.bfloat16, 6e4),
+    (torch.bfloat16, 1e38),
+    (torch.float32, 1e4),
+    (torch.float32, 1e20),
+    (torch.float32, 1e38),
+    (torch.float64, 1e4),
+    (torch.float64, 1e20),
+    (torch.float64, 1e38),
+    (torch.float64, 1e300),
+])
+def test_squareplus_large_score_gap(dtype, gap):
+    # Coefficients remain positive and sum to one per group across half,
+    # single and double precision even for extreme score gaps.
+    atol = 1e-2 if dtype == torch.bfloat16 else (
+        1e-3 if dtype == torch.float16 else 1e-6)
+    src = torch.tensor([0.0, -gap, -gap, -gap], dtype=dtype,
+                       requires_grad=True)
+    index = torch.tensor([0, 1, 1, 1])
     out = _squareplus(src, index)
-    assert torch.allclose(out, torch.tensor([1.0, 0.5, 0.5]))
+    assert out.dtype == dtype
+    assert (out > 0).all()
+    expected = torch.tensor([1.0, 1.0 / 3, 1.0 / 3, 1.0 / 3], dtype=dtype)
+    torch.testing.assert_close(out, expected, rtol=atol, atol=atol)
 
-    grad, = torch.autograd.grad((out * torch.tensor([1., 2., 3.])).sum(), src)
-    assert torch.isfinite(grad).all()
+    weights = torch.tensor([1.0, 2.0, 3.0, 4.0], dtype=dtype)
+    grad, = torch.autograd.grad((out * weights).sum(), src)
+    assert grad.dtype == dtype and torch.isfinite(grad).all()
+
+    # Two singleton groups and a mixed group with extreme gap both stay valid:
+    for pair_index in ([0, 1], [0, 0]):
+        src2 = torch.tensor([0.0, -gap], dtype=dtype, requires_grad=True)
+        out2 = _squareplus(src2, torch.tensor(pair_index))
+        assert out2.dtype == dtype and (out2 > 0).all()
+        if pair_index == [0, 1]:
+            torch.testing.assert_close(out2, torch.ones(2, dtype=dtype),
+                                       rtol=atol, atol=atol)
+        else:
+            torch.testing.assert_close(out2.sum(),
+                                       torch.tensor(1.0, dtype=dtype),
+                                       rtol=atol, atol=atol)
+        grad2, = torch.autograd.grad(
+            (out2 * torch.tensor([1.0, 2.0], dtype=dtype)).sum(), src2)
+        assert torch.isfinite(grad2).all()
+
+
+@pytest.mark.parametrize('use_batch', [False, True])
+@pytest.mark.parametrize('dtype,tol', [
+    (torch.float16, 1e-2),
+    (torch.bfloat16, 2e-2),
+    (torch.float32, 1e-5),
+    (torch.float64, 1e-12),
+])
+def test_squareplus_dtype_and_grad(dtype, tol, use_batch):
+    torch.manual_seed(0)
+    src64 = torch.randn(10, 3, dtype=torch.float64, requires_grad=True)
+    index = torch.tensor([0, 0, 1, 1, 1, 2, 2, 3, 3, 3])
+    batch = torch.tensor([0, 0, 0, 0, 0, 1, 1, 1, 1, 1]) if use_batch else None
+    w64 = torch.randn(10, 3, dtype=torch.float64)
+
+    out64 = _squareplus(src64, index, batch=batch)
+    grad64, = torch.autograd.grad((out64 * w64).sum(), src64)
+
+    src = src64.detach().to(dtype).requires_grad_()
+    out = _squareplus(src, index, batch=batch)
+    assert out.dtype == dtype
+    assert (out > 0).all()
+    out_sum = torch.zeros(4, 3, dtype=dtype).index_add(0, index, out)
+    torch.testing.assert_close(out_sum, torch.ones(4, 3, dtype=dtype),
+                               rtol=tol, atol=tol)
+    torch.testing.assert_close(out.double(), out64, rtol=tol, atol=tol)
+
+    grad, = torch.autograd.grad((out * w64.to(dtype)).sum(), src)
+    assert grad.dtype == dtype and torch.isfinite(grad).all()
+    torch.testing.assert_close(grad.double(), grad64, rtol=tol, atol=tol)
 
 
 def test_kuramoto_conv():
@@ -513,6 +587,8 @@ def test_kuramoto_conv_invalid_arguments():
 
     x, edge_index = get_graph()
     conv = KuramotoConv(8)
+    with pytest.raises(ValueError, match="'method' must be a string"):
+        KuramotoConv(8, method=123)
     with pytest.raises(ValueError, match=r"'batch' must have shape \[6\]"):
         conv(x, edge_index, batch=torch.zeros(5, dtype=torch.long))
     with pytest.raises(ValueError, match=r"'batch' must have shape \[6\]"):
@@ -523,6 +599,8 @@ def test_kuramoto_conv_invalid_arguments():
         conv(x, edge_index, batch=torch.zeros(6))
     with pytest.raises(ValueError, match="'batch' must be an integer tensor"):
         conv(x, edge_index, batch=torch.zeros(6, dtype=torch.bool))
+    with pytest.raises(ValueError, match="must be a floating-point tensor"):
+        conv(torch.zeros(6, 8, dtype=torch.long), edge_index)
 
 
 @pytest.mark.parametrize('attention', [True, False])
@@ -875,51 +953,106 @@ def test_kuramoto_conv_directed_graph(normalize_over, mean_field):
     assert torch.allclose(conv(x, adj), expected, atol=1e-5)
 
 
-@pytest.mark.parametrize('mean_field', [False, True])
-@pytest.mark.parametrize('attention', [True, False])
-def test_kuramoto_conv_sparse_gradients(attention, mean_field):
-    # Gradients agree for all input formats. For `torch.sparse` inputs, this
-    # requires a new sparse matrix per solver stage on PyTorch builds without
-    # MKL (*e.g.*, on Apple silicon), which cannot accumulate the sparse
-    # gradients of a sparse matrix that is used multiple times:
-    x, edge_index = get_graph()
-    conv = KuramotoConv(8, time=1.0, method='rk4', step_size=0.25, heads=2,
-                        attention=attention, mean_field=mean_field)
+def _check_sparse_gradients(attention, normalization, mean_field, adjoint,
+                            layouts):
+    torch.manual_seed(0)
+    x, omega, edge_index, edge_weight = get_weighted_directed_graph(
+        torch.float)
+    conv_ref = KuramotoConv(3, time=1.0, method='rk4', step_size=0.05, heads=2,
+                            attention_channels=4, attention=attention,
+                            normalization=normalization, mean_field=mean_field,
+                            adjoint=False)
+    conv = copy.deepcopy(conv_ref)
+    conv.adjoint = adjoint
 
-    layouts = [None, torch.sparse_csr, torch.sparse_csc, torch.sparse_coo]
-    if torch_geometric.typing.WITH_TORCH_SPARSE:
-        layouts.append('sparse_tensor')
-
-    grads = []
-    for layout in layouts:
+    def run(module, layout, use_adjoint):
+        module.adjoint = use_adjoint
         x_ = x.clone().requires_grad_()
-        edge_weight = torch.linspace(0.5, 1.5, edge_index.size(1))
-        edge_weight.requires_grad_()
-        value = None if attention else edge_weight
+        omega_ = omega.clone().requires_grad_()
+        weight_ = edge_weight.clone().requires_grad_()
+        value = None if attention else weight_
         index_t = edge_index.flip([0])
 
         if layout is None:
             adj, weight = edge_index, value
         elif layout == 'sparse_tensor':
-            adj = SparseTensor.from_edge_index(index_t, value, (6, 6))
+            adj = SparseTensor.from_edge_index(index_t, value, (5, 5))
             weight = None
         elif layout == torch.sparse_csr:
-            adj, weight = to_torch_csr_tensor(index_t, value, (6, 6)), None
+            adj, weight = to_torch_csr_tensor(index_t, value, (5, 5)), None
         elif layout == torch.sparse_csc:
-            adj, weight = to_torch_csc_tensor(index_t, value, (6, 6)), None
+            adj, weight = to_torch_csc_tensor(index_t, value, (5, 5)), None
             assert adj.layout == torch.sparse_csc
         else:
-            adj, weight = to_torch_coo_tensor(index_t, value, (6, 6)), None
-        out = conv(x_, adj, weight)
+            adj, weight = to_torch_coo_tensor(index_t, value, (5, 5)), None
+        out = module(x_, adj, weight, omega=omega_)
 
-        inputs = [x_] + list(conv.parameters())
+        inputs = [x_, omega_] + list(module.parameters())
         if not attention:
-            inputs.append(edge_weight)
-        grads.append(torch.autograd.grad(out.sin().sum(), inputs))
+            inputs.append(weight_)
+        grads = torch.autograd.grad(out.sin().sum(), inputs)
+        return out, grads
 
-    for grad in grads[1:]:
-        for actual, expected in zip(grad, grads[0]):
-            assert torch.allclose(actual, expected, atol=1e-5)
+    ref_out, ref_grads = run(conv_ref, None, False)
+    atol = 2e-5 if adjoint else 1e-5
+    for layout in layouts:
+        out, grads = run(conv, layout, adjoint)
+        assert torch.allclose(out, ref_out, atol=atol)
+        for actual, expected in zip(grads, ref_grads):
+            assert torch.allclose(actual, expected, atol=atol)
+
+
+@pytest.mark.parametrize('mean_field', [False, True])
+@pytest.mark.parametrize('attention,normalization', [
+    (True, 'softmax'),
+    (True, 'squareplus'),
+    (False, 'softmax'),
+])
+@pytest.mark.parametrize('adjoint', [
+    False,
+    pytest.param(
+        True,
+        marks=pytest.mark.skipif(
+            not has_package('torchdiffeq'),
+            reason='Package torchdiffeq not found',
+        ),
+    ),
+])
+def test_kuramoto_conv_sparse_gradients(attention, normalization, mean_field,
+                                        adjoint):
+    # Outputs and gradients (w.r.t. x, omega, parameters, and sparse edge
+    # weights) agree with the direct `edge_index` computation across native
+    # sparse layouts and adjoint differentiation. For `torch.sparse` inputs,
+    # this requires a new sparse matrix per solver stage on PyTorch builds
+    # without MKL (*e.g.*, on Apple silicon).
+    layouts = [torch.sparse_csr, torch.sparse_csc, torch.sparse_coo]
+    if adjoint:
+        layouts = [None] + layouts
+    _check_sparse_gradients(attention, normalization, mean_field, adjoint,
+                            layouts)
+
+
+@withPackage('torch_sparse')
+@pytest.mark.parametrize('mean_field', [False, True])
+@pytest.mark.parametrize('attention,normalization', [
+    (True, 'softmax'),
+    (True, 'squareplus'),
+    (False, 'softmax'),
+])
+@pytest.mark.parametrize('adjoint', [
+    False,
+    pytest.param(
+        True,
+        marks=pytest.mark.skipif(
+            not has_package('torchdiffeq'),
+            reason='Package torchdiffeq not found',
+        ),
+    ),
+])
+def test_kuramoto_conv_sparse_tensor_gradients(attention, normalization,
+                                               mean_field, adjoint):
+    _check_sparse_gradients(attention, normalization, mean_field, adjoint,
+                            ['sparse_tensor'])
 
 
 @onlyLinux
@@ -1142,6 +1275,13 @@ def test_kuramoto_conv_unknown_method():
 
 
 def test_kuramoto_conv_missing_torchdiffeq(monkeypatch):
+    x, edge_index = get_graph()
+    pre_built = None
+    if has_package('torchdiffeq'):
+        # Covers the defensive check in `_integrate` if `torchdiffeq` becomes
+        # unavailable after module construction:
+        pre_built = KuramotoConv(8, method='dopri5')
+
     # Without `torchdiffeq`, all methods other than the built-in ones (which
     # cannot be checked then) and the adjoint method fail at construction:
     monkeypatch.setitem(sys.modules, 'torchdiffeq', None)
@@ -1154,9 +1294,11 @@ def test_kuramoto_conv_missing_torchdiffeq(monkeypatch):
                  f"'{kwargs['method']}' or 'adjoint=True'")
         with pytest.raises(ImportError, match=match):
             KuramotoConv(8, **kwargs)
+    if pre_built is not None:
+        with pytest.raises(ImportError, match="requires the 'torchdiffeq'"):
+            pre_built(x, edge_index)
 
     # The built-in solvers do not need `torchdiffeq`:
-    x, edge_index = get_graph()
     for method in ['euler', 'rk4']:
         conv = KuramotoConv(8, method=method)
         assert conv(x, edge_index).size() == (6, 8)
@@ -1438,3 +1580,172 @@ def test_kuramoto_conv_device_adaptive(device, adjoint):
     actual = run_on_device(conv, device, *args)
     for a, e in zip(actual, expected):
         assert torch.allclose(a, e, atol=1e-4)
+
+
+@withDevice
+@pytest.mark.parametrize('dtype,tol', [
+    (torch.bfloat16, 5e-2),
+    (torch.float16, 5e-3),
+])
+@pytest.mark.parametrize('attention,normalization', [
+    (True, 'softmax'),
+    (True, 'squareplus'),
+    (False, 'softmax'),
+])
+def test_kuramoto_conv_reduced_precision(device, dtype, tol, attention,
+                                         normalization):
+    if (dtype == torch.bfloat16 and device.type == 'cuda'
+            and not torch.cuda.is_bf16_supported()):
+        pytest.skip('bfloat16 is not supported on this CUDA device')
+    torch.manual_seed(0)
+    x64, omega64, edge_index, ew64 = get_weighted_directed_graph(torch.double)
+    conv64 = KuramotoConv(3, coupling=0.8, time=1.0, step_size=0.5, heads=1,
+                          attention=attention,
+                          normalization=normalization).double()
+
+    x64.requires_grad_()
+    omega64.requires_grad_()
+    ew64.requires_grad_()
+    ref_out = conv64(x64, edge_index, None if attention else ew64,
+                     omega=omega64)
+    ref_in = [x64, omega64] + ([] if attention else [ew64])
+    ref_in += list(conv64.parameters())
+    ref_grads = torch.autograd.grad(ref_out.sin().sum(), ref_in)
+
+    conv = copy.deepcopy(conv64).to(device=device, dtype=dtype)
+    x = x64.detach().to(device=device, dtype=dtype).requires_grad_()
+    omega = omega64.detach().to(device=device, dtype=dtype).requires_grad_()
+    ew = None if attention else ew64.detach().to(device=device,
+                                                 dtype=dtype).requires_grad_()
+    ei = edge_index.to(device)
+    out = conv(x, ei, ew, omega=omega)
+    assert out.dtype == dtype
+
+    inputs = [x, omega] + ([] if attention else [ew]) + list(conv.parameters())
+    grads = torch.autograd.grad(out.sin().sum(), inputs)
+    torch.testing.assert_close(out.cpu().double(), ref_out, rtol=tol, atol=tol)
+    for actual, expected in zip(grads, ref_grads):
+        assert torch.isfinite(actual).all()
+        torch.testing.assert_close(actual.cpu().double(), expected, rtol=tol,
+                                   atol=tol)
+
+
+@withDevice
+@pytest.mark.parametrize('attention,normalization', [
+    (True, 'softmax'),
+    (True, 'squareplus'),
+    (False, 'softmax'),
+])
+def test_kuramoto_conv_autocast(device, attention, normalization):
+    if device.type not in {'cpu', 'cuda'}:
+        pytest.skip(f"autocast is not tested on '{device.type}'")
+    torch.manual_seed(0)
+    x64, omega64, edge_index, ew64 = get_weighted_directed_graph(torch.double)
+    conv64 = KuramotoConv(3, coupling=0.8, time=1.0, step_size=0.5, heads=1,
+                          attention=attention,
+                          normalization=normalization).double()
+    x64.requires_grad_()
+    omega64.requires_grad_()
+    ew64.requires_grad_()
+    ref_out = conv64(x64, edge_index, None if attention else ew64,
+                     omega=omega64)
+    ref_in = [x64, omega64] + ([] if attention else [ew64])
+    ref_in += list(conv64.parameters())
+    ref_grads = torch.autograd.grad(ref_out.sin().sum(), ref_in)
+
+    amp_dtype = torch.bfloat16 if device.type == 'cpu' else torch.float16
+    conv = copy.deepcopy(conv64).float().to(device)
+    x = x64.detach().float().to(device).requires_grad_()
+    omega = omega64.detach().float().to(device).requires_grad_()
+    ew = None if attention else ew64.detach().float().to(
+        device).requires_grad_()
+    ei = edge_index.to(device)
+    with torch.autocast(device.type, dtype=amp_dtype):
+        out = conv(x, ei, ew, omega=omega)
+        loss = out.sin().sum()
+    inputs = [x, omega] + ([] if attention else [ew]) + list(conv.parameters())
+    grads = torch.autograd.grad(loss, inputs)
+    torch.testing.assert_close(out.cpu().double(), ref_out, rtol=2e-2,
+                               atol=2e-2)
+    for actual, expected in zip(grads, ref_grads):
+        assert torch.isfinite(actual).all()
+        torch.testing.assert_close(actual.cpu().double(), expected, rtol=2e-2,
+                                   atol=2e-2)
+
+
+@pytest.mark.parametrize('attention,normalization,normalize_over', [
+    (False, 'softmax', 'target'),
+    (True, 'softmax', 'target'),
+    (True, 'softmax', 'source'),
+    (True, 'squareplus', 'target'),
+    (True, 'squareplus', 'source'),
+])
+def test_kuramoto_conv_edge_order_invariance(attention, normalization,
+                                             normalize_over):
+    torch.manual_seed(0)
+    x, omega, edge_index, edge_weight = get_weighted_directed_graph(
+        torch.double)
+    # Include a duplicate edge so coalescing is also exercised:
+    edge_index = torch.cat([edge_index, edge_index[:, :1]], dim=1)
+    edge_weight = torch.cat([edge_weight, edge_weight[:1]])
+    conv = KuramotoConv(3, time=1.0, step_size=0.25, heads=1,
+                        attention=attention, normalization=normalization,
+                        normalize_over=normalize_over).double()
+
+    def run(ei, ew):
+        x_ = x.clone().requires_grad_()
+        omega_ = omega.clone().requires_grad_()
+        ew_ = None if attention else ew.clone().requires_grad_()
+        out = conv(x_, ei, ew_, omega=omega_)
+        ins = [x_, omega_] + ([] if attention else [ew_])
+        ins += list(conv.parameters())
+        grads = torch.autograd.grad(out.sin().sum(), ins)
+        return out, grads
+
+    perm = torch.randperm(edge_index.size(1))
+    inv_perm = perm.argsort()
+    out1, grads1 = run(edge_index, edge_weight)
+    out2, grads2 = run(edge_index[:, perm], edge_weight[perm])
+    torch.testing.assert_close(out2, out1, rtol=1e-12, atol=1e-12)
+    for idx, (g2, g1) in enumerate(zip(grads2, grads1)):
+        if not attention and idx == 2:
+            g2 = g2[inv_perm]
+        torch.testing.assert_close(g2, g1, rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize('normalization', ['softmax', 'squareplus'])
+def test_kuramoto_conv_pyg_batch(normalization):
+    torch.manual_seed(0)
+    data_list = [
+        Data(x=torch.randn(4, 8), edge_index=torch.tensor([[0, 1, 2, 3, 0],
+                                                           [1, 2, 3, 0, 2]])),
+        Data(x=torch.randn(3, 8),
+             edge_index=torch.empty(2, 0, dtype=torch.long)),
+        Data(x=torch.randn(5, 8) * 10.0,
+             edge_index=torch.tensor([[0, 1, 2, 3, 4, 1], [1, 2, 3, 4, 0,
+                                                           3]])),
+    ]
+    conv = KuramotoConv(8, time=1.0, step_size=0.5, heads=2,
+                        normalization=normalization)
+
+    per_out, per_grads = [], []
+    for d in data_list:
+        conv.zero_grad()
+        out_i = conv(d.x, d.edge_index)
+        out_i.sin().sum().backward()
+        per_out.append(out_i.detach())
+        per_grads.append([p.grad.detach().clone() for p in conv.parameters()])
+    expected_out = torch.cat(per_out, dim=0)
+    expected_grads = [sum(gs) for gs in zip(*per_grads)]
+
+    for batch in [
+            Batch.from_data_list(data_list),
+            next(iter(DataLoader(data_list, batch_size=len(data_list)))),
+    ]:
+        conv.zero_grad()
+        out = conv(batch.x, batch.edge_index, batch=batch.batch)
+        out.sin().sum().backward()
+        torch.testing.assert_close(out, expected_out, rtol=1e-5, atol=1e-6)
+        for p, expected_g in zip(conv.parameters(), expected_grads):
+            torch.testing.assert_close(p.grad, expected_g, rtol=1e-5,
+                                       atol=1e-6)

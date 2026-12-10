@@ -41,6 +41,52 @@ class KuramotoGNN(torch.nn.Module):
     Each of the :obj:`hidden_channels` is a separate real-valued phase (see
     :class:`~torch_geometric.contrib.nn.conv.KuramotoConv`).
 
+    .. code-block:: python
+
+        model = KuramotoGNN(in_channels=16, hidden_channels=64,
+                            out_channels=7, time=8.0, heads=8)
+        logits = model(x, edge_index)
+
+    **Released-code compatibility.** To match the authors' Cora configuration
+    as closely as supported (requires :obj:`torchdiffeq` for :obj:`"dopri5"`):
+
+    .. code-block:: python
+
+        model = KuramotoGNN(
+            in_channels,
+            hidden_channels=16,
+            out_channels=num_classes,
+            coupling=0.9,
+            time=8.0,
+            input_dropout=0.5,
+            dropout=0.046878964627763316,
+            clamp=True,
+            heads=8,
+            attention_channels=128,
+            add_self_loops=True,
+            mean_field=True,
+            normalization='squareplus',
+            normalize_over='source',
+            detach_omega=True,
+            method='dopri5',
+            adjoint=False,
+            solver_kwargs={
+                'rtol': 821.9773048827274e-9,
+                'atol': 821.9773048827274e-7,
+            },
+        )
+        torch.nn.init.constant_(model.conv.lin_query.weight, 1e-5)
+        torch.nn.init.constant_(model.conv.lin_key.weight, 1e-5)
+        out = model(x, edge_index.flip(0))
+
+    Only the query and key weights (not biases) are initialized to
+    :math:`10^{-5}`. Passing :obj:`edge_index.flip(0)` matches the released
+    code's aggregation direction, which is opposite to PyG's
+    :obj:`source_to_target` (immaterial on undirected graphs). The released
+    code's cosine-similarity attention and batch normalization are not ported,
+    and matching the configuration is not the same as reproducing its
+    benchmark numbers.
+
     .. note::
 
         For an example of using :class:`KuramotoGNN`, see

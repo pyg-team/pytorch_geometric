@@ -11,3 +11,4 @@ Modules included here might be moved to the main library in the future.
 | [`pgm_explainer_node_classification.py`](./pgm_explainer_node_classification.py)   | An example of the PGM (Probabilistic Graphical Model) explainer for node classification     |
 | [`pgm_explainer_graph_classification.py`](./pgm_explainer_graph_classification.py) | An example of the PGM (Probabilistic Graphical Model) explainer for graph classification    |
 | [`kuramoto_gnn.py`](./kuramoto_gnn.py)                                             | An example of the Kuramoto oscillator-based KuramotoGNN for node classification             |
+| [`kuramoto_oscillators.py`](./kuramoto_oscillators.py)                             | Classical Kuramoto oscillator synchronization and coupling recovery on KarateClub           |

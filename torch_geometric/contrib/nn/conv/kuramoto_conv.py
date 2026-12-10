@@ -60,11 +60,19 @@ def _squareplus(src: Tensor, index: Tensor, num_nodes: Optional[int] = None,
     shifts each graph's scores by its own maximum so that graphs do not
     influence each other.
 
-    Unlike the official implementation, squareplus is evaluated as
-    :math:`2 / (\sqrt{x^2 + 4} - x)`, which is equal for all :math:`x` but
-    avoids cancellation for the shifted scores :math:`x \leq 0`.
-    Otherwise, scores far below the maximum (*e.g.*, by :math:`10^4` in
-    :obj:`float32`) evaluate to zero, and their groups lose all weight.
+    Unlike the official implementation, which evaluates squareplus directly
+    (such that scores far below the maximum cancel or underflow to zero, and
+    their groups lose all weight), this uses the identity
+    :math:`\log \textrm{squareplus}(x) = \textrm{asinh}(x / 2)` for all real
+    :math:`x`: the normalization is evaluated as
+    :meth:`~torch_geometric.utils.softmax` applied to
+    :math:`\textrm{asinh}(x / 2)`, with half-precision inputs promoted to
+    :obj:`float32` internally and cast back. Halving before shifting by the
+    maximum avoids overflow even when scores span the full finite range. For
+    every finite input in :obj:`float16`, :obj:`bfloat16`, :obj:`float32` and
+    :obj:`float64`, the output preserves the input dtype, gradients are
+    finite, and coefficients within each non-empty group are positive (up to
+    output-dtype underflow for extreme ratios within a group) and sum to one.
 
     Args:
         src (torch.Tensor): The source tensor of shape :obj:`[num_edges]` or
@@ -80,11 +88,14 @@ def _squareplus(src: Tensor, index: Tensor, num_nodes: Optional[int] = None,
             (default: :obj:`None`)
 
     Returns:
-        torch.Tensor: The normalized coefficients, with the shape of
-        :obj:`src`. They are positive and sum to one within each group.
+        torch.Tensor: The normalized coefficients, with the shape and dtype of
+        :obj:`src`. They sum to one within each non-empty group.
     """
     if src.numel() == 0:
         return src
+    dtype = src.dtype
+    if dtype in (torch.float16, torch.bfloat16):
+        src = src.float()
     if batch is None:
         src_max = src.max()
     else:
@@ -93,16 +104,14 @@ def _squareplus(src: Tensor, index: Tensor, num_nodes: Optional[int] = None,
         src_max = graph_max.index_select(0, batch)
         if src.dim() > 1:
             src_max = src_max.view(-1, *([1] * (src.dim() - 1)))
-    out = src - src_max
-    # `hypot` computes `sqrt(out**2 + 4)` without overflowing `out**2`:
-    out = 2 / (torch.hypot(out, out.new_tensor(2.0)) - out)
-    out_sum = scatter(out, index, dim=0, dim_size=num_nodes, reduce='sum')
-    # Every group in `index` has a positive sum, unless all of its scores
-    # underflow to zero. A fixed offset (as in `softmax`) would bias groups
-    # whose sum is small, since squareplus does not shift each group's
-    # maximum to one:
-    out_sum = out_sum.clamp_min(torch.finfo(out.dtype).tiny)
-    return out / out_sum.index_select(0, index)
+    # `log squareplus(src - src_max) = asinh((src - src_max) / 2)`. Halving
+    # before subtracting avoids overflow when `src` spans over half the dtype
+    # range, and `softmax` shifts each group by its own maximum before `exp`
+    # (no group sum can underflow, unlike dividing by sums of squareplus).
+    # Gradients of scores more than `sqrt(finfo.max)` below the maximum
+    # (*e.g.*, 1.8e19 in float32) underflow to zero in `asinh`'s backward:
+    log_sp = torch.asinh(0.5 * src - 0.5 * src_max)
+    return softmax(log_sp, index, num_nodes=num_nodes).to(dtype)
 
 
 def _is_integer(dtype: torch.dtype) -> bool:
@@ -163,6 +172,20 @@ class KuramotoConv(MessagePassing):
     elementwise, such that every channel evolves as its own Kuramoto model on
     the same graph and with the same coupling coefficients :math:`a_{i,j}`.
     Phases are real numbers and are not wrapped into :math:`[0, 2\pi)`.
+    Node states :obj:`x` must be floating-point tensors; :obj:`float32`,
+    :obj:`float64`, :obj:`bfloat16`, :obj:`float16` and :obj:`torch.autocast`
+    are tested for :obj:`edge_index` inputs (native PyTorch sparse matrices on
+    CPU require :obj:`float32` or :obj:`float64`).
+
+    .. code-block:: python
+
+        conv = KuramotoConv(in_channels=16, time=4.0, heads=4)
+        out = conv(x, edge_index)
+
+        # Classical Kuramoto oscillator simulation with custom frequencies:
+        sim = KuramotoConv(in_channels=1, coupling=2.0, time=5.0,
+                           step_size=0.1, attention=False)
+        phases = sim(x0, edge_index, edge_weight=w, omega=omega)
 
     By default, the coupling coefficients :math:`a_{i,j}` are given by
     scaled dot-product attention, computed once from :math:`\mathbf{X}(0)`
@@ -183,12 +206,12 @@ class KuramotoConv(MessagePassing):
     on a (weighted) graph. Passing :obj:`edge_weight` requires
     :obj:`attention=False`.
 
-    Duplicate edges are handled the same way for all input formats. With
-    attention, the graph is treated as a simple graph: duplicates of an edge
-    :math:`(j, i)` are merged into one edge with a single coefficient
-    :math:`a_{i,j}`. Without attention, duplicates are merged by summing their
-    edge weights (each copy counting as one if no edge weights are given),
-    which leaves the coupling term unchanged.
+    Edge lists, :class:`~torch_geometric.EdgeIndex`, native PyTorch sparse
+    tensors (COO, CSR, CSC) and :class:`torch_sparse.SparseTensor` give the
+    same result because duplicate edges are merged first in the same way across
+    all formats: with attention, as a simple graph with a single coefficient
+    :math:`a_{i,j}`; without attention, by summing their edge weights (counting
+    unweighted copies as one).
 
     With the default :obj:`flow="source_to_target"`, node :math:`i` is coupled
     to the source nodes :math:`j` of edges :math:`(j, i)`, *i.e.*, messages
@@ -247,28 +270,48 @@ class KuramotoConv(MessagePassing):
         :obj:`normalize_over="source"` on Cora.
         It further initializes the query and key weights to :math:`10^{-5}`,
         such that attention coefficients start out (almost) uniform.
+        :class:`~torch_geometric.contrib.nn.models.KuramotoGNN` gives the
+        complete configuration.
 
     .. note::
 
-        For an example of using :class:`KuramotoConv`, see
-        `examples/contrib/kuramoto_gnn.py
+        For examples, see `examples/contrib/kuramoto_gnn.py
         <https://github.com/pyg-team/pytorch_geometric/blob/master/examples/
-        contrib/kuramoto_gnn.py>`_.
+        contrib/kuramoto_gnn.py>`_ (node classification) and
+        `examples/contrib/kuramoto_oscillators.py
+        <https://github.com/pyg-team/pytorch_geometric/blob/master/examples/
+        contrib/kuramoto_oscillators.py>`_ (oscillator simulation and
+        coupling recovery).
 
-    **Choosing the solver settings.** :obj:`method="rk4"` with
-    :obj:`step_size=1.0` and :obj:`coupling=1.0` is the tested default: on
-    Cora and Actor, halving :obj:`step_size` changed test accuracy by about
-    0.1 points or less, and with the default softmax attention,
-    :obj:`"euler"`, :obj:`"rk4"` and :obj:`"dopri5"` gave similar accuracy on
-    Cora. Fixed-step solvers can become inaccurate when
-    :obj:`coupling * step_size` is large, silently degrading training. In an
-    observation from one exploratory check on Cora (not a guarantee),
-    :obj:`coupling=4.0` with :obj:`step_size=1.0` failed to fit the training
-    nodes, whereas :obj:`step_size=0.5` trained normally. With
+    **Argument organization.** The arguments fall into three groups:
+
+    - **Paper model:** :obj:`coupling`, :obj:`time`, :obj:`heads`, the
+      attention options (:obj:`attention`, :obj:`attention_channels`,
+      :obj:`normalization`, :obj:`normalize_over`) and :obj:`add_self_loops`.
+    - **Numerical controls:** :obj:`method`, :obj:`step_size`, :obj:`adjoint`
+      and :obj:`solver_kwargs`; fixed-step :obj:`"euler"` and :obj:`"rk4"` are
+      built in so that :obj:`torchdiffeq` is not a mandatory dependency.
+    - **Released-code variants:** :obj:`mean_field`,
+      :obj:`normalization="squareplus"`, :obj:`normalize_over="source"` and
+      :obj:`detach_omega` (plus :obj:`clamp` on
+      :class:`~torch_geometric.contrib.nn.models.KuramotoGNN`), kept as options
+      of the same class to allow controlled comparisons against the paper's
+      equation.
+
+    **Choosing the solver settings.** For node classification, start with
+    :obj:`coupling=1.0`, :obj:`method="rk4"`, :obj:`step_size=1.0` and
+    :obj:`time` between :obj:`4.0` and :obj:`8.0` (the example uses
+    :obj:`time=8.0, heads=8`): on Cora and Actor, halving :obj:`step_size`
+    changed test accuracy by about 0.1 points or less, and with the default
+    softmax attention, :obj:`"euler"`, :obj:`"rk4"` and :obj:`"dopri5"` gave
+    similar accuracy on Cora. Fixed-step solvers can become inaccurate when
+    :obj:`coupling * step_size` is large, silently degrading training (in an
+    exploratory check on Cora, not a guarantee, :obj:`coupling=4.0` with
+    :obj:`step_size=1.0` failed to fit the training nodes, whereas
+    :obj:`step_size=0.5` trained normally). With
     :obj:`normalize_over="source"`, incoming weights are unnormalized and
     fixed-step solvers need much smaller steps (on Cora, Euler needed
-    :obj:`step_size=0.1` at :obj:`time=8.0`, and accuracy at :obj:`time=4.0`
-    was non-monotone in :obj:`step_size`). To check convergence, retrain or
+    :obj:`step_size=0.1` at :obj:`time=8.0`). To check convergence, retrain or
     re-evaluate with half the :obj:`step_size` and compare, or use an adaptive
     solver such as :obj:`method="dopri5"` (requires :obj:`torchdiffeq`) with
     tolerances passed through :obj:`solver_kwargs`:
@@ -622,7 +665,8 @@ class KuramotoConv(MessagePassing):
                 matrix is not of shape :obj:`[num_nodes, num_nodes]`, if
                 edge indices are not an integer tensor of shape
                 :obj:`[2, num_edges]`, or if :obj:`batch` is not an integer
-                tensor of shape :obj:`[num_nodes]`. Also raised
+                tensor of shape :obj:`[num_nodes]`. Also raised if :obj:`x` is
+                not a floating-point tensor,
                 if :obj:`x`, :obj:`omega`, or the coupling weights do not have
                 their documented shapes (broadcasting is not supported), and
                 for sparse adjacency matrices with
@@ -658,6 +702,9 @@ class KuramotoConv(MessagePassing):
         if x.dim() != 2 or x.size(-1) != self.in_channels:
             raise ValueError(f"'x' must have shape [num_nodes, "
                              f"{self.in_channels}] (got {list(x.size())})")
+        if not x.is_floating_point():
+            raise ValueError(f"'x' must be a floating-point tensor "
+                             f"(got {x.dtype})")
         if omega is not None and omega.size() != x.size():
             raise ValueError(f"'omega' must have the same shape as 'x' "
                              f"(got {list(omega.size())})")
