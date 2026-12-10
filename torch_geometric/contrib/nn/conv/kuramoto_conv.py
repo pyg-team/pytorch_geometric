@@ -271,9 +271,10 @@ class KuramotoConv(MessagePassing):
         graphs. With built-in fixed-step solvers (:obj:`"euler"`,
         :obj:`"rk4"`), each graph's trajectory is then independent of the other
         graphs up to floating-point rounding; adaptive :obj:`torchdiffeq`
-        solvers choose their steps from an error norm over the whole batched
-        state, so batched and separate results can differ on the order of
-        the solver tolerance.
+        solvers choose their steps using an error norm over the entire
+        batched state, so separately integrated and batched graphs may give
+        slightly different results (the tolerances control the estimated
+        local error, not this difference).
 
     .. note::
 

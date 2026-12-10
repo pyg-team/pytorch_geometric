@@ -26,11 +26,12 @@ weights together with the configuration. Pass `--seed 0` to seed
 initialization and dropout; GPU reductions may still be nondeterministic.
 Without a seed, results vary.
 
-To reload a saved checkpoint for evaluation:
+To reload a saved checkpoint for evaluation (also on a CPU-only machine):
 
-    checkpoint = torch.load('model.pt')
+    checkpoint = torch.load('model.pt', map_location='cpu')
     model = KuramotoGNN(**checkpoint['model_kwargs'])
     model.load_state_dict(checkpoint['state_dict'])
+    model.eval()  # Disable dropout.
 """
 import argparse
 import os.path as osp
