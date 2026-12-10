@@ -435,3 +435,30 @@ if __name__ == '__main__':
             num_warmups=10 if args.device == 'cpu' else 100,
             backward=args.backward,
         )
+
+
+@onlyNeighborSampler
+@pytest.mark.parametrize('num_layers', [2, 3])
+@pytest.mark.parametrize('improved', [False, True])
+@pytest.mark.parametrize('add_self_loops', [False, True])
+@pytest.mark.parametrize('cache', [False, True])
+def test_gcn_inference_matches_full_batch(num_layers, improved, add_self_loops,
+                                          cache):
+    # `GCNConv` normalizes by the degree of the (sampled) graph it receives.
+    # Layer-wise inference has to use the degree of the full graph instead,
+    # otherwise it does not compute the same function as the full-batch model.
+    torch.manual_seed(12345)
+    num_nodes = 60
+    edge_index = torch.randint(0, num_nodes, (2, 300))  # Incl. self-loops.
+    data = Data(x=torch.randn(num_nodes, 8), edge_index=edge_index)
+
+    model = GCN(8, 16, num_layers=num_layers, out_channels=4,
+                improved=improved, add_self_loops=add_self_loops)
+    model.eval()
+
+    out1 = model(data.x, data.edge_index)
+
+    loader = NeighborLoader(data, num_neighbors=[-1], batch_size=7)
+    out2 = model.inference(loader, cache=cache)
+
+    assert torch.allclose(out1, out2, atol=1e-4)
