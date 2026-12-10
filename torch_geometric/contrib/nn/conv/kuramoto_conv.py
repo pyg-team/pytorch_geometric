@@ -1156,6 +1156,14 @@ class KuramotoConv(MessagePassing):
         Returns:
             torch.Tensor: The coefficients of shape :obj:`[num_edges]`.
         """
+        dtype = torch.promote_types(query_i.dtype, key_j.dtype)
+        is_half = dtype in (torch.float16, torch.bfloat16)
+        cast_back = is_half and not (query_i.is_cuda
+                                     and torch.is_autocast_enabled('cuda'))
+        if is_half:
+            query_i = query_i.float()
+            key_j = key_j.float()
+
         alpha = (query_i * key_j).sum(dim=-1) / math.sqrt(query_i.size(-1))
 
         if self.normalize_over == 'source':
@@ -1168,7 +1176,8 @@ class KuramotoConv(MessagePassing):
             alpha = _squareplus(alpha, index, num_nodes=dim_size,
                                 batch=edge_batch)
 
-        return alpha.mean(dim=-1)
+        alpha = alpha.mean(dim=-1)
+        return alpha.to(dtype) if cast_back else alpha
 
     def message(  # type: ignore[override]
         self,

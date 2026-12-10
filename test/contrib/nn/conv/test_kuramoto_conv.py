@@ -1838,6 +1838,69 @@ def test_kuramoto_conv_autocast(device, attention, normalization):
                                    atol=2e-2)
 
 
+def _overflow_attention_inputs(dtype):
+    x = torch.tensor([
+        [1.0, 1.0, 1.0, 1.0],
+        [-1.0, -1.0, -1.0, -1.0],
+        [1.0, 1.0, 1.0, 1.0],
+        [-1.0, -1.0, -1.0, -1.0],
+        [1.0, 1.0, 1.0, 1.0],
+    ], dtype=dtype)
+    edge_index = torch.tensor([[0, 1, 2, 3, 4, 4], [1, 2, 0, 0, 1, 3]])
+    return x, edge_index
+
+
+def _set_overflow_attention_weights(conv):
+    with torch.no_grad():
+        conv.lin_query.weight.fill_(50.0)
+        conv.lin_query.bias.zero_()
+        conv.lin_key.weight.fill_(50.0)
+        conv.lin_key.bias.zero_()
+
+
+@pytest.mark.parametrize('dtype,tol', [
+    (torch.bfloat16, 5e-2),
+    (torch.float16, 5e-3),
+])
+@pytest.mark.parametrize('normalization', ['softmax', 'squareplus'])
+@pytest.mark.parametrize('normalize_over', ['target', 'source'])
+def test_kuramoto_conv_attention_overflow(dtype, tol, normalization,
+                                          normalize_over):
+    # Query/key entries of +-200 across 4 channels per head give dot products
+    # of +-160,000, which overflow float16 before normalization unless scores
+    # are computed in float32:
+    x, edge_index = _overflow_attention_inputs(dtype)
+    conv = KuramotoConv(4, coupling=0.8, time=1.0, step_size=0.5, heads=2,
+                        attention_channels=8, normalization=normalization,
+                        normalize_over=normalize_over).to(dtype)
+    _set_overflow_attention_weights(conv)
+
+    conv32 = copy.deepcopy(conv).float()
+    out32, (_, alpha32) = conv32(x.float(), edge_index,
+                                 return_attention_weights=True)
+
+    out, (_, alpha) = conv(x, edge_index, return_attention_weights=True)
+    assert out.dtype == dtype and torch.isfinite(out).all()
+    assert alpha.dtype == dtype and torch.isfinite(alpha).all()
+    torch.testing.assert_close(alpha.float(), alpha32, rtol=tol, atol=tol)
+    torch.testing.assert_close(out.float(), out32, rtol=tol, atol=tol)
+
+
+def test_kuramoto_conv_attention_overflow_direct_float16():
+    # Without upcasting, (q * k).sum(-1) on the same float16 projections
+    # overflows to +-inf even though q, k and q * k are finite:
+    x, edge_index = _overflow_attention_inputs(torch.float16)
+    conv = KuramotoConv(4, heads=2, attention_channels=8).half()
+    _set_overflow_attention_weights(conv)
+    with torch.no_grad():
+        q = conv.lin_query(x).view(-1, 2, 4)
+        k = conv.lin_key(x).view(-1, 2, 4)
+        assert torch.isfinite(q).all() and torch.isfinite(k).all()
+        raw_scores = (q[edge_index[1]] * k[edge_index[0]]).sum(dim=-1)
+    assert raw_scores.dtype == torch.float16
+    assert torch.isinf(raw_scores).all()
+
+
 @pytest.mark.parametrize('attention,normalization,normalize_over', [
     (False, 'softmax', 'target'),
     (True, 'softmax', 'target'),
