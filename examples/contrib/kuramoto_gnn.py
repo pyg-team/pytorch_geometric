@@ -56,8 +56,9 @@ parser.add_argument(
     '--sparse', action='store_true',
     help='Use a native PyTorch CSR adjacency matrix (same as '
     '--sparse-backend torch), which saves memory on small graphs such as '
-    'Cora; avoid it on large graphs, because with attention the gradients '
-    'of native sparse values need dense N x N storage')
+    'Cora; avoid it on large graphs, because whenever sparse values require '
+    'gradients (as with attention), their gradients need dense N x N '
+    'storage')
 parser.add_argument(
     '--sparse-backend', choices=['torch', 'torch_sparse'], default=None,
     help="Use a sparse adjacency matrix of this backend: 'torch' (native "
@@ -83,12 +84,7 @@ if (sparse_backend == 'torch_sparse'
 if args.seed is not None:
     torch_geometric.seed_everything(args.seed)
 
-if torch.cuda.is_available():
-    device = torch.device('cuda')
-elif torch_geometric.is_xpu_available():
-    device = torch.device('xpu')
-else:
-    device = torch.device('cpu')
+device = torch_geometric.device('auto')
 
 init_wandb(name=f'KuramotoGNN-{args.dataset}', time=args.time,
            coupling=args.coupling, epochs=args.epochs,

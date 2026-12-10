@@ -230,12 +230,14 @@ class KuramotoConv(MessagePassing):
     :math:`\sin(\mathbf{x}_j - \mathbf{x}_i) = \sin(\mathbf{x}_j)
     \cos(\mathbf{x}_i) - \cos(\mathbf{x}_j) \sin(\mathbf{x}_i)`, which avoids
     materializing per-edge messages at every solver stage.
-    Note that with attention, PyTorch backpropagates to the values of
-    :class:`torch.sparse.Tensor` matrices through a dense
-    :math:`|\mathcal{V}| \times |\mathcal{V}|` gradient (as of PyTorch 2.10),
-    which is slow and needs memory quadratic in the number of nodes, such
-    that :obj:`edge_index` or :class:`torch_sparse.SparseTensor` inputs are
-    preferable for training on large graphs.
+    Note that whenever sparse values require gradients (with attention, or
+    with :obj:`attention=False` when sparse input values require gradients),
+    PyTorch backpropagates to the values of :class:`torch.sparse.Tensor`
+    matrices through a dense :math:`|\mathcal{V}| \times |\mathcal{V}|`
+    gradient (as of PyTorch 2.10), which is slow and needs memory quadratic
+    in the number of nodes, such that :obj:`edge_index` or
+    :class:`torch_sparse.SparseTensor` inputs are preferable for training on
+    large graphs.
     PyTorch also cannot backpropagate to the values of
     compressed (CSR or CSC) matrices with duplicate entries; coalesce such
     matrices first, or pass :obj:`edge_index` and :obj:`edge_weight` instead.
@@ -352,10 +354,13 @@ class KuramotoConv(MessagePassing):
             *e.g.*, :obj:`"dopri5"` (as used in the paper), is forwarded to
             :obj:`torchdiffeq.odeint`, which needs to be installed. With
             :obj:`adjoint=True`, every method is forwarded to
-            :obj:`torchdiffeq.odeint_adjoint`. Unknown methods raise a
-            :obj:`ValueError` at construction, and methods that need
-            :obj:`torchdiffeq` raise an :obj:`ImportError` at construction
-            if it is not installed. (default: :obj:`"rk4"`)
+            :obj:`torchdiffeq.odeint_adjoint`. With :obj:`torchdiffeq`
+            installed, unknown method names raise a :obj:`ValueError` at
+            construction; without :obj:`torchdiffeq`, any method other than
+            :obj:`"euler"` and :obj:`"rk4"` (as well as :obj:`adjoint=True`
+            with any method) raises an :obj:`ImportError` at construction
+            instead, since unknown names cannot be told apart from
+            :obj:`torchdiffeq` solvers. (default: :obj:`"rk4"`)
         step_size (float, optional): The step size :math:`> 0` of fixed-step
             solvers. The built-in :obj:`"euler"` and :obj:`"rk4"` solvers take
             :obj:`ceil(time / step_size)` steps, the last of which is
@@ -423,9 +428,9 @@ class KuramotoConv(MessagePassing):
             take their step size from :obj:`step_size` rather than
             :obj:`options["step_size"]`. The backward options take effect only
             with :obj:`adjoint=True`, and are dropped otherwise, since there
-            is no adjoint backward pass then. :obj:`method`, :obj:`t` and
-            :obj:`adjoint_params` are set by the operator and cannot be
-            passed. (default: :obj:`None`)
+            is no adjoint backward pass then. :obj:`func`, :obj:`y0`, :obj:`t`,
+            :obj:`method` and :obj:`adjoint_params` are set by the operator
+            and cannot be passed. (default: :obj:`None`)
         **kwargs (optional): Additional arguments of
             :class:`torch_geometric.nn.conv.MessagePassing`. :obj:`aggr`
             must be :obj:`"add"` (default), :obj:`"sum"` or a

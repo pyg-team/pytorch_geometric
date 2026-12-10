@@ -1383,7 +1383,7 @@ def test_kuramoto_conv_solver_kwargs():
                      solver_kwargs=dict(options=dict(step_size=0.1)))
 
     # Arguments set by the operator itself are rejected:
-    for key in ['method', 't', 'adjoint_params']:
+    for key in ['func', 'y0', 'method', 't', 'adjoint_params']:
         with pytest.raises(ValueError, match='cannot set'):
             KuramotoConv(8, method='dopri5', solver_kwargs={key: None})
 
