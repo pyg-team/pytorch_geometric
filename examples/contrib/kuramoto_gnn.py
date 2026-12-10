@@ -7,8 +7,10 @@ Usage:
     # Built-in RK4 solver (no extra dependencies):
     python examples/contrib/kuramoto_gnn.py --dataset Cora
 
-    # Adaptive solver of the paper (requires `pip install torchdiffeq`):
+    # Adaptive solver of the paper, and adjoint differentiation (both require
+    # `pip install torchdiffeq`):
     python examples/contrib/kuramoto_gnn.py --method dopri5
+    python examples/contrib/kuramoto_gnn.py --adjoint
 
     # Sparse adjacency inputs: native PyTorch CSR, or a `torch_sparse`
     # `SparseTensor` (requires the `torch_sparse` package):
@@ -23,6 +25,12 @@ time per epoch. Pass `--checkpoint model.pt` to also save the restored
 weights together with the configuration. Pass `--seed 0` to seed
 initialization and dropout; GPU reductions may still be nondeterministic.
 Without a seed, results vary.
+
+To reload a saved checkpoint for evaluation:
+
+    checkpoint = torch.load('model.pt')
+    model = KuramotoGNN(**checkpoint['model_kwargs'])
+    model.load_state_dict(checkpoint['state_dict'])
 """
 import argparse
 import os.path as osp
@@ -48,6 +56,10 @@ parser.add_argument('--time', type=float, default=8.0,
 parser.add_argument('--method', type=str, default='rk4',
                     help="'euler', 'rk4', or any 'torchdiffeq' method")
 parser.add_argument('--step_size', type=float, default=1.0)
+parser.add_argument(
+    '--adjoint', action='store_true',
+    help='Use adjoint differentiation (lower memory, more computation; '
+    'requires the torchdiffeq package)')
 parser.add_argument('--lr', type=float, default=0.01)
 parser.add_argument('--epochs', type=int, default=200)
 parser.add_argument('--seed', type=int, default=None,
@@ -114,18 +126,20 @@ input_names = {
 print(f'Adjacency input: {input_names[sparse_backend]} '
       f'({type(adj).__name__})')
 
-model = KuramotoGNN(
-    dataset.num_features,
-    args.hidden_channels,
-    dataset.num_classes,
-    coupling=args.coupling,
-    time=args.time,
-    input_dropout=0.5,
-    dropout=0.5,
-    method=args.method,
-    step_size=args.step_size,
-    heads=args.heads,
-).to(device)
+model_kwargs = {
+    'in_channels': dataset.num_features,
+    'hidden_channels': args.hidden_channels,
+    'out_channels': dataset.num_classes,
+    'coupling': args.coupling,
+    'time': args.time,
+    'input_dropout': 0.5,
+    'dropout': 0.5,
+    'method': args.method,
+    'step_size': args.step_size,
+    'heads': args.heads,
+    'adjoint': args.adjoint,
+}
+model = KuramotoGNN(**model_kwargs).to(device)
 optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=5e-4)
 
 
@@ -178,6 +192,11 @@ model.load_state_dict(best_state)
 train_acc, val_acc, test_acc = test()
 print(f'Restored model: Val: {val_acc:.4f}, Test: {test_acc:.4f}')
 if args.checkpoint is not None:
-    torch.save({'state_dict': best_state, 'args': vars(args)}, args.checkpoint)
+    torch.save(
+        {
+            'state_dict': best_state,
+            'model_kwargs': model_kwargs,
+            'args': vars(args),
+        }, args.checkpoint)
     print(f'Saved checkpoint to {args.checkpoint}')
 print(f'Median time per epoch: {torch.tensor(times).median():.4f}s')
