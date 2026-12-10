@@ -768,10 +768,9 @@ class KuramotoConv(MessagePassing):
                 num_rows, num_cols = edge_index.sparse_size()
                 if ((num_rows is not None and num_rows != num_nodes)
                         or (num_cols is not None and num_cols != num_nodes)):
-                    raise ValueError(
-                        f"'edge_index' must have sparse_size "
-                        f"{(num_nodes, num_nodes)} "
-                        f"(got {(num_rows, num_cols)})")
+                    raise ValueError(f"'edge_index' must have sparse_size "
+                                     f"{(num_nodes, num_nodes)} "
+                                     f"(got {(num_rows, num_cols)})")
                 edge_index = edge_index.as_tensor()
             edge_index = edge_index.long()
 
