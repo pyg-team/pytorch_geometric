@@ -336,10 +336,14 @@ class KuramotoConv(MessagePassing):
         model.eval()
         fine.eval()
         with torch.no_grad():
-            agree = (model(x, edge_index).argmax(-1) ==
-                     fine(x, edge_index).argmax(-1)).float().mean()
+            out, out_fine = model(x, edge_index), fine(x, edge_index)
+            agree = (out.argmax(-1) == out_fine.argmax(-1)).float().mean()
+            diff = (out - out_fine).abs().max()
 
-    An :obj:`agree` close to :obj:`1.0` means the step size is small enough.
+    High prediction agreement (:obj:`agree` close to :obj:`1.0`) suggests
+    that classification decisions are insensitive to the refinement; compare
+    the logits (:obj:`diff`) or the phases as well when numerical accuracy
+    matters.
 
     Args:
         in_channels (int): Size of each input sample.
