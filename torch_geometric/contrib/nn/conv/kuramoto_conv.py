@@ -190,13 +190,14 @@ class KuramotoConv(MessagePassing):
     query-key dot products are finite in :obj:`float32`, which holds for all
     finite :obj:`float16` projections (but not for extremely large
     :obj:`bfloat16` ones, since :obj:`bfloat16` has the exponent range of
-    :obj:`float32`); under :obj:`torch.autocast`, the coefficients also stay
-    :obj:`float32`. Sparse adjacency inputs may fail in reduced precision,
-    because PyTorch's sparse matrix products do not support all
-    half-precision cases (*e.g.*, CSR on CPU in :obj:`bfloat16`), so use
-    :obj:`edge_index` there. :obj:`torchdiffeq` solvers
-    (*e.g.*, :obj:`"dopri5"`) and :obj:`adjoint=True` are not tested in
-    reduced precision; use :obj:`float32` for them, since the time grid
+    :obj:`float32`); under :obj:`torch.autocast`, they are computed in
+    :obj:`float32` and then take the dtype of :obj:`x` (staying
+    :obj:`float32` for :obj:`float32` inputs). Sparse adjacency inputs may
+    fail in reduced precision, because PyTorch's sparse matrix products do
+    not support all half-precision cases (*e.g.*, CSR on CPU in
+    :obj:`bfloat16`), so use :obj:`edge_index` there. :obj:`torchdiffeq`
+    solvers (*e.g.*, :obj:`"dopri5"`) and :obj:`adjoint=True` are not tested
+    in reduced precision; use :obj:`float32` for them, since the time grid
     :obj:`[0, time]` has the dtype of :obj:`x` (in :obj:`float16`, *e.g.*,
     :obj:`1e-8` rounds to zero).
 
@@ -941,6 +942,10 @@ class KuramotoConv(MessagePassing):
             #                     batch: OptTensor)
             alpha = self.edge_updater(edge_index, query=query, key=key,
                                       batch=batch)
+            # Under autocast, `edge_update` returns float32 coefficients. They
+            # take the dtype of `x`, such that float32 inputs keep float32
+            # coefficients and half-precision inputs stay in their dtype:
+            alpha = alpha.to(x.dtype)
         else:
             assert edge_weight is not None
             alpha = edge_weight
@@ -1236,7 +1241,8 @@ class KuramotoConv(MessagePassing):
         be passed to :meth:`edge_updater` explicitly. For half-precision
         inputs, scores, normalization and head averaging run in :obj:`float32`
         before casting back (staying :obj:`float32` under
-        :obj:`torch.autocast` on any device); the class documentation's
+        :obj:`torch.autocast` on any device, before :meth:`forward` casts
+        them to the dtype of :obj:`x`); the class documentation's
         notes on reduced precision say when coefficients stay finite.
 
         Returns:

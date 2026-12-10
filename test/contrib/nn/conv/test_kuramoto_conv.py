@@ -1971,6 +1971,16 @@ def test_kuramoto_conv_autocast(device, attention, normalization):
             _, (_, alpha) = conv(x, ei, omega=omega,
                                  return_attention_weights=True)
             assert alpha.dtype == torch.float32
+        # Half-precision inputs (*e.g.*, from an autocast encoder) keep their
+        # dtype, and so do the coefficients:
+        x_half, omega_half = x.detach().to(amp_dtype), omega.to(amp_dtype)
+        ew_half = None if attention else ew.detach()
+        out_half = conv(x_half, ei, ew_half, omega=omega_half.detach())
+        assert out_half.dtype == amp_dtype
+        if attention:
+            _, (_, alpha) = conv(x_half, ei, omega=omega_half.detach(),
+                                 return_attention_weights=True)
+            assert alpha.dtype == amp_dtype
     inputs = [x, omega] + ([] if attention else [ew]) + list(conv.parameters())
     grads = torch.autograd.grad(loss, inputs)
     torch.testing.assert_close(out.cpu().double(), ref_out, rtol=2e-2,
