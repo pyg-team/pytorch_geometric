@@ -794,12 +794,32 @@ def test_kuramoto_conv_repr():
                          "normalize_over='source', mean_field=True, "
                          'detach_omega=True, add_self_loops=False)')
 
+    # A non-default `attention_channels` is shown with attention:
+    conv = KuramotoConv(16, heads=8, attention_channels=128)
+    assert str(conv) == ('KuramotoConv(16, coupling=1.0, time=1.0, '
+                         "method='rk4', heads=8, attention_channels=128)")
+    assert 'attention_channels' not in str(KuramotoConv(16, heads=8))
+
+    # Attention options are ignored and not shown without attention:
+    conv = KuramotoConv(8, attention=False, attention_channels=4,
+                        normalization='squareplus', normalize_over='source')
+    assert str(conv) == ('KuramotoConv(8, coupling=1.0, time=1.0, '
+                         "method='rk4', attention=False)")
+
 
 @withPackage('torchdiffeq')
 def test_kuramoto_conv_repr_adjoint():
     conv = KuramotoConv(8, method='dopri5', adjoint=True)
     assert str(conv) == ('KuramotoConv(8, coupling=1.0, time=1.0, '
                          "method='dopri5', heads=1, adjoint=True)")
+
+    # `step_size` is only shown for fixed-grid methods:
+    conv = KuramotoConv(8, method='dopri5', step_size=0.5)
+    assert str(conv) == ('KuramotoConv(8, coupling=1.0, time=1.0, '
+                         "method='dopri5', heads=1)")
+    conv = KuramotoConv(8, method='midpoint', step_size=0.5)
+    assert str(conv) == ('KuramotoConv(8, coupling=1.0, time=1.0, '
+                         "method='midpoint', heads=1, step_size=0.5)")
 
 
 @pytest.mark.parametrize('attention', [True, False])

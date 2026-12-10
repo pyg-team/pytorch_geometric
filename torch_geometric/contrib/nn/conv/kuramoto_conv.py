@@ -34,18 +34,18 @@ from torch_geometric.utils import (
 )
 
 # Methods that `torchdiffeq` integrates on a fixed grid of size `step_size`:
-FIXED_GRID_METHODS = {
+FIXED_GRID_METHODS = frozenset({
     'euler', 'midpoint', 'heun2', 'heun3', 'rk4', 'explicit_adams',
     'implicit_adams', 'fixed_adams'
-}
+})
 # Methods integrated by the built-in solvers unless `adjoint=True`:
-BUILTIN_METHODS = {'euler', 'rk4'}
+BUILTIN_METHODS = frozenset({'euler', 'rk4'})
 # Options of `torchdiffeq.odeint_adjoint` that only affect the backward pass:
-ADJOINT_ONLY_KWARGS = {
-    'adjoint_rtol', 'adjoint_atol', 'adjoint_method', 'adjoint_options'
-}
+ADJOINT_ONLY_KWARGS = frozenset(
+    {'adjoint_rtol', 'adjoint_atol', 'adjoint_method', 'adjoint_options'})
 # Arguments of `torchdiffeq.odeint(_adjoint)` that the operator sets itself:
-RESERVED_SOLVER_KWARGS = {'func', 'y0', 't', 'method', 'adjoint_params'}
+RESERVED_SOLVER_KWARGS = frozenset(
+    {'func', 'y0', 't', 'method', 'adjoint_params'})
 
 
 def _squareplus(src: Tensor, index: Tensor, num_nodes: Optional[int] = None,
@@ -397,11 +397,14 @@ class KuramotoConv(MessagePassing):
             matrices are ignored, and passing :obj:`edge_weight` raises a
             :obj:`ValueError`. This also decides how duplicate edges are
             merged (see above). (default: :obj:`True`)
-        heads (int, optional): Number of attention heads :math:`H`.
+        heads (int, optional): Number of attention heads :math:`H`. Ignored
+            if :obj:`attention=False`, but still needs to be positive.
             (default: :obj:`1`)
         attention_channels (int, optional): Size of the query and key
             projections, summed over all heads. Needs to be divisible by
             :obj:`heads`. If set to :obj:`None`, will use :obj:`in_channels`.
+            Ignored if :obj:`attention=False`, but still needs to be
+            positive (the divisibility is then not checked).
             (default: :obj:`None`)
         normalization (str, optional): The attention normalization,
             :obj:`"softmax"` or :obj:`"squareplus"`. As in the official
@@ -409,13 +412,15 @@ class KuramotoConv(MessagePassing):
             global maximum when :obj:`batch=None`, so that the coefficients of
             a graph depend on the other graphs of a mini-batch; passing
             :obj:`batch` to :meth:`forward` shifts each graph's scores by its
-            own maximum instead. (default: :obj:`"softmax"`)
+            own maximum instead. Ignored if :obj:`attention=False`, but still
+            needs to be one of the above. (default: :obj:`"softmax"`)
         normalize_over (str, optional): Whether attention coefficients sum to
             one over the incoming edges of each target node
             (:obj:`"target"`) or over the outgoing edges of each source node
             (:obj:`"source"`). With :obj:`"source"`, the coefficients of a
             target node may sum to much more than one, and fixed-step
-            solvers may then require much smaller step sizes.
+            solvers may then require much smaller step sizes. Ignored if
+            :obj:`attention=False`, but still needs to be one of the above.
             (default: :obj:`"target"`)
         mean_field (bool, optional): If set to :obj:`True`, will use the
             mean-field formulation of the official implementation.
@@ -437,7 +442,7 @@ class KuramotoConv(MessagePassing):
         solver_kwargs (Dict[str, Any], optional): Additional arguments passed
             to :obj:`torchdiffeq.odeint` or :obj:`torchdiffeq.odeint_adjoint`,
             *e.g.*, :obj:`rtol`, :obj:`atol` or :obj:`options` of adaptive
-            methods. Options that would be ignored raise a
+            methods. Forward-pass options that would be ignored raise a
             :obj:`ValueError` instead: for :obj:`"euler"` and :obj:`"rk4"`,
             only the backward options of the adjoint method
             (:obj:`adjoint_rtol`, :obj:`adjoint_atol`, :obj:`adjoint_method`
@@ -471,7 +476,14 @@ class KuramotoConv(MessagePassing):
           If :obj:`return_attention_weights=True` for edge indices, then
           :math:`((|\mathcal{V}|, F), ((2, |\mathcal{E}'|),
           (|\mathcal{E}'|)))`, where :math:`\mathcal{E}'` denotes the edges
-          after merging duplicates and adding self-loops
+          after merging duplicates and adding self-loops. For a
+          :class:`torch.sparse.Tensor`, then :math:`((|\mathcal{V}|, F),
+          ((|\mathcal{V}|, |\mathcal{V}|), (|\mathcal{E}'|)))`, *i.e.*, a
+          sparse matrix in the layout of the input holding the coefficients,
+          and the coefficients. For a :class:`torch_sparse.SparseTensor`,
+          then :math:`((|\mathcal{V}|, F), (|\mathcal{V}|, |\mathcal{V}|))`,
+          *i.e.*, a :class:`torch_sparse.SparseTensor` holding the
+          coefficients
     """
     def __init__(
         self,
@@ -698,8 +710,10 @@ class KuramotoConv(MessagePassing):
                 :obj:`sparse_size` other than :obj:`(num_nodes, num_nodes)`,
                 if edge indices are not an integer tensor of shape
                 :obj:`[2, num_edges]`, if dense edge indices contain indices
-                outside :obj:`[0, num_nodes - 1]`, or if :obj:`batch` is not
-                an integer tensor of shape :obj:`[num_nodes]`. Also raised if
+                outside :obj:`[0, num_nodes - 1]` (checked in eager mode
+                only, and skipped under :meth:`torch.compile`), or if
+                :obj:`batch` is not an integer tensor of shape
+                :obj:`[num_nodes]`. Also raised if
                 :obj:`x` is not a floating-point tensor, if :obj:`x`,
                 :obj:`omega`, or the coupling weights do not have their
                 documented shapes (broadcasting is not supported), and for
@@ -1281,10 +1295,17 @@ class KuramotoConv(MessagePassing):
             f'method={self.method!r}',
             f'heads={self.heads}' if self.attention else 'attention=False',
         ]
-        # Further options are only shown if they differ from their defaults:
-        defaults = dict(step_size=1.0, normalization='softmax',
-                        normalize_over='target', mean_field=False,
-                        detach_omega=False, add_self_loops=True, adjoint=False)
+        # Further options are only shown if they apply and differ from their
+        # defaults (`step_size` only affects fixed-grid methods, and the
+        # attention options only affect `attention=True`):
+        defaults: Dict[str, Any] = {}
+        if self.method in FIXED_GRID_METHODS:
+            defaults['step_size'] = 1.0
+        if self.attention:
+            defaults.update(attention_channels=self.in_channels,
+                            normalization='softmax', normalize_over='target')
+        defaults.update(mean_field=False, detach_omega=False,
+                        add_self_loops=True, adjoint=False)
         for name, default in defaults.items():
             value = getattr(self, name)
             if value != default:

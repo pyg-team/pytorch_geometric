@@ -233,6 +233,15 @@ class KuramotoGNN(torch.nn.Module):
             torch.Tensor: The un-normalized outputs of shape
             :obj:`[num_nodes, out_channels]`, *e.g.*, logits for node
             classification. No softmax is applied.
+
+        Raises:
+            ValueError: If :obj:`omega` is not of shape
+                :obj:`[num_nodes, hidden_channels]`, or for any other invalid
+                argument rejected by
+                :meth:`~torch_geometric.contrib.nn.conv.KuramotoConv.forward`
+                (*e.g.*, :obj:`edge_weight` with :obj:`attention=True`). These
+                checks are done by the operator, whose errors propagate
+                unchanged (see its :obj:`Raises` section).
         """
         x = F.dropout(x, p=self.input_dropout, training=self.training)
         x = self.encoder(x)

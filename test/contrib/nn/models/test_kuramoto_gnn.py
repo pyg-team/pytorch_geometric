@@ -51,6 +51,14 @@ def test_kuramoto_gnn_repr():
                           "coupling=1.0, time=1.0, method='rk4', "
                           'attention=False, step_size=0.5, mean_field=True))')
 
+    # A non-default `attention_channels` is shown (with attention only):
+    model = KuramotoGNN(16, 16, 3, heads=8, attention_channels=128,
+                        normalization='squareplus')
+    assert str(model) == ('KuramotoGNN(16, 16, 3, conv=KuramotoConv(16, '
+                          "coupling=1.0, time=1.0, method='rk4', heads=8, "
+                          "attention_channels=128, "
+                          "normalization='squareplus'))")
+
 
 def test_kuramoto_gnn_reset_parameters():
     # Learnable activations are reset as well:
