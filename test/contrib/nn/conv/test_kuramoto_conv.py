@@ -387,6 +387,89 @@ def test_kuramoto_conv_invalid_edge_index():
     # An `EdgeIndex` is a tensor subclass and is still supported:
     adj = EdgeIndex(edge_index, sparse_size=(6, 6))
     assert torch.allclose(conv(x, adj), expected, atol=1e-6)
+    for partial in [(6, None), (None, 6), (None, None)]:
+        adj = EdgeIndex(edge_index, sparse_size=partial)
+        assert torch.allclose(conv(x, adj), expected, atol=1e-6)
+
+    # Mismatched `EdgeIndex.sparse_size()` is rejected:
+    for bad_size in [(4, 4), (6, 4), (4, 6), (4, None), (None, 4)]:
+        adj = EdgeIndex(edge_index, sparse_size=bad_size)
+        with pytest.raises(ValueError,
+                           match=r'must have sparse_size \(6, 6\)'):
+            conv(x, adj)
+    empty_adj = EdgeIndex(torch.empty(2, 0, dtype=torch.long),
+                          sparse_size=(3, 3))
+    with pytest.raises(ValueError, match=r'must have sparse_size \(0, 0\)'):
+        conv(torch.randn(0, 8), empty_adj)
+
+    # Negative and out-of-range dense indices are rejected:
+    x4 = torch.randn(4, 8)
+    for bad_ei in [
+            torch.tensor([[0, -1], [1, 2]]),
+            torch.tensor([[0, 0], [1, 5]]),
+            torch.tensor([[0, 4], [1, 0]]),
+            EdgeIndex(torch.tensor([[0, 4], [1, 0]])),
+    ]:
+        with pytest.raises(ValueError, match='out-of-range node indices'):
+            conv(x4, bad_ei)
+
+
+@pytest.mark.parametrize('dtype', [
+    torch.int32,
+    torch.int16,
+    torch.int8,
+    torch.uint8,
+])
+def test_kuramoto_conv_integer_edge_index(dtype, monkeypatch):
+    import torch_geometric.contrib.nn.conv.kuramoto_conv as mod
+
+    x, edge_index = get_graph()
+    batch = torch.tensor([0, 0, 0, 1, 1, 1], dtype=torch.long)
+    conv = KuramotoConv(8, time=1.0, step_size=0.5, heads=2,
+                        normalization='squareplus', add_self_loops=False)
+    expected = conv(x, edge_index, batch=batch)
+
+    coalesce_dtypes = []
+    orig_coalesce = mod.coalesce
+
+    def checked_coalesce(ei, *args, **kwargs):
+        coalesce_dtypes.append(ei.dtype)
+        return orig_coalesce(ei, *args, **kwargs)
+
+    monkeypatch.setattr(mod, 'coalesce', checked_coalesce)
+
+    prop_dtypes = []
+    orig_propagate = conv.propagate
+
+    def checked_propagate(adj, *args, **kwargs):
+        prop_dtypes.append(adj.dtype)
+        return orig_propagate(adj, *args, **kwargs)
+
+    monkeypatch.setattr(conv, 'propagate', checked_propagate)
+
+    out = conv(x, edge_index.to(dtype), batch=batch.to(dtype))
+    assert coalesce_dtypes == [torch.long]
+    assert len(prop_dtypes) > 0 and all(dt == torch.long for dt in prop_dtypes)
+    assert torch.equal(out, expected)
+
+    if dtype == torch.int32 and torch_geometric.typing.WITH_PT20:
+        adj = EdgeIndex(edge_index.int(), sparse_size=(6, 6))
+        out_ei = conv(x, adj, batch=batch.int())
+        assert coalesce_dtypes == [torch.long, torch.long]
+        assert torch.equal(out_ei, expected)
+
+
+def test_kuramoto_conv_explain_not_implemented():
+    x, edge_index = get_graph()
+    conv = KuramotoConv(8)
+    expected = conv(x, edge_index)
+
+    conv.explain = True
+    with pytest.raises(NotImplementedError, match='explainability'):
+        conv(x, edge_index)
+
+    conv.explain = False
+    assert torch.equal(conv(x, edge_index), expected)
 
 
 def test_kuramoto_conv_uncoupled():

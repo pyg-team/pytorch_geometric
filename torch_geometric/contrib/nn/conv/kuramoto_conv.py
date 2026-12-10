@@ -5,7 +5,7 @@ from typing import Any, Callable, Dict, Optional, Tuple, Union
 import torch
 from torch import Tensor
 
-from torch_geometric import EdgeIndex
+from torch_geometric import EdgeIndex, is_compiling
 from torch_geometric.index import index2ptr
 from torch_geometric.nn.aggr import SumAggregation
 from torch_geometric.nn.conv import MessagePassing
@@ -236,6 +236,10 @@ class KuramotoConv(MessagePassing):
     PyTorch also cannot backpropagate to the values of
     compressed (CSR or CSC) matrices with duplicate entries; coalesce such
     matrices first, or pass :obj:`edge_index` and :obj:`edge_weight` instead.
+
+    PyG explainability (:obj:`explain=True`) is not supported and raises a
+    :obj:`NotImplementedError` in :meth:`forward`, because edges are merged and
+    reordered before message passing.
 
     If :obj:`mean_field=True`, the coupling term is replaced by the
     mean-field formulation of the official implementation
@@ -662,21 +666,30 @@ class KuramotoConv(MessagePassing):
         Raises:
             ValueError: If :obj:`edge_weight` is given for a sparse adjacency
                 matrix or with :obj:`attention=True`, if a sparse adjacency
-                matrix is not of shape :obj:`[num_nodes, num_nodes]`, if
-                edge indices are not an integer tensor of shape
-                :obj:`[2, num_edges]`, or if :obj:`batch` is not an integer
-                tensor of shape :obj:`[num_nodes]`. Also raised if :obj:`x` is
-                not a floating-point tensor,
-                if :obj:`x`, :obj:`omega`, or the coupling weights do not have
-                their documented shapes (broadcasting is not supported), and
-                for sparse adjacency matrices with
-                :obj:`flow="target_to_source"`, for a non-empty
-                :obj:`edge_index` of a graph without nodes, and for
-                :obj:`return_attention_weights=True` with
+                matrix is not of shape :obj:`[num_nodes, num_nodes]`, if an
+                :class:`~torch_geometric.EdgeIndex` has a defined
+                :obj:`sparse_size` other than :obj:`(num_nodes, num_nodes)`,
+                if edge indices are not an integer tensor of shape
+                :obj:`[2, num_edges]`, if dense edge indices contain indices
+                outside :obj:`[0, num_nodes - 1]`, or if :obj:`batch` is not
+                an integer tensor of shape :obj:`[num_nodes]`. Also raised if
+                :obj:`x` is not a floating-point tensor, if :obj:`x`,
+                :obj:`omega`, or the coupling weights do not have their
+                documented shapes (broadcasting is not supported), and for
+                sparse adjacency matrices with :obj:`flow="target_to_source"`,
+                for a non-empty :obj:`edge_index` of a graph without nodes,
+                and for :obj:`return_attention_weights=True` with
                 :obj:`attention=False`.
             ImportError: If :obj:`torchdiffeq` is needed but not installed
                 (usually raised at construction already).
+            NotImplementedError: If :obj:`self.explain` is :obj:`True`.
         """
+        if self.explain:
+            raise NotImplementedError(
+                f"'{self.__class__.__name__}' does not support PyG "
+                f"explainability ('explain=True'), because it merges and "
+                f"reorders edges before message passing")
+
         is_sparse_tensor = isinstance(edge_index, SparseTensor)
         is_torch_sparse = is_torch_sparse_tensor(edge_index)
         is_sparse = is_sparse_tensor or is_torch_sparse
@@ -716,26 +729,45 @@ class KuramotoConv(MessagePassing):
         if batch is not None and not _is_integer(batch.dtype):
             raise ValueError(f"'batch' must be an integer tensor "
                              f"(got {batch.dtype})")
-        if is_sparse:
-            if isinstance(edge_index, SparseTensor):
-                size = edge_index.sparse_sizes()
-            else:
-                size = tuple(edge_index.size())
-            if size != (num_nodes, num_nodes):
+        if batch is not None:
+            batch = batch.long()
+
+        layout: Optional[torch.layout] = None
+        if isinstance(edge_index, SparseTensor):
+            sparse_size = edge_index.sparse_sizes()
+            if sparse_size != (num_nodes, num_nodes):
                 raise ValueError(
                     f"'edge_index' must have size {(num_nodes, num_nodes)} "
-                    f'(got {size})')
-        elif (edge_index.dim() != 2 or edge_index.size(0) != 2
-              or not _is_integer(edge_index.dtype)):
-            # Checked early, since `coalesce` and `add_remaining_self_loops`
-            # would otherwise fail with unrelated errors:
-            raise ValueError(f"'edge_index' must be an integer tensor of "
-                             f"shape [2, num_edges] or a sparse adjacency "
-                             f"matrix (got shape {list(edge_index.size())} "
-                             f"and {edge_index.dtype})")
+                    f'(got {sparse_size})')
+        elif is_torch_sparse:
+            layout = edge_index.layout
+            torch_size = tuple(edge_index.size())
+            if torch_size != (num_nodes, num_nodes):
+                raise ValueError(
+                    f"'edge_index' must have size {(num_nodes, num_nodes)} "
+                    f'(got {torch_size})')
+        else:
+            if (edge_index.dim() != 2 or edge_index.size(0) != 2
+                    or not _is_integer(edge_index.dtype)):
+                # Checked early, since `coalesce` and
+                # `add_remaining_self_loops` would otherwise fail with
+                # unrelated errors:
+                raise ValueError(
+                    f"'edge_index' must be an integer tensor of shape "
+                    f"[2, num_edges] or a sparse adjacency matrix (got shape "
+                    f"{list(edge_index.size())} and {edge_index.dtype})")
+            if isinstance(edge_index, EdgeIndex):
+                num_rows, num_cols = edge_index.sparse_size()
+                if ((num_rows is not None and num_rows != num_nodes)
+                        or (num_cols is not None and num_cols != num_nodes)):
+                    raise ValueError(
+                        f"'edge_index' must have sparse_size "
+                        f"{(num_nodes, num_nodes)} "
+                        f"(got {(num_rows, num_cols)})")
+                edge_index = edge_index.as_tensor()
+            edge_index = edge_index.long()
 
         use_attention = self.attention
-        layout = edge_index.layout if is_torch_sparse else None
 
         # Cast like `edge_weight`, since a different dtype would change the
         # dtype of the solver state (and fail for sparse inputs):
@@ -789,6 +821,15 @@ class KuramotoConv(MessagePassing):
                                                     is_sparse_tensor)
             return out
 
+        if not is_sparse and not is_compiling() and edge_index.numel() > 0:
+            min_index = int(edge_index.min())
+            max_index = int(edge_index.max())
+            if min_index < 0 or max_index >= num_nodes:
+                raise ValueError(
+                    f"'edge_index' contains out-of-range node indices "
+                    f"(min {min_index}, max {max_index}, expected in "
+                    f"[0, {num_nodes - 1}])")
+
         if use_attention:  # Values of sparse inputs are ignored.
             edge_weight = None
         elif edge_weight is None:  # Each copy of an edge counts once.
@@ -800,10 +841,7 @@ class KuramotoConv(MessagePassing):
         # coefficient, as in a simple graph; without, duplicate weights are
         # summed, which leaves the coupling term unchanged. Sparse inputs are
         # sorted by target node, and edge lists usually by source node, which
-        # avoids reordering already coalesced inputs. An `EdgeIndex` is
-        # converted to a plain edge list, which `coalesce` supports:
-        if isinstance(edge_index, EdgeIndex):
-            edge_index = edge_index.as_tensor()
+        # avoids reordering already coalesced inputs:
         edge_index, edge_weight = coalesce(edge_index, edge_weight,
                                            num_nodes=num_nodes,
                                            sort_by_row=not is_sparse)
