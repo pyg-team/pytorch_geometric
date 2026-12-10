@@ -78,11 +78,7 @@ def _squareplus(src: Tensor, index: Tensor, num_nodes: Optional[int] = None,
     output-dtype underflow for extreme ratios within a group) and sum to one.
     In :class:`KuramotoConv`, half-precision attention scores and their
     normalization (:obj:`"softmax"` or :obj:`"squareplus"`) are also computed
-    in :obj:`float32`, so coefficients stay finite as long as the scaled
-    query-key dot products are finite in :obj:`float32`, which holds for all
-    finite :obj:`float16` projections (but not for extremely large
-    :obj:`bfloat16` ones, since :obj:`bfloat16` has the exponent range of
-    :obj:`float32`).
+    in :obj:`float32` (see the notes on reduced precision there).
 
     Args:
         src (torch.Tensor): The source tensor of shape :obj:`[num_edges]` or
@@ -172,6 +168,8 @@ class KuramotoConv(MessagePassing):
 
     which is integrated from :math:`t = 0` to :math:`t = T`, starting from
     the input features :math:`\mathbf{X}(0)`, to return :math:`\mathbf{X}(T)`.
+    The self-loop :math:`j = i` is included only if
+    :obj:`add_self_loops=True` (default).
     By default, the natural frequencies are given by
     :math:`\boldsymbol{\Omega} = \mathbf{X}(0)`.
     The paper argues that different natural frequencies let nodes
@@ -235,8 +233,8 @@ class KuramotoConv(MessagePassing):
     tensors (COO, CSR, CSC) and :class:`torch_sparse.SparseTensor` give the
     same result because duplicate edges are merged first in the same way across
     all formats: with attention, as a simple graph with a single coefficient
-    :math:`a_{i,j}`; without attention, by summing their edge weights (counting
-    unweighted copies as one).
+    :math:`a_{i,j}`; without attention, by summing their edge weights, where
+    each unweighted copy contributes a weight of one.
 
     With the default :obj:`flow="source_to_target"`, node :math:`i` is coupled
     to the source nodes :math:`j` of edges :math:`(j, i)`, *i.e.*, messages
@@ -278,7 +276,8 @@ class KuramotoConv(MessagePassing):
         \qquad \mathbf{r}_i = \Big| \sum_j a_{i,j} e^{\iota \mathbf{x}_j}
         \Big|, \quad \boldsymbol{\phi}_i = \sum_j a_{i,j} \mathbf{x}_j,
 
-    which uses the averaged phase :math:`\boldsymbol{\phi}_i` in place of the
+    which uses the weighted phase sum :math:`\boldsymbol{\phi}_i` (a weighted
+    average if the coefficients of each node sum to one) in place of the
     argument of :math:`\sum_j a_{i,j} e^{\iota \mathbf{x}_j}`, and is thus
     not identical to the equation above. The magnitude
     :math:`\mathbf{r}_i` is evaluated exactly, such that the coupling term
@@ -452,17 +451,20 @@ class KuramotoConv(MessagePassing):
         solver_kwargs (Dict[str, Any], optional): Additional arguments passed
             to :obj:`torchdiffeq.odeint` or :obj:`torchdiffeq.odeint_adjoint`,
             *e.g.*, :obj:`rtol`, :obj:`atol` or :obj:`options` of adaptive
-            methods. Forward-pass options that would be ignored raise a
-            :obj:`ValueError` instead: for :obj:`"euler"` and :obj:`"rk4"`,
-            only the backward options of the adjoint method
-            (:obj:`adjoint_rtol`, :obj:`adjoint_atol`, :obj:`adjoint_method`
-            and :obj:`adjoint_options`) are accepted, and fixed-grid methods
-            take their step size from :obj:`step_size` rather than
-            :obj:`options["step_size"]`. The backward options take effect only
-            with :obj:`adjoint=True`, and are dropped otherwise, since there
-            is no adjoint backward pass then. :obj:`func`, :obj:`y0`, :obj:`t`,
-            :obj:`method` and :obj:`adjoint_params` are set by the operator
-            and cannot be passed. (default: :obj:`None`)
+            methods. For :obj:`"euler"` and :obj:`"rk4"`, only the backward
+            options of the adjoint method (:obj:`adjoint_rtol`,
+            :obj:`adjoint_atol`, :obj:`adjoint_method` and
+            :obj:`adjoint_options`) are accepted, and other options raise a
+            :obj:`ValueError`. Fixed-grid methods take their step size from
+            :obj:`step_size`, and :obj:`options["step_size"]` raises a
+            :obj:`ValueError`. Of the other fixed-grid methods, only
+            :obj:`"implicit_adams"` and :obj:`"fixed_adams"` use :obj:`rtol`
+            and :obj:`atol`, which :obj:`torchdiffeq` ignores otherwise. The
+            backward options take effect only with :obj:`adjoint=True`, and
+            are dropped otherwise, since there is no adjoint backward pass
+            then. :obj:`func`, :obj:`y0`, :obj:`t`, :obj:`method` and
+            :obj:`adjoint_params` are set by the operator and cannot be
+            passed. (default: :obj:`None`)
         **kwargs (optional): Additional arguments of
             :class:`torch_geometric.nn.conv.MessagePassing`. :obj:`aggr`
             must be :obj:`"add"` (default), :obj:`"sum"` or a
@@ -1164,7 +1166,8 @@ class KuramotoConv(MessagePassing):
 
         The step size of fixed-grid methods is always :obj:`self.step_size`,
         such that the forward pass of :obj:`"euler"` and :obj:`"rk4"` does not
-        depend on :obj:`adjoint`. Options that would be ignored raise a
+        depend on :obj:`adjoint`. Options that the built-in solvers would
+        ignore and a fixed-grid step size in :obj:`options` raise a
         :obj:`ValueError`, and backward-only options of the adjoint method are
         dropped unless :obj:`adjoint=True`.
         """
@@ -1228,11 +1231,8 @@ class KuramotoConv(MessagePassing):
         be passed to :meth:`edge_updater` explicitly. For half-precision
         inputs, scores, normalization and head averaging run in :obj:`float32`
         before casting back (staying :obj:`float32` under
-        :obj:`torch.autocast` on any device), so coefficients stay finite as
-        long as the scaled query-key dot products are finite in
-        :obj:`float32`, which holds for all finite :obj:`float16` projections
-        (but not for extremely large :obj:`bfloat16` ones, since
-        :obj:`bfloat16` has the exponent range of :obj:`float32`).
+        :obj:`torch.autocast` on any device); the class documentation's
+        notes on reduced precision say when coefficients stay finite.
 
         Returns:
             torch.Tensor: The coefficients of shape :obj:`[num_edges]`.

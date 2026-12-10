@@ -83,9 +83,10 @@ class KuramotoGNN(torch.nn.Module):
     :math:`10^{-5}`. Passing :obj:`edge_index.flip(0)` matches the released
     code's aggregation direction, which is opposite to PyG's
     :obj:`source_to_target` (immaterial on undirected graphs). The released
-    code's cosine-similarity attention and batch normalization are not ported,
-    and matching the configuration is not the same as reproducing its
-    benchmark numbers.
+    code's cosine-similarity and Pearson attention and its batch
+    normalization (used in some of its dataset configurations) are not
+    ported, and matching the configuration is not the same as reproducing
+    its benchmark numbers.
 
     .. note::
 
@@ -102,9 +103,9 @@ class KuramotoGNN(torch.nn.Module):
             the size from the first input(s) to the forward method.
         hidden_channels (int): Size of each oscillator state.
         out_channels (int): Size of each output sample.
-        coupling (float, optional): The coupling strength :math:`K`.
-            (default: :obj:`1.0`)
-        time (float, optional): The integration time :math:`T`.
+        coupling (float, optional): The coupling strength :math:`K`, which
+            needs to be finite. (default: :obj:`1.0`)
+        time (float, optional): The finite integration time :math:`T > 0`.
             (default: :obj:`1.0`)
         input_dropout (float, optional): Dropout probability of the input
             features, in :math:`[0, 1]`. (default: :obj:`0.0`)
