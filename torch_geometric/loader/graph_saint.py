@@ -16,6 +16,9 @@ class GraphSAINTSampler(torch.utils.data.DataLoader):
     constructs subgraphs that can be processed in a mini-batch fashion.
     Normalization coefficients for each mini-batch are given via
     :obj:`node_norm` and :obj:`edge_norm` data attributes.
+    :obj:`edge_norm` is the aggregator normalization for messages that are
+    aggregated at the target node :obj:`edge_index[1]`, *i.e.* for the default
+    :obj:`flow="source_to_target"`.
 
     .. note::
 
@@ -152,8 +155,12 @@ class GraphSAINTSampler(torch.utils.data.DataLoader):
         if self.log:  # pragma: no cover
             pbar.close()
 
-        row, _, edge_idx = self.adj.coo()
-        t = torch.empty_like(edge_count).scatter_(0, edge_idx, node_count[row])
+        # The aggregation normalization of the paper is
+        # `alpha_{u,v} = p_{u,v} / p_v`, where `v` is the node that *receives*
+        # the message, i.e. the target `edge_index[1]` for the default
+        # `source_to_target` flow:
+        _, col, edge_idx = self.adj.coo()
+        t = torch.empty_like(edge_count).scatter_(0, edge_idx, node_count[col])
         edge_norm = (t / edge_count).clamp_(0, 1e4)
         edge_norm[torch.isnan(edge_norm)] = 0.1
 
