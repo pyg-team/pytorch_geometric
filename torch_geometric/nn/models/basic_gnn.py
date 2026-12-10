@@ -438,9 +438,8 @@ class BasicGNN(torch.nn.Module):
                     gcn_block = self._gcn_block(
                         edge_index, batch.e_id.to(device),
                         batch.n_id.to(device), batch_size,
-                        gcn_weights[0].to(device),
-                        None if gcn_weights[1] is None else
-                        gcn_weights[1].to(device))
+                        gcn_weights[0].to(device), None if gcn_weights[1]
+                        is None else gcn_weights[1].to(device))
 
                 x = self.inference_per_layer(i, x, edge_index, batch_size,
                                              gcn_block)
