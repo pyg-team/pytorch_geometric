@@ -1,3 +1,9 @@
+# Contribution-specific CI for `KuramotoConv` / `KuramotoGNN`. PyG's regular
+# workflows do not install `torchdiffeq`, so they skip the adaptive and adjoint
+# solver tests. This workflow triggers only on the Kuramoto files, runs their
+# tests with `torchdiffeq` and `torch_sparse`, and smoke-runs both Kuramoto
+# examples. Maintainers can drop it or fold these tests into an existing
+# optional-dependency workflow.
 name: Testing Kuramoto
 
 on:  # yamllint disable-line rule:truthy
@@ -5,53 +11,21 @@ on:  # yamllint disable-line rule:truthy
     branches:
       - master
     paths:
-      # The Kuramoto modules, their tests and example:
       - 'torch_geometric/contrib/nn/conv/kuramoto_conv.py'
       - 'torch_geometric/contrib/nn/models/kuramoto_gnn.py'
       - 'test/contrib/nn/conv/test_kuramoto_conv.py'
       - 'test/contrib/nn/models/test_kuramoto_gnn.py'
       - 'examples/contrib/kuramoto_gnn.py'
-      # Shared code they build on:
-      - 'torch_geometric/nn/conv/message_passing.py'
-      - 'torch_geometric/nn/conv/*.jinja'
-      - 'torch_geometric/inspector.py'
-      - 'torch_geometric/template.py'
-      - 'torch_geometric/edge_index.py'
-      - 'torch_geometric/index.py'
-      - 'torch_geometric/typing.py'
-      - 'torch_geometric/utils/**'
-      - 'torch_geometric/nn/dense/linear.py'
-      - 'torch_geometric/nn/inits.py'
-      - 'torch_geometric/nn/resolver.py'
-      - 'torch_geometric/testing/**'
-      # Dependencies and CI setup:
-      - 'pyproject.toml'
-      - '.github/actions/setup/**'
+      - 'examples/contrib/kuramoto_oscillators.py'
       - '.github/workflows/testing_kuramoto.yml'
   pull_request:
     paths:
-      # The Kuramoto modules, their tests and example:
       - 'torch_geometric/contrib/nn/conv/kuramoto_conv.py'
       - 'torch_geometric/contrib/nn/models/kuramoto_gnn.py'
       - 'test/contrib/nn/conv/test_kuramoto_conv.py'
       - 'test/contrib/nn/models/test_kuramoto_gnn.py'
       - 'examples/contrib/kuramoto_gnn.py'
-      # Shared code they build on:
-      - 'torch_geometric/nn/conv/message_passing.py'
-      - 'torch_geometric/nn/conv/*.jinja'
-      - 'torch_geometric/inspector.py'
-      - 'torch_geometric/template.py'
-      - 'torch_geometric/edge_index.py'
-      - 'torch_geometric/index.py'
-      - 'torch_geometric/typing.py'
-      - 'torch_geometric/utils/**'
-      - 'torch_geometric/nn/dense/linear.py'
-      - 'torch_geometric/nn/inits.py'
-      - 'torch_geometric/nn/resolver.py'
-      - 'torch_geometric/testing/**'
-      # Dependencies and CI setup:
-      - 'pyproject.toml'
-      - '.github/actions/setup/**'
+      - 'examples/contrib/kuramoto_oscillators.py'
       - '.github/workflows/testing_kuramoto.yml'
 
 concurrency:
@@ -95,3 +69,11 @@ jobs:
         shell: bash
         env:
           FULL_TEST: 1
+
+      - name: Run examples
+        timeout-minutes: 5
+        run: |
+          python examples/contrib/kuramoto_oscillators.py --steps 5
+          python examples/contrib/kuramoto_gnn.py --dataset Cora --epochs 2 --seed 0 \
+            --checkpoint "$RUNNER_TEMP/kuramoto.pt"
+        shell: bash
