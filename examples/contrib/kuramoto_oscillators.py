@@ -86,6 +86,10 @@ for _ in range(args.steps):
     optimizer.step()
 
 elapsed = time.time() - start
+with torch.no_grad():
+    pred = sim(x0, data.edge_index, edge_weight=scale.expand(data.num_edges),
+               omega=omega)
+    loss = F.mse_loss(pred, target)
 print(f'Inverse problem ({args.steps} steps in {elapsed:.2f}s): '
       f'true={args.true_coupling:.4f}, '
       f'recovered={float(scale.detach()):.4f}, '

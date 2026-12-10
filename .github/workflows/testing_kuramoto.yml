@@ -11,7 +11,9 @@ on:  # yamllint disable-line rule:truthy
     branches:
       - master
     paths:
+      - 'torch_geometric/contrib/nn/conv/__init__.py'
       - 'torch_geometric/contrib/nn/conv/kuramoto_conv.py'
+      - 'torch_geometric/contrib/nn/models/__init__.py'
       - 'torch_geometric/contrib/nn/models/kuramoto_gnn.py'
       - 'test/contrib/nn/conv/test_kuramoto_conv.py'
       - 'test/contrib/nn/models/test_kuramoto_gnn.py'
@@ -20,7 +22,9 @@ on:  # yamllint disable-line rule:truthy
       - '.github/workflows/testing_kuramoto.yml'
   pull_request:
     paths:
+      - 'torch_geometric/contrib/nn/conv/__init__.py'
       - 'torch_geometric/contrib/nn/conv/kuramoto_conv.py'
+      - 'torch_geometric/contrib/nn/models/__init__.py'
       - 'torch_geometric/contrib/nn/models/kuramoto_gnn.py'
       - 'test/contrib/nn/conv/test_kuramoto_conv.py'
       - 'test/contrib/nn/models/test_kuramoto_gnn.py'
@@ -76,4 +80,6 @@ jobs:
           python examples/contrib/kuramoto_oscillators.py --steps 5
           python examples/contrib/kuramoto_gnn.py --dataset Cora --epochs 2 --seed 0 \
             --checkpoint "$RUNNER_TEMP/kuramoto.pt"
+          python examples/contrib/kuramoto_gnn.py --dataset Cora --epochs 2 --seed 0 \
+            --adjoint
         shell: bash
