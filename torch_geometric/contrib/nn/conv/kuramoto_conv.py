@@ -586,8 +586,9 @@ class KuramotoConv(MessagePassing):
         x: Tensor,
         edge_index: Adj,
         edge_weight: OptTensor = None,
-        omega: OptTensor = None,
         batch: OptTensor = None,
+        *,
+        omega: OptTensor = None,
         return_attention_weights: Optional[Literal[False]] = None,
     ) -> Tensor:
         pass
@@ -598,9 +599,9 @@ class KuramotoConv(MessagePassing):
         x: Tensor,
         edge_index: Tensor,
         edge_weight: OptTensor = None,
-        omega: OptTensor = None,
         batch: OptTensor = None,
         *,
+        omega: OptTensor = None,
         return_attention_weights: Literal[True],
     ) -> Tuple[Tensor, Tuple[Tensor, Tensor]]:
         pass
@@ -611,9 +612,9 @@ class KuramotoConv(MessagePassing):
         x: Tensor,
         edge_index: SparseTensor,
         edge_weight: OptTensor = None,
-        omega: OptTensor = None,
         batch: OptTensor = None,
         *,
+        omega: OptTensor = None,
         return_attention_weights: Literal[True],
     ) -> Tuple[Tensor, SparseTensor]:
         pass
@@ -623,8 +624,9 @@ class KuramotoConv(MessagePassing):
         x: Tensor,
         edge_index: Adj,
         edge_weight: OptTensor = None,
-        omega: OptTensor = None,
         batch: OptTensor = None,
+        *,
+        omega: OptTensor = None,
         return_attention_weights: Optional[bool] = None,
     ) -> Union[
             Tensor,
@@ -654,19 +656,19 @@ class KuramotoConv(MessagePassing):
                 :math:`a_{i,j}` (cast to the dtype of :obj:`x`). Must be
                 :obj:`None` for sparse adjacency matrices, which carry their
                 edge weights as values. (default: :obj:`None`)
-            omega (torch.Tensor, optional): The natural frequencies
-                :math:`\boldsymbol{\Omega}`, with the shape of :obj:`x`
-                (cast to the dtype of :obj:`x`, like :obj:`edge_weight`).
-                If set to :obj:`None`, will use :math:`\mathbf{X}(0)`.
-                Broadcasting across nodes or channels is not supported.
-                (default: :obj:`None`)
             batch (torch.Tensor, optional): The graph of each node in a
                 mini-batch, of shape :obj:`[num_nodes]`. Only affects
                 :obj:`normalization="squareplus"`, whose scores are then
                 shifted per graph so that graphs do not influence each other.
                 If :obj:`None`, all nodes form one graph as in the official
                 implementation. (default: :obj:`None`)
-            return_attention_weights (bool, optional): If set to
+            omega (torch.Tensor, optional): Keyword-only natural frequencies
+                :math:`\boldsymbol{\Omega}`, with the shape of :obj:`x`
+                (cast to the dtype of :obj:`x`, like :obj:`edge_weight`).
+                If set to :obj:`None`, will use :math:`\mathbf{X}(0)`.
+                Broadcasting across nodes or channels is not supported.
+                (default: :obj:`None`)
+            return_attention_weights (bool, optional): Keyword-only. If set to
                 :obj:`True`, will additionally return the attention
                 coefficients :math:`a_{i,j}` (averaged over heads) of all
                 edges that couple the oscillators, *i.e.*, after merging

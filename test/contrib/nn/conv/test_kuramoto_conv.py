@@ -519,6 +519,22 @@ def test_kuramoto_conv_uncoupled():
     assert torch.allclose(out, x + 2.5 * omega, atol=1e-6)
 
 
+def test_kuramoto_conv_keyword_only_arguments():
+    # As in `KuramotoGNN`, `batch` follows `edge_weight`, while `omega` and
+    # `return_attention_weights` are keyword-only:
+    x, edge_index = get_graph()
+    omega = torch.randn_like(x)
+    batch = torch.zeros(6, dtype=torch.long)
+    conv = KuramotoConv(8, time=1.0, normalization='squareplus')
+    with pytest.raises(TypeError):
+        conv(x, edge_index, None, None, omega)
+    with pytest.raises(TypeError):
+        conv(x, edge_index, None, None, True)
+
+    out = conv(x, edge_index, None, batch, omega=omega)
+    assert torch.equal(out, conv(x, edge_index, batch=batch, omega=omega))
+
+
 @pytest.mark.parametrize('mean_field', [False, True])
 def test_kuramoto_conv_no_edges(mean_field):
     # Without edges and self-loops, phases rotate with their natural
