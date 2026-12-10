@@ -18,15 +18,30 @@ from torch_geometric.contrib.nn.conv import KuramotoConv
 from torch_geometric.datasets import KarateClub
 
 parser = argparse.ArgumentParser()
-parser.add_argument('--time', type=float, default=10.0)
-parser.add_argument('--step_size', type=float, default=0.1)
-parser.add_argument('--weak_coupling', type=float, default=0.05)
-parser.add_argument('--strong_coupling', type=float, default=1.0)
-parser.add_argument('--true_coupling', type=float, default=1.5)
-parser.add_argument('--steps', type=int, default=120)
-parser.add_argument('--lr', type=float, default=0.05)
-parser.add_argument('--seed', type=int, default=0)
+parser.add_argument('--time', type=float, default=10.0,
+                    help='Integration time of the forward simulations')
+parser.add_argument('--step_size', type=float, default=0.1,
+                    help='Step size of the forward simulations')
+parser.add_argument('--weak_coupling', type=float, default=0.05,
+                    help='Coupling strength K of the weak-coupling run')
+parser.add_argument('--strong_coupling', type=float, default=1.0,
+                    help='Coupling strength K of the strong-coupling run')
+parser.add_argument('--true_coupling', type=float, default=1.5,
+                    help='Coupling to recover in the inverse problem')
+parser.add_argument('--steps', type=int, default=120,
+                    help='Optimization steps of the inverse problem')
+parser.add_argument('--lr', type=float, default=0.05,
+                    help='Learning rate of the inverse problem')
+parser.add_argument('--seed', type=int, default=0, help='Random seed')
 args = parser.parse_args()
+if args.steps < 1:
+    parser.error('--steps must be at least 1')
+if not args.time > 0:
+    parser.error('--time must be positive')
+if not args.step_size > 0:
+    parser.error('--step_size must be positive')
+if not args.lr > 0:
+    parser.error('--lr must be positive')
 
 torch_geometric.seed_everything(args.seed)
 data = KarateClub()[0]
