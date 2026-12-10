@@ -36,12 +36,12 @@ parser.add_argument('--seed', type=int, default=0, help='Random seed')
 args = parser.parse_args()
 if args.steps < 1:
     parser.error('--steps must be at least 1')
-if not args.time > 0:
-    parser.error('--time must be positive')
-if not args.step_size > 0:
-    parser.error('--step_size must be positive')
-if not args.lr > 0:
-    parser.error('--lr must be positive')
+for name in ['time', 'step_size', 'lr']:
+    if not (math.isfinite(getattr(args, name)) and getattr(args, name) > 0):
+        parser.error(f'--{name} must be positive and finite')
+for name in ['weak_coupling', 'strong_coupling', 'true_coupling']:
+    if not math.isfinite(getattr(args, name)):
+        parser.error(f'--{name} must be finite')
 
 torch_geometric.seed_everything(args.seed)
 data = KarateClub()[0]

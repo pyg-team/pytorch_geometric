@@ -482,8 +482,8 @@ class KuramotoConv(MessagePassing):
           edge indices :math:`(2, |\mathcal{E}|)`
           or sparse matrix :math:`(|\mathcal{V}|, |\mathcal{V}|)`,
           edge weights :math:`(|\mathcal{E}|)` *(optional)*,
-          natural frequencies :math:`(|\mathcal{V}|, F)` *(optional)*,
-          batch indices :math:`(|\mathcal{V}|)` *(optional)*
+          batch indices :math:`(|\mathcal{V}|)` *(optional)*,
+          natural frequencies :math:`(|\mathcal{V}|, F)` *(optional)*
         - **output:** node features :math:`(|\mathcal{V}|, F)`.
           If :obj:`return_attention_weights=True` for edge indices, then
           :math:`((|\mathcal{V}|, F), ((2, |\mathcal{E}'|),
@@ -726,7 +726,9 @@ class KuramotoConv(MessagePassing):
                 only, and skipped under :meth:`torch.compile`), if
                 :obj:`batch` is not an integer tensor of shape
                 :obj:`[num_nodes]`, or if :obj:`batch` contains negative
-                entries (checked in eager mode only, as for edge indices).
+                entries where it is used (with attention and
+                :obj:`normalization="squareplus"`; checked in eager mode
+                only, as for edge indices).
                 Also raised if :obj:`self.decomposed_layers` is not :obj:`1`
                 (*e.g.*, if changed after construction), if
                 :obj:`x` is not a floating-point tensor, if :obj:`x`,
@@ -794,8 +796,10 @@ class KuramotoConv(MessagePassing):
         if batch is not None:
             batch = batch.long()
             # Negative entries would fail inside `scatter` (with a device-side
-            # assert on CUDA). Checked in eager mode only, like edge indices:
-            if not is_compiling() and batch.numel() > 0:
+            # assert on CUDA). Checked in eager mode only, like edge indices,
+            # and only where `batch` is used:
+            if (self.attention and self.normalization == 'squareplus'
+                    and not is_compiling() and batch.numel() > 0):
                 min_batch = int(batch.min())
                 if min_batch < 0:
                     raise ValueError(f"'batch' must not contain negative "
@@ -851,8 +855,9 @@ class KuramotoConv(MessagePassing):
             edge_index = torch.stack([col, row], dim=0)
         elif is_torch_sparse and edge_index.layout == torch.sparse_coo:
             # `to_edge_index` marks COO matrices as coalesced in-place, which
-            # does not support backpropagation to their values:
-            coo = edge_index.coalesce()
+            # does not support backpropagation to their values. The values
+            # are cast first, since `coalesce` sums duplicates in their dtype:
+            coo = edge_index.to(x.dtype).coalesce()
             edge_index, edge_weight = coo.indices().flip([0]), coo.values()
         elif is_torch_sparse:
             edge_index, edge_weight = to_edge_index(edge_index)

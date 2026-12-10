@@ -371,6 +371,16 @@ def test_kuramoto_conv_edge_weight_dtype_duplicates():
     out = conv(x, edge_index, weight)
     assert torch.allclose(out, expected, rtol=0, atol=1e-12)
 
+    # The same holds for uncoalesced sparse COO and CSR matrices, whose entry
+    # `[i, j]` stores the edge `j -> i`:
+    for value in [weight, torch.ones(2, dtype=torch.bool)]:
+        expected = conv(x, edge_index, value.double())
+        coo = torch.sparse_coo_tensor(edge_index.flip(0), value, (2, 2))
+        csr = torch.sparse_csr_tensor(torch.tensor([0, 0, 2]),
+                                      torch.tensor([0, 0]), value, (2, 2))
+        for adj in [coo, csr]:
+            assert torch.allclose(conv(x, adj), expected, rtol=0, atol=1e-12)
+
     # The cast keeps the edge weights in the autograd graph:
     weight_f64 = weight.double().requires_grad_()
     weight_f32 = weight.float().requires_grad_()
@@ -743,12 +753,14 @@ def test_kuramoto_conv_invalid_arguments():
         conv(x, edge_index, batch=torch.zeros(6))
     with pytest.raises(ValueError, match="'batch' must be an integer tensor"):
         conv(x, edge_index, batch=torch.zeros(6, dtype=torch.bool))
-    # Negative batch entries are rejected (in eager mode):
-    for normalization in ['softmax', 'squareplus']:
-        conv_batch = KuramotoConv(8, normalization=normalization)
-        bad_batch = torch.tensor([0, 0, -1, 1, 1, 1])
-        with pytest.raises(ValueError, match='must not contain negative'):
-            conv_batch(x, edge_index, batch=bad_batch)
+    # Negative batch entries are rejected (in eager mode) where `batch` is
+    # used, i.e., with squareplus attention, and are otherwise not checked:
+    bad_batch = torch.tensor([0, 0, -1, 1, 1, 1])
+    conv_batch = KuramotoConv(8, normalization='squareplus')
+    with pytest.raises(ValueError, match='must not contain negative'):
+        conv_batch(x, edge_index, batch=bad_batch)
+    conv_batch = KuramotoConv(8, normalization='softmax')
+    assert conv_batch(x, edge_index, batch=bad_batch).size() == x.size()
     with pytest.raises(ValueError, match="must be a floating-point tensor"):
         conv(torch.zeros(6, 8, dtype=torch.long), edge_index)
 
