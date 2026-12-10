@@ -869,6 +869,88 @@ def test_kuramoto_conv_return_attention_weights_edge_cases():
     assert conv(x, edge_index, return_attention_weights=False).size() == (6, 8)
 
 
+def test_kuramoto_conv_return_attention_weights_reuses_sparse(monkeypatch):
+    import torch_geometric.contrib.nn.conv.kuramoto_conv as mod
+
+    x, edge_index = get_graph()
+    x.requires_grad_()
+    conv = KuramotoConv(8, time=1.0, step_size=0.5, heads=2)
+    expected = conv(x, edge_index)
+    A = dense_attention(conv, x, edge_index)
+
+    counts = {'coalesce': 0, 'index_sort': 0}
+    orig_coalesce = mod.coalesce
+    orig_sort = mod.index_sort
+
+    def counted_coalesce(*args, **kwargs):
+        counts['coalesce'] += 1
+        return orig_coalesce(*args, **kwargs)
+
+    def counted_sort(*args, **kwargs):
+        counts['index_sort'] += 1
+        return orig_sort(*args, **kwargs)
+
+    monkeypatch.setattr(mod, 'coalesce', counted_coalesce)
+    monkeypatch.setattr(mod, 'index_sort', counted_sort)
+
+    index_t = edge_index.flip([0])
+    for layout, to_sparse, expected_sorts in [
+        (torch.sparse_coo, to_torch_coo_tensor, 1),
+        (torch.sparse_csr, to_torch_csr_tensor, 1),
+        (torch.sparse_csc, to_torch_csc_tensor, 2),
+    ]:
+        counts['coalesce'] = 0
+        counts['index_sort'] = 0
+        adj = to_sparse(index_t, size=(6, 6))
+        out, (adj_t, alpha) = conv(x, adj, return_attention_weights=True)
+        assert counts['coalesce'] == 1
+        assert counts['index_sort'] == expected_sorts
+        assert adj_t.layout == layout
+        assert torch.allclose(out, expected, atol=1e-6)
+        assert torch.equal(adj_t.values(), alpha)
+        assert torch.allclose(adj_t.to_dense(), A, atol=1e-5)
+        grad, = torch.autograd.grad(out.sum() + alpha.sum(), x)
+        assert torch.isfinite(grad).all()
+
+    if torch_geometric.typing.WITH_TORCH_SPARSE:
+        counts['coalesce'] = 0
+        counts['index_sort'] = 0
+        adj = SparseTensor.from_edge_index(edge_index, sparse_sizes=(6, 6))
+        out, adj_t = conv(x, adj.t(), return_attention_weights=True)
+        assert counts['coalesce'] == 1
+        assert counts['index_sort'] == 0
+        assert isinstance(adj_t, SparseTensor)
+        assert torch.allclose(out, expected, atol=1e-6)
+        assert torch.allclose(adj_t.to_dense(), A, atol=1e-5)
+        grad, = torch.autograd.grad(out.sum() + adj_t.storage.value().sum(), x)
+        assert torch.isfinite(grad).all()
+
+    # Non-empty graph without edges (`add_self_loops=False`) across sparse
+    # layouts:
+    conv_no_loops = KuramotoConv(8, add_self_loops=False)
+    x4 = torch.randn(4, 8)
+    empty = torch.empty(2, 0, dtype=torch.long)
+    for layout, to_sparse in [
+        (torch.sparse_coo, to_torch_coo_tensor),
+        (torch.sparse_csr, to_torch_csr_tensor),
+        (torch.sparse_csc, to_torch_csc_tensor),
+    ]:
+        adj = to_sparse(empty, size=(4, 4))
+        out, (adj_t, alpha) = conv_no_loops(x4, adj,
+                                            return_attention_weights=True)
+        assert adj_t.layout == layout
+        assert adj_t.size() == (4, 4)
+        assert alpha.size() == (0, )
+        assert torch.allclose(out, 2.0 * x4, atol=1e-6)
+    if torch_geometric.typing.WITH_TORCH_SPARSE:
+        adj = SparseTensor.from_edge_index(empty, sparse_sizes=(4, 4))
+        out, adj_t = conv_no_loops(x4, adj, return_attention_weights=True)
+        assert isinstance(adj_t, SparseTensor)
+        assert adj_t.sparse_sizes() == (4, 4)
+        assert adj_t.nnz() == 0
+        assert torch.allclose(out, 2.0 * x4, atol=1e-6)
+
+
 @withPackage('torchdiffeq')
 @pytest.mark.parametrize('method', ['euler', 'rk4'])
 def test_kuramoto_conv_torchdiffeq_fixed_step(method):

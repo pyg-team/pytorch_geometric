@@ -865,11 +865,16 @@ class KuramotoConv(MessagePassing):
 
         adj: Adj = edge_index
         edge_weight = alpha
+        sparse_adj: Optional[SparseTensor] = None
         csr: Optional[Tuple[Tensor, Tensor, Tensor]] = None
+        row_sorted: Optional[Tensor] = None
         if is_sparse_tensor:
-            adj = SparseTensor(row=edge_index[1], col=edge_index[0],
-                               value=alpha,
-                               sparse_sizes=(num_nodes, num_nodes))
+            sparse_adj = adj = SparseTensor(
+                row=edge_index[1],
+                col=edge_index[0],
+                value=alpha,
+                sparse_sizes=(num_nodes, num_nodes),
+            )
             edge_weight = None
         elif is_torch_sparse:
             # Sort the edges by target node once to obtain the CSR layout of
@@ -877,7 +882,8 @@ class KuramotoConv(MessagePassing):
             row, col = edge_index[1], edge_index[0]
             _, perm = index_sort(row * num_nodes + col,
                                  max_value=num_nodes * num_nodes)
-            csr = (index2ptr(row[perm], num_nodes), col[perm], alpha[perm])
+            row_sorted = row[perm]
+            csr = (index2ptr(row_sorted, num_nodes), col[perm], alpha[perm])
             edge_weight = None
 
         if self.adjoint:
@@ -904,8 +910,16 @@ class KuramotoConv(MessagePassing):
                                if t.requires_grad and t.numel() > 0)
         out = self._integrate(vector_field, x, adjoint_params)
         if return_attention_weights:
-            return out, self._attention_weights(edge_index, alpha, num_nodes,
-                                                layout, is_sparse_tensor)
+            return out, self._attention_weights(
+                edge_index,
+                alpha,
+                num_nodes,
+                layout,
+                is_sparse_tensor,
+                sparse_adj=sparse_adj,
+                csr=csr,
+                row_sorted=row_sorted,
+            )
         return out
 
     def _attention_weights(
@@ -915,6 +929,9 @@ class KuramotoConv(MessagePassing):
         num_nodes: int,
         layout: Optional[torch.layout],
         is_sparse_tensor: bool,
+        sparse_adj: Optional[SparseTensor] = None,
+        csr: Optional[Tuple[Tensor, Tensor, Tensor]] = None,
+        row_sorted: Optional[Tensor] = None,
     ) -> Union[Tuple[Tensor, Tensor], SparseTensor]:
         r"""Returns the coefficients :obj:`alpha` of the edges in
         :obj:`edge_index` in the format of the input adjacency, as described
@@ -924,25 +941,37 @@ class KuramotoConv(MessagePassing):
         """
         size = (num_nodes, num_nodes)
         if is_sparse_tensor:
+            if sparse_adj is not None:
+                return sparse_adj
             return SparseTensor(row=edge_index[1], col=edge_index[0],
                                 value=alpha, sparse_sizes=size)
         if layout is None:
             return edge_index, alpha
 
-        # Sort the entries of the transposed adjacency matrix by row (by
-        # column for CSC), such that `alpha` holds the values in the order
-        # of the sparse matrix. There is nothing to sort without edges:
+        if layout == torch.sparse_csr:
+            if csr is not None:
+                return torch.sparse_csr_tensor(*csr, size=size), csr[2]
+            return to_torch_csr_tensor(edge_index.flip([0]), alpha, size,
+                                       is_coalesced=True), alpha
+
+        if layout == torch.sparse_coo:
+            if row_sorted is not None and csr is not None:
+                index_t = torch.stack([row_sorted, csr[1]], dim=0)
+                alpha = csr[2]
+            else:
+                index_t = edge_index.flip([0])
+            return to_torch_coo_tensor(index_t, alpha, size,
+                                       is_coalesced=True), alpha
+
+        # CSC is sorted by column rather than row; since duplicates were
+        # already merged in `forward`, only a column-major sort is needed:
         index_t = edge_index.flip([0])
         if index_t.size(1) > 0:
-            index_t, alpha = coalesce(index_t, alpha, num_nodes=num_nodes,
-                                      sort_by_row=layout != torch.sparse_csc)
-        if layout == torch.sparse_csr:
-            adj = to_torch_csr_tensor(index_t, alpha, size, is_coalesced=True)
-        elif layout == torch.sparse_csc:
-            adj = to_torch_csc_tensor(index_t, alpha, size, is_coalesced=True)
-        else:
-            adj = to_torch_coo_tensor(index_t, alpha, size, is_coalesced=True)
-        return adj, alpha
+            _, perm = index_sort(index_t[1] * num_nodes + index_t[0],
+                                 max_value=num_nodes * num_nodes)
+            index_t, alpha = index_t[:, perm], alpha[perm]
+        return to_torch_csc_tensor(index_t, alpha, size,
+                                   is_coalesced=True), alpha
 
     def _coupling(self, x: Tensor, adj: Adj, edge_weight: OptTensor) -> Tensor:
         r"""Returns the coupling term of the vector field at phases :obj:`x`,
