@@ -244,10 +244,11 @@ class KuramotoConv(MessagePassing):
         and need no compiled extension. Native PyTorch sparse matrices (COO,
         CSR, CSC) are an alternative, and :class:`torch_sparse.SparseTensor`
         is supported for code that uses :obj:`torch_sparse`. All formats give
-        the same result, since duplicates are merged first in the same way
-        (with attention, into one coefficient :math:`a_{i,j}`; without, by
-        summing weights, unweighted copies counting as :obj:`1`). With the
-        default :obj:`flow="source_to_target"`, messages flow from
+        the same result up to floating-point rounding, since duplicates are
+        merged first in the same way (with attention, into one coefficient
+        :math:`a_{i,j}`; without, by summing weights, unweighted copies
+        counting as :obj:`1`). With the default
+        :obj:`flow="source_to_target"`, messages flow from
         :obj:`edge_index[0]` to :obj:`edge_index[1]`; sparse matrices use
         PyG's transposed layout, in which :obj:`adj_t[i, j]` is an edge from
         node :math:`j` to node :math:`i` (*e.g.*, from
