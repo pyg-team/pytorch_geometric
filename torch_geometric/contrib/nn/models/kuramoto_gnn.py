@@ -107,7 +107,8 @@ class KuramotoGNN(torch.nn.Module):
     Args:
         in_channels (int): Size of each input sample, or :obj:`-1` to derive
             the size from the first input(s) to the forward method.
-        hidden_channels (int): Size of each oscillator state.
+        hidden_channels (int): Number of oscillators per node (each hidden
+            channel is one oscillator phase).
         out_channels (int): Size of each output sample.
         coupling (float, optional): The coupling strength :math:`K`, a fixed
             constant that needs to be finite. (default: :obj:`1.0`)

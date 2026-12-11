@@ -147,9 +147,9 @@ class KuramotoConv(MessagePassing):
     :class:`KuramotoConv` treats each feature channel of a node as the phase
     of an oscillator. Rather than stacking message-passing layers, it evolves
     these phases over a continuous time interval and returns the final phases,
-    with the shape of the input. Each node rotates at its own natural
-    frequency and interacts with its neighbors through the sine of their phase
-    differences:
+    with the shape of the input. Each node has one natural frequency per
+    feature channel (one per oscillator) and interacts with its neighbors
+    through the sine of their phase differences:
 
     .. math::
         \frac{d \mathbf{x}_i(t)}{dt} = \boldsymbol{\omega}_i + K
@@ -157,12 +157,13 @@ class KuramotoConv(MessagePassing):
         \sin \left( \mathbf{x}_j(t) - \mathbf{x}_i(t) \right),
 
     from :math:`t = 0` to :math:`t = T`. Here, :math:`\boldsymbol{\omega}_i`
-    is the natural frequency of node :math:`i`, :math:`K` (:obj:`coupling`)
-    the coupling strength, :math:`a_{i,j}` the coupling coefficient of the
-    edge from node :math:`j` to node :math:`i`, and :math:`T` (:obj:`time`)
-    the integration time, *i.e.*, the continuous depth. Each of the :math:`F`
-    channels evolves as its own Kuramoto model with the same :math:`a_{i,j}`,
-    and phases are real numbers not wrapped into :math:`[0, 2\pi)`.
+    holds the natural frequencies of node :math:`i`, :math:`K`
+    (:obj:`coupling`) the coupling strength, :math:`a_{i,j}` the coupling
+    coefficient of the edge from node :math:`j` to node :math:`i`, and
+    :math:`T` (:obj:`time`) the integration time, *i.e.*, the continuous
+    depth. Each of the :math:`F` channels evolves as its own Kuramoto model
+    with the same :math:`a_{i,j}`, and phases are real numbers not wrapped
+    into :math:`[0, 2\pi)`.
 
     By default, the input :math:`\mathbf{X}(0)` supplies both the initial
     phases and the natural frequencies (:math:`\boldsymbol{\Omega} =
@@ -184,11 +185,10 @@ class KuramotoConv(MessagePassing):
     and edge weights, the operator simulates the classical Kuramoto model on a
     (weighted) graph.
 
-    Existing self-loops are kept (after duplicate merging);
-    :obj:`add_self_loops=True` (default) adds missing self-loops
-    :math:`(i, i)` (weight :obj:`1.0` when :obj:`attention=False`). They
-    contribute :math:`\sin(0) = 0` to the coupling, yet with attention still
-    receive weight :math:`a_{i,i}` (and enter :obj:`mean_field=True`).
+    Self-loops :math:`(i, i)` (kept if present, or added when
+    :obj:`add_self_loops=True`) contribute :math:`\sin(0) = 0` to the
+    coupling, yet with attention still receive weight :math:`a_{i,i}` (and
+    enter :obj:`mean_field=True`).
 
     .. code-block:: python
 
