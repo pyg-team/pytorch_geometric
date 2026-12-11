@@ -2,10 +2,13 @@
 node classification on a Planetoid dataset (Cora, CiteSeer or PubMed), with
 the public split.
 
-Usage:
+Usage (reading the Planetoid files requires SciPy, `pip install scipy`):
 
     # Built-in RK4 solver (no extra dependencies):
     python examples/contrib/kuramoto_gnn.py --dataset Cora
+
+    # Choose the device instead of the automatic choice (GPU if available):
+    python examples/contrib/kuramoto_gnn.py --device cpu
 
     # Adaptive solver of the paper, and adjoint differentiation (both require
     # `pip install torchdiffeq`):
@@ -38,6 +41,24 @@ To reload a saved checkpoint for evaluation (also on a CPU-only machine):
     model = KuramotoGNN(**checkpoint['model_kwargs'])
     model.load_state_dict(checkpoint['state_dict'])
     model.eval()  # Disable dropout.
+
+To check that the reloaded model's decisions do not depend on the step size
+of a fixed-step solver (such as the default 'rk4'), compare it with a copy
+that uses half the step size, on the CPU (`data = dataset[0]` loaded as in
+this script, without `--sparse` or `--sparse-backend`):
+
+    kwargs = checkpoint['model_kwargs']
+    fine = KuramotoGNN(**dict(kwargs, step_size=kwargs['step_size'] / 2))
+    fine.load_state_dict(checkpoint['state_dict'])
+    fine.eval()
+    with torch.no_grad():
+        out = model(data.x, data.edge_index)
+        out_fine = fine(data.x, data.edge_index)
+    agree = (out.argmax(-1) == out_fine.argmax(-1)).float().mean()
+    diff = (out - out_fine).abs().max()
+
+An agreement near 1 suggests that the decisions are insensitive to the step
+size; compare the logits (`diff`) when numerical accuracy matters.
 """
 import argparse
 import os.path as osp
@@ -72,6 +93,10 @@ parser.add_argument('--epochs', type=int, default=200)
 parser.add_argument('--seed', type=int, default=None,
                     help='Seed initialization and dropout for reproducibility')
 parser.add_argument(
+    '--device', type=str, default='auto',
+    help="Device to train on, e.g., 'cpu' or 'cuda' ('auto' picks an "
+    'available accelerator, otherwise the CPU)')
+parser.add_argument(
     '--sparse', action='store_true',
     help='Use a native PyTorch CSR adjacency matrix (same as '
     '--sparse-backend torch), which saves memory on small graphs such as '
@@ -104,7 +129,7 @@ if (sparse_backend == 'torch_sparse'
 if args.seed is not None:
     torch_geometric.seed_everything(args.seed)
 
-device = torch_geometric.device('auto')
+device = torch_geometric.device(args.device)
 
 init_wandb(name=f'KuramotoGNN-{args.dataset}', time=args.time,
            coupling=args.coupling, epochs=args.epochs,

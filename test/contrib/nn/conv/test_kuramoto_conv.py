@@ -1362,6 +1362,9 @@ def test_kuramoto_conv_sparse_tensor_gradients(attention, normalization,
 @onlyFullTest
 @withPackage('torch>=2.1.0')
 def test_compile_kuramoto_conv():
+    # Compiled and eager forward and backward passes agree for one
+    # configuration (edge indices, attention, built-in RK4); this does not
+    # test full-graph compilation or other options:
     x, edge_index = get_graph()
     x.requires_grad_()
     conv = KuramotoConv(8, time=2.0, step_size=0.5, heads=2)
@@ -1881,8 +1884,10 @@ def test_kuramoto_conv_device_adaptive(device, adjoint):
 
     expected = run_on_device(conv, torch.device('cpu'), *args)
     actual = run_on_device(conv, device, *args)
+    # Rounding differences can change the accepted steps in single precision,
+    # so the adjoint gradients are compared with a relative tolerance:
     for a, e in zip(actual, expected):
-        assert torch.allclose(a, e, atol=1e-4)
+        assert torch.allclose(a, e, rtol=1e-3, atol=1e-4)
 
 
 @withDevice

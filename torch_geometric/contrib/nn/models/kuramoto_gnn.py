@@ -54,9 +54,10 @@ class KuramotoGNN(torch.nn.Module):
 
     See `examples/contrib/kuramoto_gnn.py
     <https://github.com/pyg-team/pytorch_geometric/blob/master/examples/
-    contrib/kuramoto_gnn.py>`_ for a training script, and
+    contrib/kuramoto_gnn.py>`_ for a training script and a step-size
+    convergence check, and
     :class:`~torch_geometric.contrib.nn.conv.KuramotoConv` for its main
-    arguments, solver settings and a step-size convergence check.
+    arguments and solver settings.
 
     .. note::
 
@@ -108,8 +109,8 @@ class KuramotoGNN(torch.nn.Module):
             the size from the first input(s) to the forward method.
         hidden_channels (int): Size of each oscillator state.
         out_channels (int): Size of each output sample.
-        coupling (float, optional): The coupling strength :math:`K`, which
-            needs to be finite. (default: :obj:`1.0`)
+        coupling (float, optional): The coupling strength :math:`K`, a fixed
+            constant that needs to be finite. (default: :obj:`1.0`)
         time (float, optional): The finite integration time :math:`T > 0`.
             (default: :obj:`1.0`)
         input_dropout (float, optional): Dropout probability of the input
