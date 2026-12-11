@@ -27,7 +27,7 @@ Convolutional Layers
 .. automodule:: torch_geometric.contrib.nn.conv
    :members:
    :undoc-members:
-   :exclude-members: message, aggregate, message_and_aggregate, update, MessagePassing, training, initialize_parameters
+   :exclude-members: message, aggregate, message_and_aggregate, edge_update, update, MessagePassing, training, initialize_parameters
 
 Models
 ------

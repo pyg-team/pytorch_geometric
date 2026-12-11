@@ -1,0 +1,85 @@
+# Contribution-specific CI for `KuramotoConv` / `KuramotoGNN`. PyG's regular
+# workflows do not install `torchdiffeq`, so they skip the adaptive and adjoint
+# solver tests. This workflow triggers only on the Kuramoto files, runs their
+# tests with `torchdiffeq` and `torch_sparse`, and smoke-runs both Kuramoto
+# examples. Maintainers can drop it or fold these tests into an existing
+# optional-dependency workflow.
+name: Testing Kuramoto
+
+on:  # yamllint disable-line rule:truthy
+  push:
+    branches:
+      - master
+    paths:
+      - 'torch_geometric/contrib/nn/conv/__init__.py'
+      - 'torch_geometric/contrib/nn/conv/kuramoto_conv.py'
+      - 'torch_geometric/contrib/nn/models/__init__.py'
+      - 'torch_geometric/contrib/nn/models/kuramoto_gnn.py'
+      - 'test/contrib/nn/conv/test_kuramoto_conv.py'
+      - 'test/contrib/nn/models/test_kuramoto_gnn.py'
+      - 'examples/contrib/kuramoto_gnn.py'
+      - 'examples/contrib/kuramoto_oscillators.py'
+      - '.github/workflows/testing_kuramoto.yml'
+  pull_request:
+    paths:
+      - 'torch_geometric/contrib/nn/conv/__init__.py'
+      - 'torch_geometric/contrib/nn/conv/kuramoto_conv.py'
+      - 'torch_geometric/contrib/nn/models/__init__.py'
+      - 'torch_geometric/contrib/nn/models/kuramoto_gnn.py'
+      - 'test/contrib/nn/conv/test_kuramoto_conv.py'
+      - 'test/contrib/nn/models/test_kuramoto_gnn.py'
+      - 'examples/contrib/kuramoto_gnn.py'
+      - 'examples/contrib/kuramoto_oscillators.py'
+      - '.github/workflows/testing_kuramoto.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ startsWith(github.ref, 'refs/pull/') || github.run_number }}  # yamllint disable-line
+  # Only cancel intermediate builds if on a PR:
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
+
+jobs:
+  kuramoto_pytest:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup packages
+        uses: ./.github/actions/setup
+
+      - name: Install main package
+        run: |
+          uv pip install -e ".[test]"
+          # Optional dependency of the adaptive and adjoint solvers:
+          uv pip install torchdiffeq
+
+      - name: Check installation
+        run: |
+          # Tests of these optional backends are skipped if they are missing,
+          # which would silently reduce coverage:
+          python -c "import torchdiffeq; print('torchdiffeq:', torchdiffeq.__version__)"
+          python -c "import torch_geometric.typing as typing; assert typing.WITH_TORCH_SPARSE, 'SparseTensor coverage requires torch_sparse'"
+
+      - name: Run tests
+        timeout-minutes: 15
+        run: |
+          pytest test/contrib/nn/conv/test_kuramoto_conv.py \
+            test/contrib/nn/models/test_kuramoto_gnn.py -rs | tee pytest.log
+          # Fail if any test was skipped for a missing `torchdiffeq`:
+          if grep -q "Package torchdiffeq not found" pytest.log; then
+            exit 1
+          fi
+        shell: bash
+        env:
+          FULL_TEST: 1
+
+      - name: Run examples
+        timeout-minutes: 5
+        run: |
+          python examples/contrib/kuramoto_oscillators.py --steps 5
+          python examples/contrib/kuramoto_gnn.py --dataset Cora --epochs 2 --seed 0 \
+            --checkpoint "$RUNNER_TEMP/kuramoto.pt"
+          python examples/contrib/kuramoto_gnn.py --dataset Cora --epochs 2 --seed 0 \
+            --adjoint
+        shell: bash
