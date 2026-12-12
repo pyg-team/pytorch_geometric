@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- Fixed `MLP` returning the output as its hidden embedding when `plain_last=False`
+- Fixed `MLP` returning the output as its hidden embedding when `plain_last=False` ([#10961](https://github.com/pyg-team/pytorch_geometric/pull/10961))
 
 - Fixed `HashTensor` string keys with `xxhash>=4.0` ([#10779](https://github.com/pyg-team/pytorch_geometric/pull/10779))
 
