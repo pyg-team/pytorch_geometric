@@ -64,16 +64,27 @@ def test_batch(norm):
             model(x, batch=batch, batch_size=1)
 
 
-def test_mlp_return_emb():
+@pytest.mark.parametrize('plain_last', [False, True])
+def test_mlp_return_emb(plain_last):
     x = torch.randn(4, 16)
 
-    mlp = MLP([16, 32, 1])
+    mlp = MLP([16, 32, 1], norm=None, plain_last=plain_last)
 
     out, emb = mlp(x, return_emb=True)
     assert out.size() == (4, 1)
     assert emb.size() == (4, 32)
+    torch.testing.assert_close(emb, mlp.lins[0](x).relu())
 
     out, emb = mlp(x, return_emb=False)
+    assert out.size() == (4, 1)
+    assert emb is None
+
+
+@pytest.mark.parametrize('plain_last', [False, True])
+def test_single_layer_mlp_return_emb(plain_last):
+    x = torch.randn(4, 16)
+    mlp = MLP([16, 1], plain_last=plain_last)
+    out, emb = mlp(x, return_emb=True)
     assert out.size() == (4, 1)
     assert emb is None
 

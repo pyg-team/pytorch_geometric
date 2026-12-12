@@ -220,7 +220,8 @@ class MLP(torch.nn.Module):
                 (default: :obj:`None`)
             return_emb (bool, optional): If set to :obj:`True`, will
                 additionally return the embeddings before execution of the
-                final output layer. (default: :obj:`False`)
+                final output layer. A single-layer MLP returns :obj:`None`
+                for the embedding. (default: :obj:`False`)
         """
         # `return_emb` is annotated here as `NoneType` to be compatible with
         # TorchScript, which does not support different return types based on
@@ -240,7 +241,7 @@ class MLP(torch.nn.Module):
             if self.act is not None and not self.act_first:
                 x = self.act(x)
             x = F.dropout(x, p=self.dropout[i], training=self.training)
-            if isinstance(return_emb, bool) and return_emb is True:
+            if return_emb is True and i == self.num_layers - 2:
                 emb = x
 
         if self.plain_last:
