@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- Fixed `Node2Vec` pickling for spawned data loader workers
+- Fixed `Node2Vec` pickling for `spawn` and `forkserver` data loader workers ([#10890](https://github.com/pyg-team/pytorch_geometric/pull/10890))
 
 - Fixed `HashTensor` string keys with `xxhash>=4.0` ([#10779](https://github.com/pyg-team/pytorch_geometric/pull/10779))
 
