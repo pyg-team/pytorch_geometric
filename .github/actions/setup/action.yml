@@ -62,9 +62,12 @@ runs:
       env:
         CMAKE_BUILD_PARALLEL_LEVEL: '2'
       run: |
-        # Fall back to the merged migration until the 0.11.0 wheels ship.
-        index="https://data.pyg.org/whl/torch-${{ inputs.torch-version }}+${{ inputs.cuda-version }}.html"
-        if ! uv pip install --no-config --no-index "pyg-lib>=0.11.0" -f "$index"; then
+        # Prefer stable wheels, then nightlies containing both migrations.
+        base="https://data.pyg.org/whl"
+        index="torch-${{ inputs.torch-version }}+${{ inputs.cuda-version }}.html"
+        if ! uv pip install --no-config --no-index "pyg-lib>=0.11.0" -f "$base/$index" &&
+           ! uv pip install --no-config --no-index --prerelease=allow \
+             "pyg-lib>=0.11.0.dev20261215" -f "$base/nightly/$index"; then
           uv pip install "cmake<4" ninja wheel
           python -m pip install --no-build-isolation \
             git+https://github.com/pyg-team/pyg-lib.git@e5a3aedb20c753bc56269860e3a5a6a133c84c5d

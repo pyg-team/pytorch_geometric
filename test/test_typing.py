@@ -36,7 +36,8 @@ def test_edge_type_str():
         EdgeTypeStr('a__b__c__d').to_tuple()
 
 
-def test_ignored_extensions(tmp_path):
+@pytest.mark.parametrize('version', ['0.10.0', '0.11.0.dev20261214+pt215cpu'])
+def test_ignored_extensions(tmp_path, version):
     import subprocess
     import sys
 
@@ -45,7 +46,7 @@ def test_ignored_extensions(tmp_path):
     for name in ('torch_scatter', 'torch_sparse', 'torch_cluster',
                  'torch_spline_conv'):
         (tmp_path / f'{name}.py').write_text("raise SystemExit(1)")
-    (tmp_path / 'pyg_lib.py').write_text("__version__ = '0.10.0'")
+    (tmp_path / 'pyg_lib.py').write_text(f"__version__ = {version!r}")
     subprocess.run([
         sys.executable, '-c', """
 import sys
@@ -57,12 +58,12 @@ with warnings.catch_warnings(record=True) as caught:
     from torch_geometric.testing import has_package
 assert not typing.WITH_PYG_LIB and not has_package('pyg_lib')
 assert any('pyg-lib>=0.11.0' in str(w.message) and
-           '0.10.0' in str(w.message) for w in caught)
+           sys.argv[2] in str(w.message) for w in caught)
 for module in typing.LEGACY_EXTENSIONS:
     assert module not in sys.modules
     assert not has_package(module)
     assert any(module.replace('_', '-') in str(w.message) and
                'ignored by PyG' in str(w.message) for w in caught)
 """,
-        str(tmp_path)
+        str(tmp_path), version
     ], check=True)

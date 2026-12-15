@@ -47,7 +47,8 @@ if not hasattr(torch, 'sparse_csc'):
 try:
     import pyg_lib
 
-    if Version(pyg_lib.__version__) < Version('0.11.0'):
+    # The first nightly with the 0.11.0 migration was built on 2026-12-15.
+    if Version(pyg_lib.__version__) < Version('0.11.0.dev20261215'):
         raise RuntimeError(f"PyG requires 'pyg-lib>=0.11.0' for extension "
                            f"support (found {pyg_lib.__version__})")
     WITH_PYG_LIB = True

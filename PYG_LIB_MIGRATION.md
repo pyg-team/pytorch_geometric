@@ -2,7 +2,7 @@
 
 PyG 2.9 uses PyTorch and, for compiled operators, optional `pyg-lib>=0.11.0`.
 PyG ignores installed copies of `torch-scatter`, `torch-sparse`, `torch-cluster` and `torch-spline-conv` and emits a deprecation warning for each one. They can stay installed for other projects.
-PyG still works without pyg-lib. A version below 0.11.0 triggers a warning and disables the extension.
+PyG still works without pyg-lib. The stable minimum is 0.11.0. For testing before release, the first compatible nightly is `0.11.0.dev20261215`. PyG warns and disables older builds.
 
 The audit covers the four packages in [PyG #10716](https://github.com/pyg-team/pytorch_geometric/issues/10716).
 The merged [pyg-lib #751](https://github.com/pyg-team/pyg-lib/pull/751) and [#752](https://github.com/pyg-team/pyg-lib/pull/752) supply the new kernels.
@@ -46,6 +46,12 @@ The [upstream METIS fix](https://github.com/KarypisLab/METIS/commit/36262adecaa9
 ## Reproduce the integration checks
 
 Use a PyG test environment with PyTorch 2.15 and a pyg-lib wheel built from [the merged source](https://github.com/pyg-team/pyg-lib/commit/e5a3aedb20c753bc56269860e3a5a6a133c84c5d) or a subsequent release.
+For nightly testing with PyTorch 2.15 on CPU, install the wheel separately from the stable `extensions` extra.
+
+```bash
+python -m pip install --pre "pyg-lib>=0.11.0.dev20261215" -f https://data.pyg.org/whl/nightly/torch-2.15.0+cpu.html
+```
+
 Run from the PyG repository root in Bash. This subset excludes dataset downloads. It runs on CPU and available accelerators.
 
 ```bash
