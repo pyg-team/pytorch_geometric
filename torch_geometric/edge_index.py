@@ -1765,16 +1765,13 @@ def sub_(
 # Sparse-Dense Matrix Multiplication ##########################################
 
 
-def _torch_sparse_spmm(
+def _extension_spmm(
     input: EdgeIndex,
     other: Tensor,
     value: Optional[Tensor] = None,
     reduce: ReduceType = 'sum',
     transpose: bool = False,
 ) -> Tensor:
-    # `torch-sparse` still provides a faster sparse-dense matrix multiplication
-    # code path on GPUs (after all these years...):
-    assert torch_geometric.typing.WITH_TORCH_SPARSE
     reduce = PYG_REDUCE[reduce] if reduce in PYG_REDUCE else reduce
 
     # Optional arguments for backpropagation:
@@ -1794,6 +1791,29 @@ def _torch_sparse_spmm(
         if other.requires_grad and reduce in ['sum', 'mean']:
             (colptr, _), perm = input.get_csr()
 
+    if torch_geometric.typing.WITH_PYG_SPMM:
+        # Keep the EdgeIndex caches in their original dtype. The native
+        # operator expects all sparse indices and permutations to be int64.
+        if value is not None and value.dtype != other.dtype:
+            dtype = torch.promote_types(value.dtype, other.dtype)
+            value, other = value.to(dtype), other.to(dtype)
+
+        # An inferred sparse size can omit trailing isolated nodes. Let
+        # pyg-lib rebuild the pointer with the full dense dimension then.
+        if colptr is not None and colptr.numel() != other.size(-2) + 1:
+            colptr = None
+        return torch.ops.pyg.spmm(
+            rowptr.long(),
+            col.long(),
+            value,
+            other,
+            reduce,
+            row.long(),
+            colptr.long() if colptr is not None else None,
+            perm.long() if perm is not None else None,
+        )[0]
+
+    assert torch_geometric.typing.WITH_TORCH_SPARSE
     if reduce == 'sum':
         return torch.ops.torch_sparse.spmm_sum(  #
             row, rowptr, col, value, colptr, perm, other)
@@ -1943,13 +1963,17 @@ def _spmm(
         raise ValueError(f"'matmul(..., transpose=True)' requires "
                          f"'{cls_name}' to be sorted by columns")
 
-    if (torch_geometric.typing.WITH_TORCH_SPARSE and not is_compiling()
-            and other.is_cuda):  # pragma: no cover
-        return _torch_sparse_spmm(input, other, value, reduce, transpose)
+    use_extension = (not is_compiling()
+                     and other.device.type in ('cpu', 'cuda')
+                     and (torch_geometric.typing.WITH_PYG_SPMM
+                          or torch_geometric.typing.WITH_TORCH_SPARSE))
+
+    if use_extension and (other.is_cuda or other.dim() > 2):
+        return _extension_spmm(input, other, value, reduce, transpose)
 
     if value is not None and value.requires_grad:
-        if torch_geometric.typing.WITH_TORCH_SPARSE and not is_compiling():
-            return _torch_sparse_spmm(input, other, value, reduce, transpose)
+        if use_extension:
+            return _extension_spmm(input, other, value, reduce, transpose)
         return _scatter_spmm(input, other, value, reduce, transpose)
 
     if torch_geometric.typing.WITH_PT20:
@@ -1964,8 +1988,8 @@ def _spmm(
         if not other.is_cuda and not other.requires_grad:
             return _TorchSPMM.apply(input, other, value, reduce, transpose)
 
-    if torch_geometric.typing.WITH_TORCH_SPARSE and not is_compiling():
-        return _torch_sparse_spmm(input, other, value, reduce, transpose)
+    if use_extension:
+        return _extension_spmm(input, other, value, reduce, transpose)
 
     return _scatter_spmm(input, other, value, reduce, transpose)
 

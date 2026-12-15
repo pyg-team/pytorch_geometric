@@ -22,6 +22,7 @@ from torch_geometric.testing import (
 )
 from torch_geometric.typing import (
     WITH_EDGE_TIME_NEIGHBOR_SAMPLE,
+    WITH_PYG_INDUCED,
     WITH_PYG_LIB,
     WITH_TORCH_SPARSE,
     WITH_WEIGHTED_NEIGHBOR_SAMPLE,
@@ -42,7 +43,14 @@ DTYPES = [
 SUBGRAPH_TYPES = [
     pytest.param(SubgraphType.directional, id='directional'),
     pytest.param(SubgraphType.bidirectional, id='bidirectional'),
-    pytest.param(SubgraphType.induced, id='induced'),
+    pytest.param(
+        SubgraphType.induced,
+        id='induced',
+        marks=pytest.mark.skipif(
+            not WITH_PYG_INDUCED and not WITH_TORCH_SPARSE,
+            reason="No induced neighbor sampler installed",
+        ),
+    ),
 ]
 
 FILTER_PER_WORKERS = [
@@ -73,10 +81,9 @@ def test_homo_neighbor_loader_basic(
 ):
     if dtype != torch.int64 and not torch_geometric.typing.WITH_PT20:
         return
-    induced = SubgraphType.induced
-    if subgraph_type == SubgraphType.induced and not WITH_TORCH_SPARSE:
-        return
-    if dtype != torch.int64 and (not WITH_PYG_LIB or subgraph_type == induced):
+    if dtype != torch.int64 and (not WITH_PYG_LIB or
+                                 (subgraph_type == SubgraphType.induced
+                                  and not WITH_PYG_INDUCED)):
         return
 
     torch.manual_seed(12345)
@@ -147,10 +154,9 @@ def test_homo_neighbor_loader_basic(
 def test_hetero_neighbor_loader_basic(subgraph_type, dtype):
     if dtype != torch.int64 and not torch_geometric.typing.WITH_PT20:
         return
-    induced = SubgraphType.induced
-    if subgraph_type == SubgraphType.induced and not WITH_TORCH_SPARSE:
-        return
-    if dtype != torch.int64 and (not WITH_PYG_LIB or subgraph_type == induced):
+    if dtype != torch.int64 and (not WITH_PYG_LIB or
+                                 (subgraph_type == SubgraphType.induced
+                                  and not WITH_PYG_INDUCED)):
         return
 
     torch.manual_seed(12345)
@@ -309,12 +315,31 @@ def test_hetero_neighbor_loader_basic(subgraph_type, dtype):
         assert not batch.has_isolated_nodes()
 
 
+@pytest.mark.skipif(not WITH_PYG_INDUCED, reason="Requires induced sampling")
+def test_induced_neighbor_loader():
+    # Sampling one hop from node 0 finds 1 -> 0. The induced subgraph
+    # also contains 0 -> 1, but excludes 2 -> 1.
+    data = Data(edge_index=torch.tensor([[0, 1, 2], [1, 0, 1]]), num_nodes=3)
+    loader = NeighborLoader(data, num_neighbors=[-1], input_nodes=[0],
+                            subgraph_type='induced')
+    batch = next(iter(loader))
+    assert batch.n_id.tolist() == [0, 1]
+    assert 'num_sampled_nodes' not in batch
+    assert 'num_sampled_edges' not in batch
+    assert batch.e_id.sort().values.tolist() == [0, 1]
+    assert torch.equal(batch.n_id[batch.edge_index],
+                       data.edge_index[:, batch.e_id])
+
+    loader = NeighborLoader(data, num_neighbors=[-1], input_nodes=[0],
+                            subgraph_type='induced', disjoint=True)
+    with pytest.raises(ValueError, match="'disjoint' sampling not supported"):
+        next(iter(loader))
+
+
 @pytest.mark.dataset
 @onlyNeighborSampler
 @pytest.mark.parametrize('subgraph_type', SUBGRAPH_TYPES)
 def test_homo_neighbor_loader_on_karate(get_dataset, subgraph_type):
-    if subgraph_type == SubgraphType.induced and not WITH_TORCH_SPARSE:
-        return
     dataset = get_dataset(name='karate')
     data = dataset[0]
 
@@ -359,8 +384,6 @@ def test_homo_neighbor_loader_on_karate(get_dataset, subgraph_type):
 @onlyNeighborSampler
 @pytest.mark.parametrize('subgraph_type', SUBGRAPH_TYPES)
 def test_hetero_neighbor_loader_on_karate(get_dataset, subgraph_type):
-    if subgraph_type == SubgraphType.induced and not WITH_TORCH_SPARSE:
-        return
     dataset = get_dataset(name='karate')
     data = dataset[0]
 

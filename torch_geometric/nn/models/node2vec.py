@@ -66,7 +66,8 @@ class Node2Vec(torch.nn.Module):
         self.num_nodes = maybe_num_nodes(edge_index, num_nodes)
 
         row, col = sort_edge_index(edge_index, num_nodes=self.num_nodes).cpu()
-        self.rowptr, self.col = index2ptr(row, self.num_nodes), col
+        self.rowptr, self.col = index2ptr(row.long(),
+                                          self.num_nodes), col.long()
 
         self.EPS = 1e-15
         assert walk_length >= context_size
@@ -100,7 +101,7 @@ class Node2Vec(torch.nn.Module):
     @torch.jit.export
     def pos_sample(self, batch: Tensor) -> Tensor:
         batch = batch.repeat(self.walks_per_node)
-        rw = self.random_walk_fn(self.rowptr, self.col, batch,
+        rw = self.random_walk_fn(self.rowptr, self.col, batch.long(),
                                  self.walk_length, self.p, self.q)
         if not isinstance(rw, Tensor):
             rw = rw[0]

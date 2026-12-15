@@ -45,6 +45,15 @@ if not hasattr(torch, 'sparse_csc'):
 try:
     import pyg_lib  # noqa
     WITH_PYG_LIB = True
+    WITH_PYG_SCATTER = hasattr(pyg_lib.ops, 'scatter')
+    WITH_PYG_SEGMENT = hasattr(pyg_lib.ops, 'segment_csr')
+    WITH_PYG_INTEGER_MEAN = getattr(pyg_lib.ops, 'WITH_INTEGER_MEAN', False)
+    WITH_PYG_SPMM = hasattr(pyg_lib.ops, 'spmm')
+    WITH_PYG_HGT_SAMPLE = hasattr(pyg_lib.sampler, 'hgt_sample')
+    WITH_PYG_EGO_SAMPLE = hasattr(pyg_lib.sampler, 'ego_k_hop_sample_adj')
+    WITH_PYG_SAMPLE_ADJ = hasattr(pyg_lib.sampler, 'sample_adj')
+    WITH_PYG_WALK_EDGES = hasattr(torch.ops.pyg, 'random_walk_with_edges')
+    WITH_PYG_INDUCED = getattr(pyg_lib.sampler, 'WITH_INDUCED', False)
     WITH_GMM = WITH_PT20 and hasattr(pyg_lib.ops, 'grouped_matmul')
     WITH_SEGMM = hasattr(pyg_lib.ops, 'segment_matmul')
     if (WITH_SEGMM and 'PYTEST_CURRENT_TEST' in os.environ
@@ -93,6 +102,15 @@ except Exception as e:
             f"Disabling its usage. Stacktrace: {e}", stacklevel=2)
     pyg_lib = object
     WITH_PYG_LIB = False
+    WITH_PYG_SCATTER = False
+    WITH_PYG_SEGMENT = False
+    WITH_PYG_INTEGER_MEAN = False
+    WITH_PYG_SPMM = False
+    WITH_PYG_HGT_SAMPLE = False
+    WITH_PYG_EGO_SAMPLE = False
+    WITH_PYG_SAMPLE_ADJ = False
+    WITH_PYG_WALK_EDGES = False
+    WITH_PYG_INDUCED = False
     WITH_GMM = False
     WITH_SEGMM = False
     WITH_SAMPLED_OP = False

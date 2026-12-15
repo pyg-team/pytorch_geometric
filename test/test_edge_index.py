@@ -12,8 +12,8 @@ from torch_geometric import EdgeIndex, Index
 from torch_geometric.edge_index import (
     ReduceType,
     SortReturnType,
+    _extension_spmm,
     _scatter_spmm,
-    _torch_sparse_spmm,
     _TorchSPMM,
     set_tuple_item,
 )
@@ -878,11 +878,57 @@ def test_sub(dtype, device, is_undirected):
 
 
 @withCUDA
+@pytest.mark.skipif(not torch_geometric.typing.WITH_PYG_SPMM,
+                    reason="Requires 'pyg-lib' with SpMM support")
+@pytest.mark.parametrize('dtype', DTYPES)
+@pytest.mark.parametrize('reduce', ReduceType.__args__)
+@pytest.mark.parametrize('transpose', TRANSPOSE)
+def test_pyg_spmm(monkeypatch, device, dtype, reduce, transpose):
+    monkeypatch.setattr(torch_geometric.typing, 'WITH_TORCH_SPARSE', False)
+    adj = EdgeIndex([[0, 0, 2], [1, 0, 1]], sparse_size=(3, 2), dtype=dtype,
+                    device=device)
+    adj = adj.sort_by('col' if transpose else 'row').values.fill_cache_()
+    x = torch.randn(2, 3 if transpose else 2, 4, device=device,
+                    requires_grad=True)
+    value = torch.rand(3, device=device, dtype=torch.double).requires_grad_()
+
+    out = adj.matmul(x, value, reduce=reduce, transpose=transpose)
+    expected = torch.stack([
+        _scatter_spmm(adj.long(), batch, value, reduce, transpose)
+        for batch in x
+    ])
+    torch.testing.assert_close(out, expected)
+    grad = torch.randn_like(out)
+    actual = torch.autograd.grad(out, (x, value), grad)
+    reference = torch.autograd.grad(expected, (x, value), grad)
+    torch.testing.assert_close(actual, reference)
+    assert adj._T_perm.dtype == adj.get_indptr().dtype == dtype
+
+
+@withCUDA
+@pytest.mark.skipif(not torch_geometric.typing.WITH_PYG_SPMM,
+                    reason="Requires 'pyg-lib' with SpMM support")
+def test_pyg_spmm_inferred_size(device):
+    # The cached CSC pointer omits a trailing isolated source node.
+    adj = EdgeIndex([[0, 1], [1, 0]], sort_order='row', device=device)
+    adj.fill_cache_()
+    x = torch.randn(3, 2, device=device, requires_grad=True)
+    value = torch.ones(2, device=device, requires_grad=True)
+    out = adj.matmul(x, value)
+    torch.testing.assert_close(out, x[:2].flip(0))
+    out.sum().backward()
+    torch.testing.assert_close(x.grad[:2], torch.ones_like(x[:2]))
+    torch.testing.assert_close(x.grad[2], torch.zeros_like(x[2]))
+
+
+@withCUDA
 @withPackage('torch_sparse')
 @pytest.mark.parametrize('reduce', ReduceType.__args__)
 @pytest.mark.parametrize('transpose', TRANSPOSE)
 @pytest.mark.parametrize('is_undirected', IS_UNDIRECTED)
-def test_torch_sparse_spmm(device, reduce, transpose, is_undirected):
+def test_torch_sparse_spmm(monkeypatch, device, reduce, transpose,
+                           is_undirected):
+    monkeypatch.setattr(torch_geometric.typing, 'WITH_PYG_SPMM', False)
     if is_undirected:
         kwargs = dict(is_undirected=True)
         adj = EdgeIndex([[0, 1, 1, 2], [1, 0, 2, 1]], device=device, **kwargs)
@@ -893,7 +939,7 @@ def test_torch_sparse_spmm(device, reduce, transpose, is_undirected):
     # Basic:
     x = torch.randn(3, 1, device=device)
 
-    out = _torch_sparse_spmm(adj, x, None, reduce, transpose)
+    out = _extension_spmm(adj, x, None, reduce, transpose)
     exp = _scatter_spmm(adj, x, None, reduce, transpose)
     assert out.allclose(exp, atol=1e-6)
 
@@ -901,7 +947,7 @@ def test_torch_sparse_spmm(device, reduce, transpose, is_undirected):
     x = torch.randn(3, 1, device=device)
     value = torch.rand(adj.size(1), device=device)
 
-    out = _torch_sparse_spmm(adj, x, value, reduce, transpose)
+    out = _extension_spmm(adj, x, value, reduce, transpose)
     exp = _scatter_spmm(adj, x, value, reduce, transpose)
     assert out.allclose(exp, atol=1e-6)
 
@@ -910,7 +956,7 @@ def test_torch_sparse_spmm(device, reduce, transpose, is_undirected):
     x2 = x1.detach().requires_grad_()
     grad = torch.randn_like(x1)
 
-    out = _torch_sparse_spmm(adj, x1, None, reduce, transpose)
+    out = _extension_spmm(adj, x1, None, reduce, transpose)
     out.backward(grad)
     exp = _scatter_spmm(adj, x2, None, reduce, transpose)
     exp.backward(grad)
@@ -922,7 +968,7 @@ def test_torch_sparse_spmm(device, reduce, transpose, is_undirected):
     value2 = value1.detach().requires_grad_()
     grad = torch.randn_like(x)
 
-    out = _torch_sparse_spmm(adj, x, value1, reduce, transpose)
+    out = _extension_spmm(adj, x, value1, reduce, transpose)
     out.backward(grad)
     exp = _scatter_spmm(adj, x, value2, reduce, transpose)
     exp.backward(grad)

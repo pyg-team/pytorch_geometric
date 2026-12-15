@@ -13,16 +13,18 @@ from torch_geometric.sampler import (
 )
 from torch_geometric.sampler.utils import remap_keys, to_hetero_csc
 from torch_geometric.typing import (
+    WITH_PYG_HGT_SAMPLE,
     WITH_TORCH_SPARSE,
     EdgeType,
     NodeType,
     OptTensor,
+    pyg_lib,
 )
 
 
 class HGTSampler(BaseSampler):
     r"""An implementation of an in-memory heterogeneous layer-wise sampler
-    user by :class:`~torch_geometric.loader.HGTLoader`.
+    used by :class:`~torch_geometric.loader.HGTLoader`.
     """
     def __init__(
         self,
@@ -31,9 +33,10 @@ class HGTSampler(BaseSampler):
         is_sorted: bool = False,
         share_memory: bool = False,
     ):
-        if not WITH_TORCH_SPARSE:
+        if not WITH_PYG_HGT_SAMPLE and not WITH_TORCH_SPARSE:
             raise ImportError(
-                f"'{self.__class__.__name__}' requires 'torch-sparse'")
+                f"'{self.__class__.__name__}' requires either 'pyg-lib' "
+                "with HGT sampling support or 'torch-sparse'")
 
         if isinstance(data, Data) or isinstance(data, tuple):
             raise NotImplementedError(
@@ -54,6 +57,14 @@ class HGTSampler(BaseSampler):
         # Convert the graph data into a suitable format for sampling:
         colptr_dict, row_dict, self.perm = to_hetero_csc(
             data, device='cpu', share_memory=share_memory, is_sorted=is_sorted)
+        # Both HGT kernels require 64-bit indices.
+        for indices in (row_dict, colptr_dict):
+            for key, index in indices.items():
+                if index.dtype != torch.long:
+                    indices[key] = index.long()
+                    if share_memory:
+                        indices[key].share_memory_()
+
         self.row_dict = remap_keys(row_dict, self.to_rel_type)
         self.colptr_dict = remap_keys(colptr_dict, self.to_rel_type)
 
@@ -62,10 +73,12 @@ class HGTSampler(BaseSampler):
         inputs: NodeSamplerInput,
     ) -> HeteroSamplerOutput:
 
-        node, row, col, edge = torch.ops.torch_sparse.hgt_sample(
+        hgt_sample = (pyg_lib.sampler.hgt_sample if WITH_PYG_HGT_SAMPLE else
+                      torch.ops.torch_sparse.hgt_sample)
+        node, row, col, edge = hgt_sample(
             self.colptr_dict,
             self.row_dict,
-            {inputs.input_type: inputs.node},
+            {inputs.input_type: inputs.node.long()},
             self.num_samples,
             self.num_hops,
         )

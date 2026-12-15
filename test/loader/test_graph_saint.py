@@ -1,5 +1,7 @@
+import pytest
 import torch
 
+from torch_geometric import EdgeIndex
 from torch_geometric.data import Data
 from torch_geometric.loader import (
     GraphSAINTEdgeSampler,
@@ -9,7 +11,7 @@ from torch_geometric.loader import (
 from torch_geometric.testing import withPackage
 
 
-@withPackage('torch_sparse')
+@withPackage('pyg_lib|torch_sparse')
 def test_graph_saint():
     adj = torch.tensor([
         [+1, +2, +3, +0, +4, +0],
@@ -82,3 +84,25 @@ def test_graph_saint():
         assert sample.edge_id.numel() == sample.num_edges
         assert sample.node_norm.numel() == sample.num_nodes
         assert sample.edge_norm.numel() == sample.num_edges
+
+
+@withPackage('pyg_lib')
+@pytest.mark.parametrize('as_edge_index', [False, True])
+def test_graph_saint_unsorted_edges(monkeypatch, as_edge_index):
+    # Include parallel edges, a filtered node, and an isolated node.
+    edge_index = torch.tensor([[2, 0, 2, 1], [0, 2, 0, 2]], dtype=torch.int32)
+    if as_edge_index:
+        edge_index = EdgeIndex(edge_index)
+    data = Data(edge_index=edge_index, x=torch.arange(4),
+                edge_attr=torch.tensor([10, 20, 30, 40]))
+    monkeypatch.setattr(GraphSAINTNodeSampler, '_sample_nodes',
+                        lambda self, size: torch.tensor([3, 2, 0]))
+    loader = GraphSAINTNodeSampler(data, batch_size=3, num_steps=1,
+                                   sample_coverage=1, log=False)
+    batch = next(iter(loader))
+    assert batch.x.tolist() == [0, 2, 3]
+    assert batch.edge_index.tolist() == [[0, 1, 1], [1, 0, 0]]
+    assert batch.edge_attr[0].item() == 20
+    assert sorted(batch.edge_attr[1:].tolist()) == [10, 30]
+    assert batch.edge_norm.tolist() == [1., 1., 1.]
+    assert loader.edge_norm.tolist() == [1., 1., 1., pytest.approx(0.1)]

@@ -249,17 +249,21 @@ def withMETIS(func: Callable) -> Callable:
     r"""A decorator to only test in case a valid METIS method is available."""
     import pytest
 
-    with_metis = WITH_METIS
-
-    if with_metis:
-        try:  # Test that METIS can successfully execute:
-            # TODO Using `pyg-lib` metis partitioning leads to some weird bugs
-            # in the # CI. As such, we require `torch-sparse` for now.
-            rowptr = torch.tensor([0, 2, 4, 6])
-            col = torch.tensor([1, 2, 0, 2, 1, 0])
+    with_metis = False
+    rowptr = torch.tensor([0, 2, 4, 6])
+    col = torch.tensor([1, 2, 0, 2, 1, 0])
+    if WITH_METIS:
+        try:
+            torch.ops.pyg.metis(rowptr, col, 2, None, None, True)
+            with_metis = True
+        except (AttributeError, RuntimeError):
+            pass
+    if not with_metis and WITH_TORCH_SPARSE:
+        try:
             torch.ops.torch_sparse.partition(rowptr, col, None, 2, True)
-        except Exception:
-            with_metis = False
+            with_metis = True
+        except (AttributeError, RuntimeError):
+            pass
 
     return pytest.mark.skipif(
         not with_metis,

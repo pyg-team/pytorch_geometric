@@ -32,6 +32,37 @@ def test_segment(device, without_extensions, reduce):
 
 
 @withCUDA
+@pytest.mark.skipif(not torch_geometric.typing.WITH_PYG_SEGMENT,
+                    reason="Requires pyg-lib segment")
+@pytest.mark.parametrize('reduce', ['sum', 'mean', 'min', 'max'])
+def test_pyg_segment(device, monkeypatch, reduce):
+    monkeypatch.setattr(torch_geometric.typing, 'WITH_TORCH_SCATTER', False)
+    src = torch.tensor([[2., 3., 4.], [6., 5., 7.]], device=device,
+                       requires_grad=True)
+    ptr = torch.tensor([[0, 2, 2, 3]], device=device, dtype=torch.int32)
+    out = segment(src, ptr, reduce=reduce)
+    first = getattr(torch, reduce)(src[:, :2], dim=1)
+    first = first[0] if isinstance(first, tuple) else first
+    expected = torch.stack([first, torch.zeros_like(first), src[:, 2]], dim=1)
+    torch.testing.assert_close(out, expected)
+    torch.testing.assert_close(
+        torch.autograd.grad(out.sum(), src)[0],
+        torch.autograd.grad(expected.sum(), src)[0])
+
+
+@withCUDA
+@pytest.mark.skipif(not torch_geometric.typing.WITH_PYG_INTEGER_MEAN,
+                    reason="Requires pyg-lib integer segment means")
+def test_pyg_segment_integer_mean(device, monkeypatch):
+    monkeypatch.setattr(torch_geometric.typing, 'WITH_TORCH_SCATTER', False)
+    src = torch.tensor([3, -6, 4], dtype=torch.int32, device=device)
+    ptr = torch.tensor([0, 2, 2, 3], device=device)
+    out = segment(src, ptr, reduce='mean')
+    assert out.dtype == src.dtype
+    assert out.tolist() == [-1, 0, 4]
+
+
+@withCUDA
 @withoutExtensions
 def test_segment_logsumexp(device, without_extensions) -> None:
     src = torch.randn(5, 4, device=device)

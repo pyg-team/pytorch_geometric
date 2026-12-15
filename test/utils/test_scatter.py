@@ -109,15 +109,41 @@ def test_group_argsort(num_groups, descending, device):
 
 
 @withCUDA
-def test_scatter_argmax(device):
+def test_scatter_argmax(device, monkeypatch):
     src = torch.arange(5, device=device)
     index = torch.tensor([2, 2, 0, 0, 3], device=device)
 
-    old_state = torch_geometric.typing.WITH_TORCH_SCATTER
-    torch_geometric.typing.WITH_TORCH_SCATTER = False
+    monkeypatch.setattr(torch_geometric.typing, 'WITH_TORCH_SCATTER', False)
+    monkeypatch.setattr(torch_geometric.typing, 'WITH_PYG_SCATTER', False)
     argmax = scatter_argmax(src, index, dim_size=6)
-    torch_geometric.typing.WITH_TORCH_SCATTER = old_state
     assert argmax.tolist() == [3, 5, 1, 4, 5, 5]
+
+
+@withCUDA
+@pytest.mark.skipif(not torch_geometric.typing.WITH_PYG_SCATTER,
+                    reason="Requires pyg-lib scatter")
+def test_pyg_scatter(device, monkeypatch):
+    monkeypatch.setattr(torch_geometric.typing, 'WITH_TORCH_SCATTER', False)
+    src = torch.tensor([[2., 3., 4.], [6., 5., 7.]], device=device,
+                       requires_grad=True)
+    index = torch.tensor([0, 0, 2], device=device)
+
+    with torch.inference_mode():
+        argmax = scatter_argmax(src, index, dim=-1, dim_size=3)
+        assert argmax.tolist() == [[1, 3, 2], [0, 3, 2]]
+        per_element = torch.tensor([[0, 1, 0], [1, 0, 1]], device=device)
+        argmax = scatter_argmax(src, per_element, dim=1, dim_size=2)
+        assert argmax.tolist() == [[2, 1], [1, 2]]
+
+    for reduce, op in [('min', 'amin'), ('max', 'amax'), ('mul', 'prod')]:
+        out = scatter(src, index, dim=-1, dim_size=3, reduce=reduce)
+        expected = src.new_full((2, 3), 1. if reduce == 'mul' else 0.)
+        expected.scatter_reduce_(-1, index.expand_as(src), src, op,
+                                 include_self=False)
+        torch.testing.assert_close(out, expected)
+        torch.testing.assert_close(
+            torch.autograd.grad(out.sum(), src)[0],
+            torch.autograd.grad(expected.sum(), src)[0])
 
 
 @withDevice

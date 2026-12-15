@@ -1,24 +1,19 @@
-import numpy as np
 import pytest
 import torch
 
 from torch_geometric.data import HeteroData
 from torch_geometric.loader import HGTLoader
 from torch_geometric.nn import GraphConv, to_hetero
-from torch_geometric.testing import get_random_edge_index, withPackage
-from torch_geometric.typing import SparseTensor
+from torch_geometric.testing import get_random_edge_index
+from torch_geometric.typing import WITH_PYG_HGT_SAMPLE, WITH_TORCH_SPARSE
 from torch_geometric.utils import k_hop_subgraph
 
-
-def is_subset(subedge_index, edge_index, src_idx, dst_idx):
-    num_nodes = int(edge_index.max()) + 1
-    idx = num_nodes * edge_index[0] + edge_index[1]
-    subidx = num_nodes * src_idx[subedge_index[0]] + dst_idx[subedge_index[1]]
-    mask = torch.from_numpy(np.isin(subidx, idx))
-    return int(mask.sum()) == mask.numel()
+pytestmark = pytest.mark.skipif(
+    not WITH_PYG_HGT_SAMPLE and not WITH_TORCH_SPARSE,
+    reason="No HGT sampler installed",
+)
 
 
-@withPackage('torch_sparse')
 def test_hgt_loader():
     torch.manual_seed(12345)
 
@@ -33,15 +28,6 @@ def test_hgt_loader():
     data['paper', 'author'].edge_attr = torch.arange(500, 1500)
     data['author', 'paper'].edge_index = get_random_edge_index(200, 100, 1000)
     data['author', 'paper'].edge_attr = torch.arange(1500, 2500)
-
-    r1, c1 = data['paper', 'paper'].edge_index
-    r2, c2 = data['paper', 'author'].edge_index + torch.tensor([[0], [100]])
-    r3, c3 = data['author', 'paper'].edge_index + torch.tensor([[100], [0]])
-    full_adj = SparseTensor(
-        row=torch.cat([r1, r2, r3]),
-        col=torch.cat([c1, c2, c3]),
-        value=torch.arange(2500),
-    )
 
     batch_size = 20
     loader = HGTLoader(data, num_samples=[5] * 4, batch_size=batch_size,
@@ -73,68 +59,36 @@ def test_hgt_loader():
                                          ('paper', 'to', 'author'),
                                          ('author', 'to', 'paper')}
 
-        assert len(batch['paper', 'paper']) == 3
-        num_edges = batch['paper', 'paper'].num_edges
-        assert batch['paper', 'paper'].e_id.size() == (num_edges, )
-        row, col = batch['paper', 'paper'].edge_index
-        value = batch['paper', 'paper'].edge_attr
-        adj = full_adj[batch['paper'].x, batch['paper'].x]
-        assert row.min() >= 0 and row.max() < 40
-        assert col.min() >= 0 and col.max() < 40
-        assert value.min() >= 0 and value.max() < 500
-        assert adj.nnz() == row.size(0)
-        assert torch.allclose(row.unique(), adj.storage.row().unique())
-        assert torch.allclose(col.unique(), adj.storage.col().unique())
-        assert torch.allclose(value.unique(), adj.storage.value().unique())
+        endpoints = {key: [] for key in batch.node_types}
+        for edge_type in data.edge_types:
+            src, _, dst = edge_type
+            src_id, dst_id = batch[src].n_id, batch[dst].n_id
+            edges = batch[edge_type]
+            row, col = edges.edge_index
+            assert len(edges) == 3
+            assert row.min() >= 0 and row.max() < src_id.numel()
+            assert col.min() >= 0 and col.max() < dst_id.numel()
+            assert edges.e_id.size() == (row.numel(), )
+            endpoints[src].append(row)
+            endpoints[dst].append(col)
 
-        assert is_subset(batch['paper', 'paper'].edge_index,
-                         data['paper', 'paper'].edge_index, batch['paper'].x,
-                         batch['paper'].x)
+            # Every original edge between sampled nodes must be present.
+            src_row, dst_col = data[edge_type].edge_index
+            mask = torch.isin(src_row, src_id) & torch.isin(dst_col, dst_id)
+            expected = mask.nonzero().view(-1)
+            assert torch.equal(edges.e_id.sort().values, expected)
+            assert torch.equal(src_id[row], src_row[edges.e_id])
+            assert torch.equal(dst_id[col], dst_col[edges.e_id])
+            assert torch.equal(edges.edge_attr,
+                               data[edge_type].edge_attr[edges.e_id])
 
-        assert len(batch['paper', 'author']) == 3
-        num_edges = batch['paper', 'author'].num_edges
-        assert batch['paper', 'author'].e_id.size() == (num_edges, )
-        row, col = batch['paper', 'author'].edge_index
-        value = batch['paper', 'author'].edge_attr
-        adj = full_adj[batch['paper'].x, batch['author'].x]
-        assert row.min() >= 0 and row.max() < 40
-        assert col.min() >= 0 and col.max() < 20
-        assert value.min() >= 500 and value.max() < 1500
-        assert adj.nnz() == row.size(0)
-        assert torch.allclose(row.unique(), adj.storage.row().unique())
-        assert torch.allclose(col.unique(), adj.storage.col().unique())
-        assert torch.allclose(value.unique(), adj.storage.value().unique())
-
-        assert is_subset(batch['paper', 'author'].edge_index,
-                         data['paper', 'author'].edge_index, batch['paper'].x,
-                         batch['author'].x - 100)
-
-        assert len(batch['author', 'paper']) == 3
-        num_edges = batch['author', 'paper'].num_edges
-        assert batch['author', 'paper'].e_id.size() == (num_edges, )
-        row, col = batch['author', 'paper'].edge_index
-        value = batch['author', 'paper'].edge_attr
-        adj = full_adj[batch['author'].x, batch['paper'].x]
-        assert row.min() >= 0 and row.max() < 20
-        assert col.min() >= 0 and col.max() < 40
-        assert value.min() >= 1500 and value.max() < 2500
-        assert adj.nnz() == row.size(0)
-        assert torch.allclose(row.unique(), adj.storage.row().unique())
-        assert torch.allclose(col.unique(), adj.storage.col().unique())
-        assert torch.allclose(value.unique(), adj.storage.value().unique())
-
-        assert is_subset(batch['author', 'paper'].edge_index,
-                         data['author', 'paper'].edge_index,
-                         batch['author'].x - 100, batch['paper'].x)
-
-        # Test for isolated nodes (there shouldn't exist any):
-        n_id = torch.cat([batch['paper'].x, batch['author'].x])
-        row, col, _ = full_adj[n_id, n_id].coo()
-        assert torch.cat([row, col]).unique().numel() >= 59
+        # Check that at most one of the 60 sampled nodes is isolated.
+        assert sum(
+            torch.cat(ids).unique().numel()
+            for ids in endpoints.values()) >= 59
 
 
 @pytest.mark.dataset
-@withPackage('torch_sparse')
 def test_hgt_loader_on_cora(get_dataset):
     dataset = get_dataset(name='Cora')
     data = dataset[0]
@@ -185,7 +139,6 @@ def test_hgt_loader_on_cora(get_dataset):
     assert torch.allclose(out1, out2, atol=1e-6)
 
 
-@withPackage('torch_sparse')
 def test_hgt_loader_disconnected():
     data = HeteroData()
 
@@ -213,3 +166,25 @@ def test_hgt_loader_disconnected():
         assert batch['author', 'author'].num_edges == 0
         assert batch['author', 'author'].edge_index.size() == (2, 0)
         assert batch['author', 'author'].edge_attr.size() == (0, 8)
+
+
+@pytest.mark.skipif(not WITH_PYG_HGT_SAMPLE, reason="Requires pyg-lib HGT")
+def test_hgt_loader_edge_ids():
+    data = HeteroData()
+    data['author'].num_nodes = 3
+    data['paper'].num_nodes = 2
+    edge_index = torch.tensor([[0, 1, 2], [1, 0, 1]], dtype=torch.int32)
+    data['author', 'paper'].edge_index = edge_index
+    data['author', 'paper'].edge_attr = torch.tensor([10, 20, 30])
+
+    loader = HGTLoader(data, num_samples=[3],
+                       input_nodes=('paper', torch.tensor([1])))
+    batch = next(iter(loader))
+    assert batch['paper'].n_id.tolist() == [1]
+    assert batch['author'].n_id.sort().values.tolist() == [0, 2]
+    edges = batch['author', 'paper']
+    assert edges.e_id.sort().values.tolist() == [0, 2]
+    assert torch.equal(batch['author'].n_id[edges.edge_index[0]],
+                       edge_index[0, edges.e_id])
+    expected_attr = data['author', 'paper'].edge_attr[edges.e_id]
+    assert torch.equal(edges.edge_attr, expected_attr)

@@ -106,33 +106,30 @@ class ClusterData(torch.utils.data.Dataset):
             indptr = index2ptr(col, size=num_nodes)
 
         # Compute METIS partitioning:
-        cluster: Optional[Tensor] = None
-
-        if torch_geometric.typing.WITH_TORCH_SPARSE:
+        indptr, index = indptr.cpu().long(), index.cpu().long()
+        if torch_geometric.typing.WITH_METIS:
             try:
-                cluster = torch.ops.torch_sparse.partition(
-                    indptr.cpu(),
-                    index.cpu(),
-                    None,
+                return pyg_lib.partition.metis(
+                    indptr,
+                    index,
                     self.num_parts,
-                    self.recursive,
+                    recursive=self.recursive,
                 ).to(edge_index.device)
             except (AttributeError, RuntimeError):
-                pass
+                if not torch_geometric.typing.WITH_TORCH_SPARSE:
+                    raise
 
-        if cluster is None and torch_geometric.typing.WITH_METIS:
-            cluster = pyg_lib.partition.metis(
-                indptr.cpu(),
-                index.cpu(),
+        if torch_geometric.typing.WITH_TORCH_SPARSE:
+            return torch.ops.torch_sparse.partition(
+                indptr,
+                index,
+                None,
                 self.num_parts,
-                recursive=self.recursive,
+                self.recursive,
             ).to(edge_index.device)
 
-        if cluster is None:
-            raise ImportError(f"'{self.__class__.__name__}' requires either "
-                              f"'pyg-lib' or 'torch-sparse'")
-
-        return cluster
+        raise ImportError(f"'{self.__class__.__name__}' requires either "
+                          f"'pyg-lib' or 'torch-sparse'")
 
     def _partition(self, edge_index: Tensor, cluster: Tensor) -> Partition:
         # Computes node-level and edge-level permutations and permutes the edge

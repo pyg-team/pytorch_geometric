@@ -2,20 +2,28 @@ import numpy as np
 import pytest
 import torch
 
+from torch_geometric import EdgeIndex
 from torch_geometric.loader import NeighborSampler
 from torch_geometric.nn.conv import GATConv, SAGEConv
-from torch_geometric.testing import withPackage
-from torch_geometric.typing import SparseTensor
+from torch_geometric.typing import (
+    WITH_PYG_SAMPLE_ADJ,
+    WITH_TORCH_SPARSE,
+    SparseTensor,
+)
 from torch_geometric.utils import erdos_renyi_graph
 
+pytestmark = pytest.mark.skipif(
+    not WITH_PYG_SAMPLE_ADJ and not WITH_TORCH_SPARSE,
+    reason="Requires 'pyg-lib' or 'torch-sparse'",
+)
 
-@withPackage('torch_sparse')
+
 def test_neighbor_sampler_basic():
     edge_index = erdos_renyi_graph(num_nodes=10, edge_prob=0.5)
-    adj_t = SparseTensor.from_edge_index(edge_index, sparse_sizes=(10, 10)).t()
     E = edge_index.size(1)
 
-    loader = NeighborSampler(edge_index, sizes=[2, 4], batch_size=2)
+    loader = NeighborSampler(edge_index, sizes=[2, 4], batch_size=2,
+                             num_nodes=10)
     assert str(loader) == 'NeighborSampler(sizes=[2, 4])'
     assert len(loader) == 5
 
@@ -23,9 +31,9 @@ def test_neighbor_sampler_basic():
         assert batch_size == 2
         assert all(np.isin(n_id, torch.arange(10)).tolist())
         assert n_id.unique().size(0) == n_id.size(0)
-        for (edge_index, e_id, size) in adjs:
-            assert int(edge_index[0].max() + 1) <= size[0]
-            assert int(edge_index[1].max() + 1) <= size[1]
+        for (local, e_id, size) in adjs:
+            assert (local[0] < size[0]).all()
+            assert (local[1] < size[1]).all()
             assert all(np.isin(e_id, torch.arange(E)).tolist())
             assert e_id.unique().size(0) == e_id.size(0)
             assert size[0] >= size[1]
@@ -33,6 +41,10 @@ def test_neighbor_sampler_basic():
     out = loader.sample([1, 2])
     assert len(out) == 3
 
+    if not WITH_TORCH_SPARSE:
+        return
+
+    adj_t = SparseTensor.from_edge_index(edge_index, sparse_sizes=(10, 10)).t()
     loader = NeighborSampler(adj_t, sizes=[2, 4], batch_size=2)
 
     for _, _, adjs in loader:
@@ -41,15 +53,38 @@ def test_neighbor_sampler_basic():
             assert adj_t.size(1) == size[0]
 
 
-@withPackage('torch_sparse')
 def test_neighbor_sampler_invalid_kwargs():
     # Ignore `collate_fn` and `dataset` arguments:
     edge_index = torch.tensor([[0, 1], [1, 0]])
     NeighborSampler(edge_index, sizes=[-1], collate_fn=None, dataset=None)
 
 
+@pytest.mark.skipif(not WITH_PYG_SAMPLE_ADJ, reason="Requires 'pyg-lib'")
+@pytest.mark.parametrize('return_e_id', [True, False])
+@pytest.mark.parametrize('as_edge_index', [True, False])
+def test_neighbor_sampler_unsorted_edges(return_e_id, as_edge_index):
+    edge_index = torch.tensor([[3, 1, 2, 0, 3], [1, 0, 0, 1, 2]],
+                              dtype=torch.int32)
+    if as_edge_index:
+        edge_index = EdgeIndex(edge_index)
+    mask = torch.tensor([True, False, False, False, True])
+    loader = NeighborSampler(edge_index, sizes=[-1, -1], node_idx=mask,
+                             batch_size=2, return_e_id=return_e_id)
+    batch_size, n_id, (outer, inner) = next(iter(loader))
+
+    assert batch_size == 2
+    assert n_id.tolist() == [0, 4, 1, 2, 3]
+    assert inner.size == (4, 2)
+    assert outer.size == (5, 4)
+    assert inner.edge_index.tolist() == [[2, 3], [0, 0]]
+    for adj in [inner, outer]:
+        if return_e_id:
+            assert torch.equal(n_id[adj.edge_index], edge_index[:, adj.e_id])
+        else:
+            assert adj.e_id is None
+
+
 @pytest.mark.dataset
-@withPackage('torch_sparse')
 def test_neighbor_sampler_on_cora(get_dataset):
     dataset = get_dataset(name='Cora')
     data = dataset[0]

@@ -3,7 +3,11 @@ from typing import Callable, List, NamedTuple, Optional, Tuple, Union
 import torch
 from torch import Tensor
 
-from torch_geometric.typing import SparseTensor
+from torch_geometric import EdgeIndex as PyGEdgeIndex
+from torch_geometric.index import index2ptr, ptr2index
+from torch_geometric.typing import WITH_PYG_SAMPLE_ADJ, SparseTensor, pyg_lib
+from torch_geometric.utils import sort_edge_index
+from torch_geometric.utils.num_nodes import maybe_num_nodes
 
 
 class EdgeIndex(NamedTuple):
@@ -132,21 +136,35 @@ class NeighborSampler(torch.utils.data.DataLoader):
         self.is_sparse_tensor = isinstance(edge_index, SparseTensor)
         self.__val__ = None
 
-        # Obtain a *transposed* `SparseTensor` instance.
+        self._use_pyg = WITH_PYG_SAMPLE_ADJ and not self.is_sparse_tensor
         if not self.is_sparse_tensor:
-            if (num_nodes is None and node_idx is not None
-                    and node_idx.dtype == torch.bool):
-                num_nodes = node_idx.size(0)
-            if (num_nodes is None and node_idx is not None
-                    and node_idx.dtype == torch.long):
-                num_nodes = max(int(edge_index.max()), int(node_idx.max())) + 1
             if num_nodes is None:
-                num_nodes = int(edge_index.max()) + 1
+                num_nodes = maybe_num_nodes(edge_index)
+                if node_idx is not None:
+                    if node_idx.dtype == torch.bool:
+                        num_nodes = node_idx.size(0)
+                    elif node_idx.numel() > 0:
+                        num_nodes = max(num_nodes, int(node_idx.max()) + 1)
 
             value = torch.arange(edge_index.size(1)) if return_e_id else None
-            self.adj_t = SparseTensor(row=edge_index[0], col=edge_index[1],
-                                      value=value,
-                                      sparse_sizes=(num_nodes, num_nodes)).t()
+            if self._use_pyg:
+                # Group incoming edges by destination and keep their input IDs.
+                if isinstance(edge_index, PyGEdgeIndex):
+                    edge_index = edge_index.as_tensor()
+                (self.col, row), self.perm = sort_edge_index(
+                    edge_index.long(),
+                    value,
+                    num_nodes=num_nodes,
+                    sort_by_row=False,
+                )
+                self.rowptr = index2ptr(row, num_nodes)
+            else:
+                self.adj_t = SparseTensor(
+                    row=edge_index[0],
+                    col=edge_index[1],
+                    value=value,
+                    sparse_sizes=(num_nodes, num_nodes),
+                ).t()
         else:
             adj_t = edge_index
             if return_e_id:
@@ -155,10 +173,12 @@ class NeighborSampler(torch.utils.data.DataLoader):
                 adj_t = adj_t.set_value(value, layout='coo')
             self.adj_t = adj_t
 
-        self.adj_t.storage.rowptr()
+        if not self._use_pyg:
+            self.adj_t.storage.rowptr()
+            num_nodes = self.adj_t.sparse_size(0)
 
         if node_idx is None:
-            node_idx = torch.arange(self.adj_t.sparse_size(0))
+            node_idx = torch.arange(num_nodes)
         elif node_idx.dtype == torch.bool:
             node_idx = node_idx.nonzero(as_tuple=False).view(-1)
 
@@ -174,6 +194,16 @@ class NeighborSampler(torch.utils.data.DataLoader):
         adjs = []
         n_id = batch
         for size in self.sizes:
+            if self._use_pyg:
+                rowptr, col, n_id, edge = pyg_lib.sampler.sample_adj(
+                    self.rowptr, self.col, n_id.long(), size, replace=False)
+                row = ptr2index(rowptr, col.numel())
+                edge_index = torch.stack([col, row], dim=0)
+                e_id = self.perm[edge] if self.perm is not None else None
+                shape = (n_id.numel(), rowptr.numel() - 1)
+                adjs.append(EdgeIndex(edge_index, e_id, shape))
+                continue
+
             adj_t, n_id = self.adj_t.sample_adj(n_id, size, replace=False)
             e_id = adj_t.storage.value()
             size = adj_t.sparse_sizes()[::-1]

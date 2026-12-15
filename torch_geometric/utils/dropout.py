@@ -282,13 +282,21 @@ def dropout_path(edge_index: Tensor, p: float = 0.2, walks_per_node: int = 1,
     start = row[sample_mask].repeat(walks_per_node)
 
     rowptr = cumsum(degree(row, num_nodes=num_nodes, dtype=torch.long))
-    walk = torch.ops.pyg.random_walk(rowptr, col, start, walk_length, 1.0, 1.0)
-    walk_src = walk[:, :-1].reshape(-1).long()
-    walk_dst = walk[:, 1:].reshape(-1).long()
-    walk_keys = walk_src * num_nodes + walk_dst
-    edge_keys = row.long() * num_nodes + col.long()
-    sorted_edge_mask = torch.isin(edge_keys, walk_keys)
-    e_id = sorted_edge_mask.nonzero(as_tuple=False).view(-1)
+    if torch_geometric.typing.WITH_PYG_WALK_EDGES:
+        # Distinguish parallel edges and ignore steps at isolated nodes.
+        _, e_id = torch.ops.pyg.random_walk_with_edges(rowptr, col.long(),
+                                                       start.long(),
+                                                       walk_length, 1.0, 1.0)
+        e_id = e_id[e_id >= 0]
+    else:
+        walk = torch.ops.pyg.random_walk(rowptr, col.long(), start.long(),
+                                         walk_length, 1.0, 1.0)
+        walk_src = walk[:, :-1].reshape(-1).long()
+        walk_dst = walk[:, 1:].reshape(-1).long()
+        walk_keys = walk_src * num_nodes + walk_dst
+        edge_keys = row.long() * num_nodes + col.long()
+        sorted_edge_mask = torch.isin(edge_keys, walk_keys)
+        e_id = sorted_edge_mask.nonzero(as_tuple=False).view(-1)
 
     if edge_orders is not None:  # Permute edge indices:
         e_id = edge_orders[e_id]
