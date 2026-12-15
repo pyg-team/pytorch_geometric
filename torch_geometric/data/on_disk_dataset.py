@@ -1,5 +1,14 @@
 import os
-from typing import Any, Callable, Iterable, List, Optional, Sequence, Union
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    List,
+    Optional,
+    Sequence,
+    Union,
+)
 
 from torch import Tensor
 
@@ -164,6 +173,12 @@ class OnDiskDataset(Dataset):
         if self._numel is None:
             self._numel = len(self.db)
         return self._numel
+
+    def __getstate__(self) -> Dict[str, Any]:
+        # Do not pickle the database handle, since it is re-opened lazily:
+        out = self.__dict__.copy()
+        out['_db'] = None
+        return out
 
     def __repr__(self) -> str:
         return f'{self.__class__.__name__}({len(self)})'
