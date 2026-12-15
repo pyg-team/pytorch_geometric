@@ -55,9 +55,9 @@ def test_basic_aggregation(Aggregation):
     if isinstance(aggr, MulAggregation):
         with pytest.raises(RuntimeError, match="requires 'index'"):
             aggr(x, ptr=ptr)
-    elif (not torch_geometric.typing.WITH_TORCH_SCATTER
+    elif (not torch_geometric.typing.WITH_PYG_SEGMENT
           and not torch_geometric.typing.WITH_PT20):
-        with pytest.raises(ImportError, match="requires the 'torch-scatter'"):
+        with pytest.raises(ImportError, match="requires the 'pyg-lib'"):
             aggr(x, ptr=ptr)
     else:
         assert torch.allclose(out, aggr(x, ptr=ptr))
@@ -102,9 +102,9 @@ def test_learnable_aggregation(Aggregation, learn):
     out = aggr(x, index)
     assert out.size() == (3, x.size(1))
 
-    if (not torch_geometric.typing.WITH_TORCH_SCATTER
+    if (not torch_geometric.typing.WITH_PYG_SEGMENT
             and not torch_geometric.typing.WITH_PT20):
-        with pytest.raises(ImportError, match="requires the 'torch-scatter'"):
+        with pytest.raises(ImportError, match="requires the 'pyg-lib'"):
             aggr(x, ptr=ptr)
     else:
         assert torch.allclose(out, aggr(x, ptr=ptr))
@@ -130,9 +130,9 @@ def test_learnable_channels_aggregation(Aggregation):
     out = aggr(x, index)
     assert out.size() == (3, x.size(1))
 
-    if (not torch_geometric.typing.WITH_TORCH_SCATTER
+    if (not torch_geometric.typing.WITH_PYG_SEGMENT
             and not torch_geometric.typing.WITH_PT20):
-        with pytest.raises(ImportError, match="requires the 'torch-scatter'"):
+        with pytest.raises(ImportError, match="requires the 'pyg-lib'"):
             aggr(x, ptr=ptr)
     else:
         assert torch.allclose(out, aggr(x, ptr=ptr))

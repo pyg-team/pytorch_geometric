@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
+import torch
 from torch import Tensor
 
 from torch_geometric.index import index2ptr, ptr2index
@@ -41,6 +42,46 @@ from torch_geometric.utils.mixin import CastMixin
 #     in converting between formats, if applicable.
 ConversionOutputType = Tuple[Dict[EdgeType, Tensor], Dict[EdgeType, Tensor],
                              Dict[EdgeType, OptTensor]]
+
+
+def _to_adj(
+    ptr: Tensor,
+    index: Tensor,
+    size: Tuple[Optional[int], Optional[int]],
+) -> Tensor:
+    # PyTorch CSR requires a sorted, unique index within each row. Preserve
+    # the order and multiplicity of parallel edges in uncoalesced COO.
+    n, m = size
+    if n is None:
+        n = ptr.numel() - 1
+    if m is None:
+        m = int(index.max()) + 1 if index.numel() > 0 else 0
+    values = torch.ones(index.numel(), device=index.device)
+    if index.numel() > 1:
+        invalid = index.new_zeros(index.numel() + 1, dtype=torch.bool)
+        invalid[1:-1] = index[1:] <= index[:-1]
+        invalid[ptr] = False  # Exclude boundaries between rows.
+        if invalid.any():
+            row = ptr2index(ptr, output_size=index.numel())
+            return torch.sparse_coo_tensor(torch.stack([row, index]), values,
+                                           size=(n, m))
+    return torch.sparse_csr_tensor(ptr.contiguous(), index.contiguous(),
+                                   values, size=(n, m), check_invariants=True)
+
+
+def _get_csr(adj: Tensor) -> EdgeTensorType:
+    if adj.layout == torch.sparse_csr:
+        return adj.crow_indices(), adj.col_indices()
+    if adj.layout == torch.sparse_coo:
+        row, col = adj._indices()
+        if not adj.is_coalesced():
+            row, perm = row.sort(stable=True)
+            col = col[perm]
+        return index2ptr(row, adj.size(0)), col
+    if adj.layout == torch.sparse_csc:
+        adj = adj.to_sparse_csr()
+        return adj.crow_indices(), adj.col_indices()
+    raise ValueError(f"Expected sparse adjacency, got '{adj.layout}'")
 
 
 class EdgeLayout(Enum):
@@ -290,8 +331,8 @@ class GraphStore(ABC):
         if attr.layout != layout and store:
             attr = copy.copy(attr)
             attr.layout = layout
-            if perm is not None:
-                attr.is_sorted = False
+            if layout != EdgeLayout.COO:
+                attr.is_sorted = layout == EdgeLayout.CSC
             self.put_edge_index((row, col), attr)
 
         return row, col, perm
@@ -311,7 +352,9 @@ class GraphStore(ABC):
             is_hetero = all(attr.edge_type is not None for attr in edge_attrs)
 
         if not is_hetero:
-            return self._edge_to_layout(edge_attrs[0], layout, store)
+            attr = next((a for a in edge_attrs if a.layout == layout),
+                        edge_attrs[0])
+            return self._edge_to_layout(attr, layout, store)
 
         # Obtain all edge attributes, grouped by type:
         edge_type_attrs: Dict[EdgeType, List[EdgeAttr]] = defaultdict(list)

@@ -11,7 +11,15 @@ from torch_geometric.loader import (
 from torch_geometric.testing import withPackage
 
 
-@withPackage('pyg_lib|torch_sparse')
+def test_graph_saint_requires_pyg_lib(monkeypatch):
+    monkeypatch.setattr('torch_geometric.loader.graph_saint.WITH_PYG_LIB',
+                        False)
+    data = Data(edge_index=torch.tensor([[0, 1], [1, 0]]), num_nodes=2)
+    with pytest.raises(ImportError, match="requires 'pyg-lib'"):
+        GraphSAINTNodeSampler(data, batch_size=1)
+
+
+@withPackage('pyg_lib')
 def test_graph_saint():
     adj = torch.tensor([
         [+1, +2, +3, +0, +4, +0],

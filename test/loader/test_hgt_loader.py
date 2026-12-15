@@ -5,12 +5,12 @@ from torch_geometric.data import HeteroData
 from torch_geometric.loader import HGTLoader
 from torch_geometric.nn import GraphConv, to_hetero
 from torch_geometric.testing import get_random_edge_index
-from torch_geometric.typing import WITH_PYG_HGT_SAMPLE, WITH_TORCH_SPARSE
+from torch_geometric.typing import WITH_PYG_HGT_SAMPLE
 from torch_geometric.utils import k_hop_subgraph
 
 pytestmark = pytest.mark.skipif(
-    not WITH_PYG_HGT_SAMPLE and not WITH_TORCH_SPARSE,
-    reason="No HGT sampler installed",
+    not WITH_PYG_HGT_SAMPLE,
+    reason="HGT sampling requires 'pyg-lib>=0.11.0'",
 )
 
 
@@ -168,7 +168,6 @@ def test_hgt_loader_disconnected():
         assert batch['author', 'author'].edge_attr.size() == (0, 8)
 
 
-@pytest.mark.skipif(not WITH_PYG_HGT_SAMPLE, reason="Requires pyg-lib HGT")
 def test_hgt_loader_edge_ids():
     data = HeteroData()
     data['author'].num_nodes = 3

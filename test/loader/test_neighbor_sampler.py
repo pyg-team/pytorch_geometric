@@ -5,17 +5,11 @@ import torch
 from torch_geometric import EdgeIndex
 from torch_geometric.loader import NeighborSampler
 from torch_geometric.nn.conv import GATConv, SAGEConv
-from torch_geometric.typing import (
-    WITH_PYG_SAMPLE_ADJ,
-    WITH_TORCH_SPARSE,
-    SparseTensor,
-)
-from torch_geometric.utils import erdos_renyi_graph
+from torch_geometric.typing import WITH_PYG_SAMPLE_ADJ
+from torch_geometric.utils import erdos_renyi_graph, to_torch_csr_tensor
 
-pytestmark = pytest.mark.skipif(
-    not WITH_PYG_SAMPLE_ADJ and not WITH_TORCH_SPARSE,
-    reason="Requires 'pyg-lib' or 'torch-sparse'",
-)
+pytestmark = pytest.mark.skipif(not WITH_PYG_SAMPLE_ADJ,
+                                reason="Requires 'pyg-lib'")
 
 
 def test_neighbor_sampler_basic():
@@ -41,10 +35,7 @@ def test_neighbor_sampler_basic():
     out = loader.sample([1, 2])
     assert len(out) == 3
 
-    if not WITH_TORCH_SPARSE:
-        return
-
-    adj_t = SparseTensor.from_edge_index(edge_index, sparse_sizes=(10, 10)).t()
+    adj_t = to_torch_csr_tensor(edge_index.flip(0), size=10)
     loader = NeighborSampler(adj_t, sizes=[2, 4], batch_size=2)
 
     for _, _, adjs in loader:
@@ -59,7 +50,6 @@ def test_neighbor_sampler_invalid_kwargs():
     NeighborSampler(edge_index, sizes=[-1], collate_fn=None, dataset=None)
 
 
-@pytest.mark.skipif(not WITH_PYG_SAMPLE_ADJ, reason="Requires 'pyg-lib'")
 @pytest.mark.parametrize('return_e_id', [True, False])
 @pytest.mark.parametrize('as_edge_index', [True, False])
 def test_neighbor_sampler_unsorted_edges(return_e_id, as_edge_index):
@@ -82,6 +72,34 @@ def test_neighbor_sampler_unsorted_edges(return_e_id, as_edge_index):
             assert torch.equal(n_id[adj.edge_index], edge_index[:, adj.e_id])
         else:
             assert adj.e_id is None
+
+
+@pytest.mark.parametrize('return_e_id', [True, False])
+def test_neighbor_sampler_csr(return_e_id):
+    adj_t = torch.sparse_csr_tensor(
+        torch.tensor([0, 2, 4, 5, 5, 5], dtype=torch.int32),
+        torch.tensor([1, 2, 0, 3, 3], dtype=torch.int32),
+        torch.arange(5) + 10,
+        size=(5, 5),
+    )
+    loader = NeighborSampler(adj_t, sizes=[-1,
+                                           -1], node_idx=torch.tensor([0, 4]),
+                             batch_size=2, return_e_id=return_e_id)
+    batch_size, n_id, (outer, inner) = next(iter(loader))
+
+    assert batch_size == 2
+    assert n_id.tolist() == [0, 4, 1, 2, 3]
+    assert inner.size == (4, 2)
+    assert outer.size == (5, 4)
+    assert inner.adj_t.crow_indices().tolist() == [0, 2, 2]
+    assert inner.adj_t.col_indices().tolist() == [2, 3]
+    for adj in [inner, outer]:
+        assert adj.adj_t.size() == adj.size[::-1]
+        if return_e_id:
+            assert torch.equal(adj.adj_t.values(), adj_t.values()[adj.e_id])
+        else:
+            assert adj.e_id is None
+    assert outer.adj_t.values().tolist() == [10, 11, 12, 13, 14]
 
 
 @pytest.mark.dataset

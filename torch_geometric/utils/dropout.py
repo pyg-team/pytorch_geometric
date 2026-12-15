@@ -267,7 +267,7 @@ def dropout_path(edge_index: Tensor, p: float = 0.2, walks_per_node: int = 1,
         return edge_index, edge_mask
 
     if not torch_geometric.typing.WITH_PYG_LIB or is_compiling():
-        raise ImportError("'dropout_path' requires 'pyg-lib>=0.6.0'")
+        raise ImportError("'dropout_path' requires 'pyg-lib>=0.11.0'")
 
     num_nodes = maybe_num_nodes(edge_index, num_nodes)
     edge_orders = None

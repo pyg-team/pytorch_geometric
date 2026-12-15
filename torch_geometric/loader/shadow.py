@@ -7,12 +7,7 @@ from torch import Tensor
 from torch_geometric import EdgeIndex
 from torch_geometric.data import Batch, Data
 from torch_geometric.index import index2ptr, ptr2index
-from torch_geometric.typing import (
-    WITH_PYG_EGO_SAMPLE,
-    WITH_TORCH_SPARSE,
-    SparseTensor,
-    pyg_lib,
-)
+from torch_geometric.typing import WITH_PYG_EGO_SAMPLE, pyg_lib
 from torch_geometric.utils import sort_edge_index
 
 
@@ -30,7 +25,9 @@ class ShaDowKHopSampler(torch.utils.data.DataLoader):
         pytorch_geometric/blob/master/examples/shadow.py>`_.
 
     Args:
-        data (torch_geometric.data.Data): The graph data object.
+        data (torch_geometric.data.Data): The graph data object with a
+            :obj:`[2, num_edges]` edge index or a transposed sparse CSR
+            adjacency matrix in :obj:`data.adj_t`.
         depth (int): The depth/number of hops of the localized subgraph.
         num_neighbors (int): The number of neighbors to sample for each node in
             each hop.
@@ -48,10 +45,9 @@ class ShaDowKHopSampler(torch.utils.data.DataLoader):
                  node_idx: Optional[Tensor] = None, replace: bool = False,
                  **kwargs):
 
-        if not WITH_PYG_EGO_SAMPLE and not WITH_TORCH_SPARSE:
+        if not WITH_PYG_EGO_SAMPLE:
             raise ImportError(
-                f"'{self.__class__.__name__}' requires either 'pyg-lib' "
-                "or 'torch-sparse'")
+                f"'{self.__class__.__name__}' requires 'pyg-lib>=0.11.0'")
 
         self.data = copy.copy(data)
         self.depth = depth
@@ -73,14 +69,11 @@ class ShaDowKHopSampler(torch.utils.data.DataLoader):
             self.rowptr = index2ptr(row, data.num_nodes)
         else:
             adj_t = data.adj_t.cpu()
-            if isinstance(adj_t, Tensor):
-                if adj_t.layout != torch.sparse_csr:
-                    raise ValueError("Expected 'adj_t' in sparse CSR format")
-                self.rowptr = adj_t.crow_indices().long()
-                self.col = adj_t.col_indices().long()
-                self.value = adj_t.values()
-            else:
-                self.rowptr, self.col, self.value = adj_t.csr()
+            if adj_t.layout != torch.sparse_csr:
+                raise ValueError("Expected 'adj_t' in sparse CSR format")
+            self.rowptr = adj_t.crow_indices().long()
+            self.col = adj_t.col_indices().long()
+            self.value = adj_t.values()
 
         if node_idx is None:
             node_idx = torch.arange(self.rowptr.numel() - 1)
@@ -94,27 +87,19 @@ class ShaDowKHopSampler(torch.utils.data.DataLoader):
     def __collate__(self, n_id):
         n_id = torch.tensor(n_id)
 
-        if WITH_PYG_EGO_SAMPLE:
-            sample = pyg_lib.sampler.ego_k_hop_sample_adj
-        else:
-            sample = torch.ops.torch_sparse.ego_k_hop_sample_adj
-        out = sample(self.rowptr, self.col, n_id, self.depth,
-                     self.num_neighbors, self.replace)
+        out = pyg_lib.sampler.ego_k_hop_sample_adj(self.rowptr, self.col, n_id,
+                                                   self.depth,
+                                                   self.num_neighbors,
+                                                   self.replace)
         rowptr, col, n_id, e_id, ptr, root_n_id = out
 
         batch = Batch(batch=ptr2index(ptr, n_id.numel()), ptr=ptr)
         batch.root_n_id = root_n_id
 
-        if self.is_sparse_tensor and isinstance(self.data.adj_t, Tensor):
+        if self.is_sparse_tensor:
             batch.adj_t = torch.sparse_csr_tensor(
                 rowptr, col, self.value[e_id],
                 size=(n_id.numel(), n_id.numel()) + self.value.shape[1:])
-        elif self.is_sparse_tensor:
-            batch.adj_t = SparseTensor(
-                rowptr=rowptr, col=col,
-                value=self.value[e_id] if self.value is not None else None,
-                sparse_sizes=(n_id.numel(), n_id.numel()), is_sorted=True,
-                trust_data=True)
         else:
             row = ptr2index(rowptr, col.numel())
             batch.edge_index, e_id = sort_edge_index(

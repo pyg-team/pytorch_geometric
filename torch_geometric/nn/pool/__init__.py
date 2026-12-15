@@ -74,7 +74,7 @@ def fps(
     :rtype: :class:`torch.Tensor`
     """
     if not torch_geometric.typing.WITH_FPS:
-        raise ImportError("'fps' requires 'pyg-lib>=0.6.0'")
+        raise ImportError("'fps' requires 'pyg-lib>=0.11.0'")
 
     if batch is None:
         ptr = torch.tensor([0, x.size(0)], device=x.device, dtype=torch.long)
@@ -133,7 +133,7 @@ def knn(
     :rtype: :class:`torch.Tensor`
     """
     if not torch_geometric.typing.WITH_KNN:
-        raise ImportError("'knn' requires 'pyg-lib>=0.6.0'")
+        raise ImportError("'knn' requires 'pyg-lib>=0.11.0'")
 
     ptr_x = _batch_to_ptr(batch_x, batch_size)
     ptr_y = _batch_to_ptr(batch_y, batch_size)
@@ -185,7 +185,7 @@ def knn_graph(
     :rtype: :class:`torch.Tensor`
     """
     if not torch_geometric.typing.WITH_KNN:
-        raise ImportError("'knn_graph' requires 'pyg-lib>=0.6.0'")
+        raise ImportError("'knn_graph' requires 'pyg-lib>=0.11.0'")
 
     if batch is not None and x.device != batch.device:
         warnings.warn(
@@ -258,7 +258,7 @@ def radius(
         inputs to GPU before proceeding.
     """
     if not torch_geometric.typing.WITH_RADIUS:
-        raise ImportError("'radius' requires 'pyg-lib>=0.6.0'")
+        raise ImportError("'radius' requires 'pyg-lib>=0.11.0'")
 
     ptr_x = _batch_to_ptr(batch_x, batch_size)
     ptr_y = _batch_to_ptr(batch_y, batch_size)
@@ -317,7 +317,7 @@ def radius_graph(
         inputs to GPU before proceeding.
     """
     if not torch_geometric.typing.WITH_RADIUS:
-        raise ImportError("'radius_graph' requires 'pyg-lib>=0.6.0'")
+        raise ImportError("'radius_graph' requires 'pyg-lib>=0.11.0'")
 
     if batch is not None and x.device != batch.device:
         warnings.warn(
@@ -368,7 +368,7 @@ def nearest(
     :rtype: :class:`torch.Tensor`
     """
     if not torch_geometric.typing.WITH_NEAREST:
-        raise ImportError("'nearest' requires 'pyg-lib>=0.6.0'")
+        raise ImportError("'nearest' requires 'pyg-lib>=0.11.0'")
 
     ptr_x = _batch_to_ptr(batch_x)
     ptr_y = _batch_to_ptr(batch_y)

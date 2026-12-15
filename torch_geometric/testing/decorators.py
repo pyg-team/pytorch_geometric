@@ -11,7 +11,7 @@ from packaging.version import Version
 
 import torch_geometric
 import torch_geometric.typing
-from torch_geometric.typing import WITH_METIS, WITH_PYG_LIB, WITH_TORCH_SPARSE
+from torch_geometric.typing import WITH_METIS, WITH_PYG_LIB
 from torch_geometric.visualization.graph import has_graphviz
 
 
@@ -161,7 +161,7 @@ def onlyNeighborSampler(func: Callable) -> Callable:
     """
     import pytest
     return pytest.mark.skipif(
-        not WITH_PYG_LIB and not WITH_TORCH_SPARSE,
+        not WITH_PYG_LIB,
         reason="No neighbor sampler installed",
     )(func)
 
@@ -172,6 +172,11 @@ def has_package(package: str) -> bool:
         return any(has_package(p) for p in package.split('|'))
 
     req = Requirement(package)
+    name = req.name.replace('-', '_')
+    if name in torch_geometric.typing.LEGACY_EXTENSIONS:
+        return False
+    if name == 'pyg_lib' and not torch_geometric.typing.WITH_PYG_LIB:
+        return False
     if find_spec(req.name) is None:
         return False
 
@@ -258,13 +263,6 @@ def withMETIS(func: Callable) -> Callable:
             with_metis = True
         except (AttributeError, RuntimeError):
             pass
-    if not with_metis and WITH_TORCH_SPARSE:
-        try:
-            torch.ops.torch_sparse.partition(rowptr, col, None, 2, True)
-            with_metis = True
-        except (AttributeError, RuntimeError):
-            pass
-
     return pytest.mark.skipif(
         not with_metis,
         reason="METIS not enabled",
@@ -284,8 +282,7 @@ def withHashTensor(func: Callable) -> Callable:
 
 def disableExtensions(func: Callable) -> Callable:
     r"""A decorator to temporarily disable the usage of the
-    :obj:`torch_scatter`, :obj:`torch_sparse` and :obj:`pyg_lib` extension
-    packages.
+    :obj:`pyg_lib` extension package.
     """
     import pytest
 
@@ -294,8 +291,7 @@ def disableExtensions(func: Callable) -> Callable:
 
 def withoutExtensions(func: Callable) -> Callable:
     r"""A decorator to test both with and without the usage of extension
-    packages such as :obj:`torch_scatter`, :obj:`torch_sparse` and
-    :obj:`pyg_lib`.
+    packages such as :obj:`pyg_lib`.
     """
     import pytest
 

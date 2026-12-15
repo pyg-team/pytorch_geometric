@@ -25,7 +25,7 @@ from torch import Tensor
 import torch_geometric.typing
 from torch_geometric import Index, is_compiling
 from torch_geometric.index import index2ptr, ptr2index
-from torch_geometric.typing import INDEX_DTYPES, SparseTensor
+from torch_geometric.typing import INDEX_DTYPES
 
 aten = torch.ops.aten
 
@@ -922,28 +922,6 @@ class EdgeIndex(Tensor):
 
         raise ValueError(f"Unexpected tensor layout (got '{layout}')")
 
-    def to_sparse_tensor(
-        self,
-        value: Optional[Tensor] = None,
-    ) -> SparseTensor:
-        r"""Converts :class:`EdgeIndex` into a
-        :class:`torch_sparse.SparseTensor`.
-        Requires that :obj:`torch-sparse` is installed.
-
-        Args:
-            value (torch.Tensor, optional): The values for non-zero elements.
-                (default: :obj:`None`)
-        """
-        return SparseTensor(
-            row=self._data[0],
-            col=self._data[1],
-            rowptr=self._indptr if self.is_sorted_by_row else None,
-            value=value,
-            sparse_sizes=self.get_sparse_size(),
-            is_sorted=self.is_sorted_by_row,
-            trust_data=True,
-        )
-
     # TODO Investigate how to avoid overlapping return types here.
     @overload
     def matmul(  # type: ignore
@@ -1765,7 +1743,7 @@ def sub_(
 # Sparse-Dense Matrix Multiplication ##########################################
 
 
-def _extension_spmm(
+def _pyg_spmm(
     input: EdgeIndex,
     other: Tensor,
     value: Optional[Tensor] = None,
@@ -1791,45 +1769,26 @@ def _extension_spmm(
         if other.requires_grad and reduce in ['sum', 'mean']:
             (colptr, _), perm = input.get_csr()
 
-    if torch_geometric.typing.WITH_PYG_SPMM:
-        # Keep the EdgeIndex caches in their original dtype. The native
-        # operator expects all sparse indices and permutations to be int64.
-        if value is not None and value.dtype != other.dtype:
-            dtype = torch.promote_types(value.dtype, other.dtype)
-            value, other = value.to(dtype), other.to(dtype)
+    # Keep the EdgeIndex caches in their original dtype. The native
+    # operator expects all sparse indices and permutations to be int64.
+    if value is not None and value.dtype != other.dtype:
+        dtype = torch.promote_types(value.dtype, other.dtype)
+        value, other = value.to(dtype), other.to(dtype)
 
-        # An inferred sparse size can omit trailing isolated nodes. Let
-        # pyg-lib rebuild the pointer with the full dense dimension then.
-        if colptr is not None and colptr.numel() != other.size(-2) + 1:
-            colptr = None
-        return torch.ops.pyg.spmm(
-            rowptr.long(),
-            col.long(),
-            value,
-            other,
-            reduce,
-            row.long(),
-            colptr.long() if colptr is not None else None,
-            perm.long() if perm is not None else None,
-        )[0]
-
-    assert torch_geometric.typing.WITH_TORCH_SPARSE
-    if reduce == 'sum':
-        return torch.ops.torch_sparse.spmm_sum(  #
-            row, rowptr, col, value, colptr, perm, other)
-
-    if reduce == 'mean':
-        rowcount = rowptr.diff() if other.requires_grad else None
-        return torch.ops.torch_sparse.spmm_mean(  #
-            row, rowptr, col, value, rowcount, colptr, perm, other)
-
-    if reduce == 'min':
-        return torch.ops.torch_sparse.spmm_min(rowptr, col, value, other)[0]
-
-    if reduce == 'max':
-        return torch.ops.torch_sparse.spmm_max(rowptr, col, value, other)[0]
-
-    raise NotImplementedError
+    # An inferred sparse size can omit trailing isolated nodes. Let
+    # pyg-lib rebuild the pointer with the full dense dimension then.
+    if colptr is not None and colptr.numel() != other.size(-2) + 1:
+        colptr = None
+    return torch.ops.pyg.spmm(
+        rowptr.long(),
+        col.long(),
+        value,
+        other,
+        reduce,
+        row.long(),
+        colptr.long() if colptr is not None else None,
+        perm.long() if perm is not None else None,
+    )[0]
 
 
 class _TorchSPMM(torch.autograd.Function):
@@ -1930,16 +1889,16 @@ def _scatter_spmm(
     from torch_geometric.utils import scatter
 
     if not transpose:
-        other_j = other[input._data[1]]
+        other_j = other.index_select(-2, input._data[1])
         index = input._data[0]
         dim_size = input.get_sparse_size(0)
     else:
-        other_j = other[input._data[0]]
+        other_j = other.index_select(-2, input._data[0])
         index = input._data[1]
         dim_size = input.get_sparse_size(1)
 
     other_j = other_j * value.view(-1, 1) if value is not None else other_j
-    return scatter(other_j, index, 0, dim_size=dim_size, reduce=reduce)
+    return scatter(other_j, index.long(), -2, dim_size=dim_size, reduce=reduce)
 
 
 def _spmm(
@@ -1963,17 +1922,15 @@ def _spmm(
         raise ValueError(f"'matmul(..., transpose=True)' requires "
                          f"'{cls_name}' to be sorted by columns")
 
-    use_extension = (not is_compiling()
-                     and other.device.type in ('cpu', 'cuda')
-                     and (torch_geometric.typing.WITH_PYG_SPMM
-                          or torch_geometric.typing.WITH_TORCH_SPARSE))
+    use_pyg = (torch_geometric.typing.WITH_PYG_SPMM and not is_compiling()
+               and other.device.type in ('cpu', 'cuda'))
 
-    if use_extension and (other.is_cuda or other.dim() > 2):
-        return _extension_spmm(input, other, value, reduce, transpose)
+    if use_pyg and other.is_cuda:
+        return _pyg_spmm(input, other, value, reduce, transpose)
 
-    if value is not None and value.requires_grad:
-        if use_extension:
-            return _extension_spmm(input, other, value, reduce, transpose)
+    if other.dim() > 2 or (value is not None and value.requires_grad):
+        if use_pyg:
+            return _pyg_spmm(input, other, value, reduce, transpose)
         return _scatter_spmm(input, other, value, reduce, transpose)
 
     if torch_geometric.typing.WITH_PT20:
@@ -1988,8 +1945,8 @@ def _spmm(
         if not other.is_cuda and not other.requires_grad:
             return _TorchSPMM.apply(input, other, value, reduce, transpose)
 
-    if use_extension:
-        return _extension_spmm(input, other, value, reduce, transpose)
+    if use_pyg:
+        return _pyg_spmm(input, other, value, reduce, transpose)
 
     return _scatter_spmm(input, other, value, reduce, transpose)
 

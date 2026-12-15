@@ -29,4 +29,4 @@ body:
         * Python version:
         * CUDA/cuDNN version:
         * How you installed PyTorch and PyG (`conda`, `pip`, source):
-        * Any other relevant information (*e.g.*, version of `torch-scatter`):
+        * Any other relevant information (*e.g.*, version of `pyg-lib`):

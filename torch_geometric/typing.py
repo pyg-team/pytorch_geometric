@@ -1,12 +1,14 @@
 import importlib.util
 import inspect
 import os
+import sys
 import typing
 import warnings
 from typing import Any, Dict, List, Optional, Set, Tuple, TypeAlias, Union
 
 import numpy as np
 import torch
+from packaging.version import Version
 from torch import Tensor
 
 WITH_PT20 = int(torch.__version__.split('.')[0]) >= 2
@@ -43,7 +45,11 @@ if not hasattr(torch, 'sparse_csc'):
     torch.sparse_csc = torch.sparse_coo
 
 try:
-    import pyg_lib  # noqa
+    import pyg_lib
+
+    if Version(pyg_lib.__version__) < Version('0.11.0'):
+        raise RuntimeError(f"PyG requires 'pyg-lib>=0.11.0' for extension "
+                           f"support (found {pyg_lib.__version__})")
     WITH_PYG_LIB = True
     WITH_PYG_SCATTER = hasattr(pyg_lib.ops, 'scatter')
     WITH_PYG_SEGMENT = hasattr(pyg_lib.ops, 'segment_csr')
@@ -155,164 +161,148 @@ else:
             raise ImportError("'CUDAHashMap' requires 'pyg-lib'")
 
 
-try:
-    import torch_scatter  # noqa
-    WITH_TORCH_SCATTER = True
-except Exception as e:
-    if not isinstance(e, ImportError):  # pragma: no cover
+# Retired extensions may still be installed for other libraries. Avoid
+# importing their native modules, even when they are present.
+LEGACY_EXTENSIONS = ('torch_scatter', 'torch_sparse', 'torch_cluster',
+                     'torch_spline_conv')
+for _module in LEGACY_EXTENSIONS:
+    if _module in sys.modules or importlib.util.find_spec(_module) is not None:
         warnings.warn(
-            f"An issue occurred while importing 'torch-scatter'. "
-            f"Disabling its usage. Stacktrace: {e}", stacklevel=2)
-    torch_scatter = object
-    WITH_TORCH_SCATTER = False
+            f"'{_module.replace('_', '-')}' is no longer required and is "
+            "ignored by PyG. For compiled operators, install "
+            "'pyg-lib>=0.11.0'.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
 
-if importlib.util.find_spec('torch_cluster') is not None:
-    warnings.warn(
-        "'torch-cluster' is no longer necessary and is being ignored. "
-        "Its functionality has been migrated to 'pyg-lib>=0.6.0'.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
+# Retain the feature flags for callers that check them before using a
+# legacy object. TorchScript still resolves the type stubs in annotations.
+WITH_TORCH_SCATTER = False
+WITH_TORCH_SPARSE = False
 
-if importlib.util.find_spec('torch_spline_conv') is not None:
-    warnings.warn(
-        "'torch-spline-conv' is no longer necessary and is being ignored. "
-        "Its functionality has been migrated to 'pyg-lib>=0.6.0'.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
 
-try:
-    import torch_sparse  # noqa
-    from torch_sparse import SparseStorage, SparseTensor
-    WITH_TORCH_SPARSE = True
-except Exception as e:
-    if not isinstance(e, ImportError):  # pragma: no cover
-        warnings.warn(
-            f"An issue occurred while importing 'torch-sparse'. "
-            f"Disabling its usage. Stacktrace: {e}", stacklevel=2)
-    WITH_TORCH_SPARSE = False
+class SparseStorage:  # type: ignore
+    def __init__(
+        self,
+        row: Optional[Tensor] = None,
+        rowptr: Optional[Tensor] = None,
+        col: Optional[Tensor] = None,
+        value: Optional[Tensor] = None,
+        sparse_sizes: Optional[Tuple[Optional[int], Optional[int]]] = None,
+        rowcount: Optional[Tensor] = None,
+        colptr: Optional[Tensor] = None,
+        colcount: Optional[Tensor] = None,
+        csr2csc: Optional[Tensor] = None,
+        csc2csr: Optional[Tensor] = None,
+        is_sorted: bool = False,
+        trust_data: bool = False,
+    ):
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-    class SparseStorage:  # type: ignore
-        def __init__(
-            self,
-            row: Optional[Tensor] = None,
-            rowptr: Optional[Tensor] = None,
-            col: Optional[Tensor] = None,
-            value: Optional[Tensor] = None,
-            sparse_sizes: Optional[Tuple[Optional[int], Optional[int]]] = None,
-            rowcount: Optional[Tensor] = None,
-            colptr: Optional[Tensor] = None,
-            colcount: Optional[Tensor] = None,
-            csr2csc: Optional[Tensor] = None,
-            csc2csr: Optional[Tensor] = None,
-            is_sorted: bool = False,
-            trust_data: bool = False,
-        ):
-            raise ImportError("'SparseStorage' requires 'torch-sparse'")
+    def value(self) -> Optional[Tensor]:
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-        def value(self) -> Optional[Tensor]:
-            raise ImportError("'SparseStorage' requires 'torch-sparse'")
+    def rowcount(self) -> Tensor:
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-        def rowcount(self) -> Tensor:
-            raise ImportError("'SparseStorage' requires 'torch-sparse'")
 
-    class SparseTensor:  # type: ignore
-        def __init__(
-            self,
-            row: Optional[Tensor] = None,
-            rowptr: Optional[Tensor] = None,
-            col: Optional[Tensor] = None,
-            value: Optional[Tensor] = None,
-            sparse_sizes: Optional[Tuple[Optional[int], Optional[int]]] = None,
-            is_sorted: bool = False,
-            trust_data: bool = False,
-        ):
-            raise ImportError("'SparseTensor' requires 'torch-sparse'")
+class SparseTensor:  # type: ignore
+    def __init__(
+        self,
+        row: Optional[Tensor] = None,
+        rowptr: Optional[Tensor] = None,
+        col: Optional[Tensor] = None,
+        value: Optional[Tensor] = None,
+        sparse_sizes: Optional[Tuple[Optional[int], Optional[int]]] = None,
+        is_sorted: bool = False,
+        trust_data: bool = False,
+    ):
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-        @classmethod
-        def from_edge_index(
-            self,
-            edge_index: Tensor,
-            edge_attr: Optional[Tensor] = None,
-            sparse_sizes: Optional[Tuple[Optional[int], Optional[int]]] = None,
-            is_sorted: bool = False,
-            trust_data: bool = False,
-        ) -> 'SparseTensor':
-            raise ImportError("'SparseTensor' requires 'torch-sparse'")
+    @classmethod
+    def from_edge_index(
+        self,
+        edge_index: Tensor,
+        edge_attr: Optional[Tensor] = None,
+        sparse_sizes: Optional[Tuple[Optional[int], Optional[int]]] = None,
+        is_sorted: bool = False,
+        trust_data: bool = False,
+    ) -> 'SparseTensor':
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-        @property
-        def storage(self) -> SparseStorage:
-            raise ImportError("'SparseTensor' requires 'torch-sparse'")
+    @property
+    def storage(self) -> SparseStorage:
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-        @classmethod
-        def from_dense(self, mat: Tensor,
-                       has_value: bool = True) -> 'SparseTensor':
-            raise ImportError("'SparseTensor' requires 'torch-sparse'")
+    @classmethod
+    def from_dense(self, mat: Tensor,
+                   has_value: bool = True) -> 'SparseTensor':
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-        def size(self, dim: int) -> int:
-            raise ImportError("'SparseTensor' requires 'torch-sparse'")
+    def size(self, dim: int) -> int:
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-        def nnz(self) -> int:
-            raise ImportError("'SparseTensor' requires 'torch-sparse'")
+    def nnz(self) -> int:
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-        def is_cuda(self) -> bool:
-            raise ImportError("'SparseTensor' requires 'torch-sparse'")
+    def is_cuda(self) -> bool:
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-        def has_value(self) -> bool:
-            raise ImportError("'SparseTensor' requires 'torch-sparse'")
+    def has_value(self) -> bool:
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-        def set_value(self, value: Optional[Tensor],
-                      layout: Optional[str] = None) -> 'SparseTensor':
-            raise ImportError("'SparseTensor' requires 'torch-sparse'")
+    def set_value(self, value: Optional[Tensor],
+                  layout: Optional[str] = None) -> 'SparseTensor':
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-        def fill_value(self, fill_value: float,
-                       dtype: Optional[torch.dtype] = None) -> 'SparseTensor':
-            raise ImportError("'SparseTensor' requires 'torch-sparse'")
+    def fill_value(self, fill_value: float,
+                   dtype: Optional[torch.dtype] = None) -> 'SparseTensor':
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-        def coo(self) -> Tuple[Tensor, Tensor, Optional[Tensor]]:
-            raise ImportError("'SparseTensor' requires 'torch-sparse'")
+    def coo(self) -> Tuple[Tensor, Tensor, Optional[Tensor]]:
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-        def csr(self) -> Tuple[Tensor, Tensor, Optional[Tensor]]:
-            raise ImportError("'SparseTensor' requires 'torch-sparse'")
+    def csr(self) -> Tuple[Tensor, Tensor, Optional[Tensor]]:
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-        def requires_grad(self) -> bool:
-            raise ImportError("'SparseTensor' requires 'torch-sparse'")
+    def requires_grad(self) -> bool:
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-        def to_torch_sparse_csr_tensor(
-            self,
-            dtype: Optional[torch.dtype] = None,
-        ) -> Tensor:
-            raise ImportError("'SparseTensor' requires 'torch-sparse'")
+    def to_torch_sparse_csr_tensor(
+        self,
+        dtype: Optional[torch.dtype] = None,
+    ) -> Tensor:
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-    class torch_sparse:  # type: ignore
-        @staticmethod
-        def matmul(src: SparseTensor, other: Tensor,
-                   reduce: str = "sum") -> Tensor:
-            raise ImportError("'matmul' requires 'torch-sparse'")
 
-        @staticmethod
-        def sum(src: SparseTensor, dim: Optional[int] = None) -> Tensor:
-            raise ImportError("'sum' requires 'torch-sparse'")
+class torch_sparse:  # type: ignore
+    @staticmethod
+    def matmul(src: SparseTensor, other: Tensor,
+               reduce: str = "sum") -> Tensor:
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-        @staticmethod
-        def mul(src: SparseTensor, other: Tensor) -> SparseTensor:
-            raise ImportError("'mul' requires 'torch-sparse'")
+    @staticmethod
+    def sum(src: SparseTensor, dim: Optional[int] = None) -> Tensor:
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-        @staticmethod
-        def set_diag(src: SparseTensor, values: Optional[Tensor] = None,
-                     k: int = 0) -> SparseTensor:
-            raise ImportError("'set_diag' requires 'torch-sparse'")
+    @staticmethod
+    def mul(src: SparseTensor, other: Tensor) -> SparseTensor:
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-        @staticmethod
-        def fill_diag(src: SparseTensor, fill_value: float,
-                      k: int = 0) -> SparseTensor:
-            raise ImportError("'fill_diag' requires 'torch-sparse'")
+    @staticmethod
+    def set_diag(src: SparseTensor, values: Optional[Tensor] = None,
+                 k: int = 0) -> SparseTensor:
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
-        @staticmethod
-        def masked_select_nnz(src: SparseTensor, mask: Tensor,
-                              layout: Optional[str] = None) -> SparseTensor:
-            raise ImportError("'masked_select_nnz' requires 'torch-sparse'")
+    @staticmethod
+    def fill_diag(src: SparseTensor, fill_value: float,
+                  k: int = 0) -> SparseTensor:
+        raise ImportError("Use a native PyTorch sparse tensor instead")
+
+    @staticmethod
+    def masked_select_nnz(src: SparseTensor, mask: Tensor,
+                          layout: Optional[str] = None) -> SparseTensor:
+        raise ImportError("Use a native PyTorch sparse tensor instead")
 
 
 try:

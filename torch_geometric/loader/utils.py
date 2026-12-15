@@ -24,9 +24,9 @@ from torch_geometric.typing import (
     InputNodes,
     NodeType,
     OptTensor,
-    SparseTensor,
     TensorFrame,
 )
+from torch_geometric.utils import lexsort, to_torch_sparse_tensor
 
 
 def index_select(
@@ -100,8 +100,22 @@ def filter_node_store_(store: NodeStorage, out_store: NodeStorage,
 
 def filter_edge_store_(store: EdgeStorage, out_store: EdgeStorage, row: Tensor,
                        col: Tensor, index: OptTensor, perm: OptTensor = None):
-    # Filters a edge storage object to only hold the edges in `index`,
-    # which represents the new graph as denoted by `(row, col)`:
+    # Map sampled edges back to storage order before selecting attributes.
+    if index is not None and perm is not None:
+        index = perm[index.to(device=perm.device, dtype=torch.long)]
+
+    if 'adj_t' in store or 'adj' in store:
+        # Local node IDs can reorder neighbors. Apply the same permutation to
+        # edge IDs, adjacency values and any separate edge attributes.
+        key = 'adj_t' if 'adj_t' in store else 'adj'
+        by_col = (key == 'adj_t') != (store[key].layout == torch.sparse_csc)
+        order = lexsort([row, col] if by_col else [col, row])
+        row, col = row[order], col[order]
+        if index is not None:
+            index = index[order.to(index.device)]
+            if 'e_id' not in store:
+                out_store.e_id = index.long()
+
     for key, value in store.items():
         if key == 'edge_index':
             edge_index = torch.stack([row, col], dim=0).to(value.device)
@@ -114,23 +128,36 @@ def filter_edge_store_(store: EdgeStorage, out_store: EdgeStorage, row: Tensor,
             # )
             out_store.edge_index = edge_index
 
-        elif key == 'adj_t':
-            # NOTE: We expect `(row, col)` to be sorted by `col` (CSC layout).
-            row = row.to(value.device())
-            col = col.to(value.device())
-            edge_attr = value.storage.value()
-            if edge_attr is not None:
-                if index is not None:
-                    index = index.to(edge_attr.device)
-                    edge_attr = index_select(edge_attr, index, dim=0)
-                else:
-                    edge_attr = None
-            sparse_sizes = out_store.size()[::-1]
-            # TODO Currently, we set `is_sorted=False`, see:
-            # https://github.com/pyg-team/pytorch_geometric/issues/4346
-            out_store.adj_t = SparseTensor(row=col, col=row, value=edge_attr,
-                                           sparse_sizes=sparse_sizes,
-                                           is_sorted=False, trust_data=True)
+        elif key in {'adj_t', 'adj'}:
+            # Sampling uses adj_t when both orientations are cached.
+            if key == 'adj' and 'adj_t' in store:
+                continue
+            size = out_store.size()
+            coords = torch.stack([row, col]).to(value.device)
+            if key == 'adj_t':
+                size = size[::-1]
+                coords = coords.flip(0)
+
+            edge_attr = None
+            if index is not None:
+                values = (value._values() if value.layout == torch.sparse_coo
+                          and not value.is_coalesced() else value.values())
+                edge_attr = index_select(values, index.to(value.device))
+
+            # Sampling with replacement can produce duplicates. Only COO
+            # can keep them separate without violating sparse invariants.
+            if ((row[1:] == row[:-1]) & (col[1:] == col[:-1])).any():
+                if edge_attr is None:
+                    edge_attr = torch.ones(row.numel(), dtype=value.dtype,
+                                           device=value.device)
+                out_store[key] = torch.sparse_coo_tensor(
+                    coords, edge_attr, size + edge_attr.shape[1:])
+            else:
+                out_store[key] = to_torch_sparse_tensor(
+                    coords, edge_attr, size, is_coalesced=True,
+                    layout=value.layout)
+            if key == 'adj_t' and 'adj' in store:
+                out_store.adj = out_store.adj_t.transpose(0, 1)
 
         elif store.is_edge_attr(key):
             if index is None:
@@ -142,18 +169,7 @@ def filter_edge_store_(store: EdgeStorage, out_store: EdgeStorage, row: Tensor,
                 index = index.to(value.device)
             elif isinstance(value, np.ndarray):
                 index = index.cpu()
-            if perm is None:
-                out_store[key] = index_select(value, index, dim=dim)
-            else:
-                if isinstance(value, (Tensor, TensorFrame)):
-                    perm = perm.to(value.device)
-                elif isinstance(value, np.ndarray):
-                    perm = perm.cpu()
-                out_store[key] = index_select(
-                    value,
-                    perm[index.to(torch.int64)],
-                    dim=dim,
-                )
+            out_store[key] = index_select(value, index, dim=dim)
 
 
 def filter_data(data: Data, node: Tensor, row: Tensor, col: Tensor,
@@ -161,6 +177,8 @@ def filter_data(data: Data, node: Tensor, row: Tensor, col: Tensor,
     # Filters a data object to only hold nodes in `node` and edges in `edge`:
     out = copy.copy(data)
     filter_node_store_(data._store, out._store, node)
+    if 'adj_t' in data or 'adj' in data:
+        out.num_nodes = node.numel()
     filter_edge_store_(data._store, out._store, row, col, edge, perm)
     return out
 

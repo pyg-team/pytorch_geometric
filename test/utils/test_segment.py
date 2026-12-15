@@ -17,9 +17,9 @@ def test_segment(device, without_extensions, reduce):
     src = torch.randn(20, 16, device=device)
     ptr = torch.tensor([0, 0, 5, 10, 15, 20], device=device)
 
-    if (not torch_geometric.typing.WITH_TORCH_SCATTER
+    if (not torch_geometric.typing.WITH_PYG_SEGMENT
             and not torch_geometric.typing.WITH_PT20):
-        with pytest.raises(ImportError, match="requires the 'torch-scatter'"):
+        with pytest.raises(ImportError, match="requires the 'pyg-lib'"):
             segment(src, ptr, reduce=reduce)
     else:
         out = segment(src, ptr, reduce=reduce)
@@ -28,15 +28,15 @@ def test_segment(device, without_extensions, reduce):
         expected = expected[0] if isinstance(expected, tuple) else expected
 
         assert torch.allclose(out[:1], torch.zeros(1, 16, device=device))
-        assert torch.allclose(out[1:], expected)
+        # Parallel sums and means can round differently near zero.
+        torch.testing.assert_close(out[1:], expected, atol=1e-6, rtol=1e-5)
 
 
 @withCUDA
 @pytest.mark.skipif(not torch_geometric.typing.WITH_PYG_SEGMENT,
                     reason="Requires pyg-lib segment")
 @pytest.mark.parametrize('reduce', ['sum', 'mean', 'min', 'max'])
-def test_pyg_segment(device, monkeypatch, reduce):
-    monkeypatch.setattr(torch_geometric.typing, 'WITH_TORCH_SCATTER', False)
+def test_pyg_segment(device, reduce):
     src = torch.tensor([[2., 3., 4.], [6., 5., 7.]], device=device,
                        requires_grad=True)
     ptr = torch.tensor([[0, 2, 2, 3]], device=device, dtype=torch.int32)
@@ -53,8 +53,7 @@ def test_pyg_segment(device, monkeypatch, reduce):
 @withCUDA
 @pytest.mark.skipif(not torch_geometric.typing.WITH_PYG_INTEGER_MEAN,
                     reason="Requires pyg-lib integer segment means")
-def test_pyg_segment_integer_mean(device, monkeypatch):
-    monkeypatch.setattr(torch_geometric.typing, 'WITH_TORCH_SCATTER', False)
+def test_pyg_segment_integer_mean(device):
     src = torch.tensor([3, -6, 4], dtype=torch.int32, device=device)
     ptr = torch.tensor([0, 2, 2, 3], device=device)
     out = segment(src, ptr, reduce='mean')
@@ -88,15 +87,15 @@ if __name__ == '__main__':
     # Insights on GPU:
     # ================
     # * "mean": Prefer `torch._segment_reduce` implementation
-    # * others: Prefer `torch_scatter` implementation
+    # * others: Prefer `pyg_lib` implementation
     #
     # Insights on CPU:
     # ================
-    # * "all": Prefer `torch_scatter` implementation (but `scatter(...)`
+    # * "all": Prefer `pyg_lib` implementation (but `scatter(...)`
     #          implementation is far superior due to multi-threading usage.
     import argparse
 
-    from torch_geometric.typing import WITH_TORCH_SCATTER, torch_scatter
+    from torch_geometric.typing import WITH_PYG_SEGMENT, pyg_lib
 
     parser = argparse.ArgumentParser()
     parser.add_argument('--device', type=str, default='cuda')
@@ -117,7 +116,7 @@ if __name__ == '__main__':
         return torch._segment_reduce(x, reduce, offsets=ptr)
 
     def own_segment(x, ptr, reduce):
-        return torch_scatter.segment_csr(x, ptr, reduce=reduce)
+        return pyg_lib.ops.segment_csr(x, ptr, reduce=reduce)
 
     def optimized_scatter(x, index, reduce, dim_size):
         return scatter(x, index, dim=0, dim_size=dim_size, reduce=reduce)
@@ -138,9 +137,9 @@ if __name__ == '__main__':
         func_names = ['PyTorch segment_reduce']
         arg_list = [(x, ptr, aggr)]
 
-        if WITH_TORCH_SCATTER:
+        if WITH_PYG_SEGMENT:
             funcs.append(own_segment)
-            func_names.append('torch_scatter')
+            func_names.append('pyg_lib')
             arg_list.append((x, ptr, aggr))
 
         funcs.append(optimized_scatter)

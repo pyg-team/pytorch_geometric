@@ -850,7 +850,6 @@ def test_hetero_data_with_tensor_frame():
 # Graph Store #################################################################
 
 
-@withPackage('torch_sparse')
 def test_basic_graph_store():
     data = HeteroData()
 

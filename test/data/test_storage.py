@@ -104,3 +104,22 @@ def test_setter_and_getter():
     storage.my_property = 'hello'
     assert storage.my_property == 'hello'
     assert storage._my_property == storage._my_property
+
+
+@pytest.mark.parametrize(
+    'layout', [torch.sparse_coo, torch.sparse_csr, torch.sparse_csc])
+def test_storage_native_adjacency(layout):
+    from torch_geometric.data import Data
+
+    adj = torch.tensor([[0., 1., 0.], [1., 0., 0.], [0., 0., 0.]])
+    data = Data(adj_t=adj.to_sparse(layout=layout))
+    assert data.num_nodes == 3
+    assert data.num_edges == 2
+    assert data.is_coalesced()
+    assert data.is_undirected()
+    assert data.has_isolated_nodes()
+    assert not data.has_self_loops()
+    assert torch.equal(data.coalesce().adj_t.to_dense(), adj)
+    adj[0, 1] = 2.
+    data.adj_t = adj.to_sparse(layout=layout)
+    assert not data.is_undirected()

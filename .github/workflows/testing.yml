@@ -65,6 +65,7 @@ jobs:
     with:
       test-matrix: |
         { include: [
+          { "os": "ubuntu-22.04", "python-version": "3.11", "torch-version": "2.15.0", "cuda-version": "cpu" },
           { "os": "ubuntu-22.04", "python-version": "3.10", "torch-version": "nightly", "cuda-version": "cpu" },
           { "os": "ubuntu-22.04", "python-version": "3.10", "torch-version": "2.12.0", "cuda-version": "cpu" },
           { "os": "ubuntu-22.04", "python-version": "3.10", "torch-version": "2.11.0", "cuda-version": "cpu" },
@@ -82,7 +83,10 @@ jobs:
           "python-version": ["3.10"],
           "torch-version": ["2.10.0", "2.11.0", "2.12.0", "nightly"],
           "cuda-version": ["cpu"],
-          "full_test": ["1"]
+          "full_test": ["1"],
+          "include": [
+            { "os": "ubuntu-22.04", "python-version": "3.11", "torch-version": "2.15.0", "cuda-version": "cpu", "full_test": "1" }
+          ]
         }
 
   status:

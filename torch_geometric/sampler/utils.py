@@ -7,7 +7,7 @@ from torch_geometric.data import Data, HeteroData
 from torch_geometric.data.storage import EdgeStorage
 from torch_geometric.index import index2ptr
 from torch_geometric.typing import EdgeType, NodeType, OptTensor
-from torch_geometric.utils import coalesce, index_sort, lexsort
+from torch_geometric.utils import coalesce, index_sort, lexsort, to_edge_index
 
 
 def reverse_edge_type(edge_type: EdgeType) -> EdgeType:
@@ -55,33 +55,30 @@ def to_csc(
     # Convert the graph data into a suitable format for sampling (CSC format).
     # Returns the `colptr` and `row` indices of the graph, as well as an
     # `perm` vector that denotes the permutation of edges.
-    # Since no permutation of edges is applied when using `SparseTensor`,
-    # `perm` can be of type `None`.
     perm: Optional[Tensor] = None
 
-    if hasattr(data, 'adj'):
-        if src_node_time is not None:
-            raise NotImplementedError("Temporal sampling via 'SparseTensor' "
-                                      "format not yet supported")
+    if 'adj_t' in data or 'adj' in data:
+        # CSR of the transposed adjacency is already in sampling order.
+        adj_t = data.adj_t if 'adj_t' in data else data.adj.transpose(0, 1)
         if to_transpose:
-            row, colptr, _ = data.adj.csr()
-        else:
-            colptr, row, _ = data.adj.csc()
+            adj_t = adj_t.transpose(0, 1)
 
-    elif hasattr(data, 'adj_t'):
-        if src_node_time is not None:
-            # TODO (matthias) This only works when instantiating a
-            # `SparseTensor` with `is_sorted=True`. Otherwise, the
-            # `SparseTensor` will by default re-sort the neighbors according to
-            # column index.
-            # As such, we probably want to consider re-adding error:
-            # raise NotImplementedError("Temporal sampling via 'SparseTensor' "
-            #                           "format not yet supported")
-            pass
-        if to_transpose:
-            row, colptr, _ = data.adj_t.csc()
+        sort_time = not is_sorted and (src_node_time is not None
+                                       or edge_time is not None)
+        if adj_t.layout == torch.sparse_csr and not sort_time:
+            colptr, row = adj_t.crow_indices(), adj_t.col_indices()
+        elif (adj_t.layout == torch.sparse_coo and adj_t.is_coalesced()
+              and not sort_time):
+            col, row = adj_t.indices()
+            colptr = index2ptr(col, adj_t.size(0))
         else:
-            colptr, row, _ = data.adj_t.csr()
+            # Coalescing would change the original edge IDs.
+            if adj_t.layout == torch.sparse_coo:
+                col, row = adj_t._indices()
+            else:
+                (col, row), _ = to_edge_index(adj_t)
+            row, col, perm = sort_csc(row, col, src_node_time, edge_time)
+            colptr = index2ptr(col, adj_t.size(0))
 
     elif data.edge_index is not None:
         if to_transpose:
@@ -131,11 +128,10 @@ def to_hetero_csc(
         edge_time = (edge_time_dict or {}).get(edge_type, None)
         out = to_csc(store, device, share_memory, is_sorted, src_node_time,
                      edge_time, to_transpose)
-        # Edge types need to be reversed for backward sampling:
-        if to_transpose:
-            edge_type = reverse_edge_type(edge_type)
-
-        colptr_dict[edge_type], row_dict[edge_type], perm_dict[edge_type] = out
+        # Only reverse the sampling direction. Edge attributes and sampled
+        # edge IDs are looked up using the original relation.
+        key = reverse_edge_type(edge_type) if to_transpose else edge_type
+        colptr_dict[key], row_dict[key], perm_dict[edge_type] = out
 
     return colptr_dict, row_dict, perm_dict
 

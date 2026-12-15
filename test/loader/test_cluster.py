@@ -8,6 +8,13 @@ from torch_geometric.testing import onlyFullTest, withMETIS
 from torch_geometric.utils import sort_edge_index
 
 
+def test_cluster_requires_metis(monkeypatch):
+    monkeypatch.setattr('torch_geometric.typing.WITH_METIS', False)
+    data = Data(edge_index=torch.tensor([[0, 1], [1, 0]]), num_nodes=2)
+    with pytest.raises(ImportError, match='pyg-lib.*with METIS support'):
+        ClusterData(data, num_parts=2, log=False)
+
+
 @withMETIS
 def test_cluster_gcn():
     adj = torch.tensor([
@@ -153,10 +160,7 @@ def test_keep_inter_cluster_edges():
 @withMETIS
 @pytest.mark.parametrize('sparse_format', ['csr', 'csc'])
 def test_cluster_simple_partition_input(monkeypatch, sparse_format):
-    from torch_geometric.typing import WITH_METIS, pyg_lib
-
-    if not WITH_METIS:
-        pytest.skip("Requires 'pyg-lib' with METIS")
+    from torch_geometric.typing import pyg_lib
 
     def metis(ptr, index, num_parts, recursive):
         assert ptr.dtype == index.dtype == torch.long

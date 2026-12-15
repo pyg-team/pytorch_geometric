@@ -14,7 +14,6 @@ from torch_geometric.sampler import (
 from torch_geometric.sampler.utils import remap_keys, to_hetero_csc
 from torch_geometric.typing import (
     WITH_PYG_HGT_SAMPLE,
-    WITH_TORCH_SPARSE,
     EdgeType,
     NodeType,
     OptTensor,
@@ -33,10 +32,9 @@ class HGTSampler(BaseSampler):
         is_sorted: bool = False,
         share_memory: bool = False,
     ):
-        if not WITH_PYG_HGT_SAMPLE and not WITH_TORCH_SPARSE:
+        if not WITH_PYG_HGT_SAMPLE:
             raise ImportError(
-                f"'{self.__class__.__name__}' requires either 'pyg-lib' "
-                "with HGT sampling support or 'torch-sparse'")
+                f"'{self.__class__.__name__}' requires 'pyg-lib>=0.11.0'")
 
         if isinstance(data, Data) or isinstance(data, tuple):
             raise NotImplementedError(
@@ -57,7 +55,7 @@ class HGTSampler(BaseSampler):
         # Convert the graph data into a suitable format for sampling:
         colptr_dict, row_dict, self.perm = to_hetero_csc(
             data, device='cpu', share_memory=share_memory, is_sorted=is_sorted)
-        # Both HGT kernels require 64-bit indices.
+        # The HGT kernel requires 64-bit indices.
         for indices in (row_dict, colptr_dict):
             for key, index in indices.items():
                 if index.dtype != torch.long:
@@ -73,9 +71,7 @@ class HGTSampler(BaseSampler):
         inputs: NodeSamplerInput,
     ) -> HeteroSamplerOutput:
 
-        hgt_sample = (pyg_lib.sampler.hgt_sample if WITH_PYG_HGT_SAMPLE else
-                      torch.ops.torch_sparse.hgt_sample)
-        node, row, col, edge = hgt_sample(
+        node, row, col, edge = pyg_lib.sampler.hgt_sample(
             self.colptr_dict,
             self.row_dict,
             {inputs.input_type: inputs.node.long()},

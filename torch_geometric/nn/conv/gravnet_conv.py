@@ -54,7 +54,7 @@ class GravNetConv(MessagePassing):
                          **kwargs)
 
         if not torch_geometric.typing.WITH_KNN:
-            raise ImportError("'GravNetConv' requires 'pyg-lib>=0.6.0'")
+            raise ImportError("'GravNetConv' requires 'pyg-lib>=0.11.0'")
 
         if num_workers is not None:
             warnings.warn(

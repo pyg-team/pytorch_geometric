@@ -5,7 +5,7 @@ from torch import Tensor
 
 import torch_geometric.typing
 from torch_geometric import is_compiling, is_in_onnx_export, warnings
-from torch_geometric.typing import pyg_lib, torch_scatter
+from torch_geometric.typing import pyg_lib
 from torch_geometric.utils.functions import cumsum
 
 warnings.filterwarnings('ignore', '.*is in beta and the API may change.*')
@@ -19,9 +19,7 @@ def scatter(
     reduce: str = 'sum',
 ) -> Tensor:
     r"""Reduces all values from the :obj:`src` tensor at the indices specified
-    in the :obj:`index` tensor along a given dimension ``dim``. See the
-    `documentation <https://pytorch-scatter.readthedocs.io/en/latest/functions/scatter.html>`__  # noqa: E501
-    of the ``torch_scatter`` package for more information.
+    in the :obj:`index` tensor along a given dimension ``dim``.
 
     Args:
         src (torch.Tensor): The source tensor.
@@ -91,10 +89,6 @@ def scatter(
                                                    dim_size=dim_size)[0]
                 return pyg_lib.ops.scatter_max(src, index, dim,
                                                dim_size=dim_size)[0]
-            if torch_geometric.typing.WITH_TORCH_SCATTER:
-                return torch_scatter.scatter(src, index, dim,
-                                             dim_size=dim_size,
-                                             reduce=reduce[-3:])
             warnings.warn(
                 f"The usage of `scatter(reduce='{reduce}')` "
                 f"can be accelerated by installing 'pyg-lib'", stacklevel=2)
@@ -123,9 +117,6 @@ def scatter(
                 index = broadcast(index.long(), src, dim)
                 return pyg_lib.ops.scatter_mul(src, index, dim,
                                                dim_size=dim_size)
-            if torch_geometric.typing.WITH_TORCH_SCATTER:
-                return torch_scatter.scatter(src, index, dim,
-                                             dim_size=dim_size, reduce='mul')
             warnings.warn(
                 f"The usage of `scatter(reduce='{reduce}')` "
                 f"can be accelerated by installing 'pyg-lib'", stacklevel=2)
@@ -152,21 +143,17 @@ def scatter_argmax(
     dim_size: Optional[int] = None,
 ) -> Tensor:
 
-    if not is_compiling() and not is_in_onnx_export():
-        if (torch_geometric.typing.WITH_PYG_SCATTER
-                and src.device.type in ['cpu', 'cuda']):
-            index = index.long()
-            if index.dim() == 1:
-                index = broadcast(index, src, dim)
-            else:
-                while index.dim() < src.dim():
-                    index = index.unsqueeze(-1)
-                index = index.expand_as(src)
-            return pyg_lib.ops.scatter_max(src, index, dim,
-                                           dim_size=dim_size)[1]
-        if torch_geometric.typing.WITH_TORCH_SCATTER:
-            return torch_scatter.scatter_max(src, index, dim,
-                                             dim_size=dim_size)[1]
+    if (torch_geometric.typing.WITH_PYG_SCATTER and not is_compiling()
+            and not is_in_onnx_export()
+            and src.device.type in ['cpu', 'cuda']):
+        index = index.long()
+        if index.dim() == 1:
+            index = broadcast(index, src, dim)
+        else:
+            while index.dim() < src.dim():
+                index = index.unsqueeze(-1)
+            index = index.expand_as(src)
+        return pyg_lib.ops.scatter_max(src, index, dim, dim_size=dim_size)[1]
 
     # Only implemented under certain conditions for now :(
     assert src.dim() == 1 and index.dim() == 1

@@ -1,10 +1,9 @@
 import torch
 
 from torch_geometric.nn import PANConv, PANPooling
-from torch_geometric.testing import is_full_test, withPackage
+from torch_geometric.testing import is_full_test
 
 
-@withPackage('torch_sparse')
 def test_pan_pooling():
     edge_index = torch.tensor([[0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3],
                                [1, 2, 3, 0, 2, 3, 0, 1, 3, 0, 1, 2]])
@@ -23,6 +22,10 @@ def test_pan_pooling():
     assert edge_weight.size() == (4, )
     assert perm.size() == (2, )
     assert score.size() == (2, )
+
+    (h.sum() + edge_weight.sum()).backward()
+    assert conv.weight.grad is not None
+    assert torch.isfinite(conv.weight.grad).all()
 
     if is_full_test():
         jit = torch.jit.script(pool)

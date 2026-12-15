@@ -4,7 +4,6 @@ from torch_geometric.nn import GNNFF
 from torch_geometric.testing import is_full_test, withPackage
 
 
-@withPackage('torch_sparse')  # TODO `triplet` requires `SparseTensor` for now.
 @withPackage('pyg_lib')
 def test_gnnff():
     z = torch.randint(1, 10, (20, ))

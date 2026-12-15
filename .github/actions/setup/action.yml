@@ -58,17 +58,23 @@ runs:
       shell: bash
 
     - name: Install pyg-lib
-      if: ${{ inputs.torch-version != 'nightly' }}
+      if: ${{ inputs.torch-version == '2.15.0' }}
       env:
-        UV_INDEX_STRATEGY: unsafe-best-match
+        CMAKE_BUILD_PARALLEL_LEVEL: '2'
       run: |
-        uv pip install --no-index --upgrade pyg-lib -f https://data.pyg.org/whl/nightly/torch-${{ inputs.torch-version }}+${{ inputs.cuda-version }}.html
+        # Fall back to the merged migration until the 0.11.0 wheels ship.
+        index="https://data.pyg.org/whl/torch-${{ inputs.torch-version }}+${{ inputs.cuda-version }}.html"
+        if ! uv pip install --no-config --no-index "pyg-lib>=0.11.0" -f "$index"; then
+          uv pip install "cmake<4" ninja wheel
+          python -m pip install --no-build-isolation \
+            git+https://github.com/pyg-team/pyg-lib.git@e5a3aedb20c753bc56269860e3a5a6a133c84c5d
+        fi
       shell: bash
 
     - name: Install faiss-cpu
       if: ${{ inputs.full_install == 'true' && inputs.cuda-version == 'cpu' && runner.os == 'Linux' }}
       run: |
-        uv pip install faiss-cpu==1.7.2
+        uv pip install "faiss-cpu==1.7.2; python_version < '3.11'" "faiss-cpu==1.7.4; python_version == '3.11'"
       shell: bash
 
     - name: Install faiss-gpu
@@ -78,7 +84,7 @@ runs:
       shell: bash
 
     - name: Install torchvision
-      if: ${{ inputs.full_install == 'true' && inputs.torch-version != 'nightly' }}
+      if: ${{ inputs.full_install == 'true' && inputs.torch-version != 'nightly' && inputs.torch-version != '2.15.0' }}
       env:
         UV_INDEX_STRATEGY: unsafe-best-match
       run: |
@@ -100,11 +106,7 @@ runs:
         uv pip install torchvision==${TORCHVISION_VERSION} --extra-index-url https://download.pytorch.org/whl/${{ inputs.cuda-version }}
       shell: bash
 
-    - name: Install extension packages
+    - name: Install scipy
       if: ${{ inputs.full_install == 'true' && inputs.torch-version != 'nightly' }}
-      env:
-        UV_INDEX_STRATEGY: unsafe-best-match
-      run: |
-        uv pip install scipy
-        uv pip install --no-index --upgrade torch-scatter torch-sparse -f https://data.pyg.org/whl/torch-${{ inputs.torch-version }}+${{ inputs.cuda-version }}.html
+      run: uv pip install scipy
       shell: bash

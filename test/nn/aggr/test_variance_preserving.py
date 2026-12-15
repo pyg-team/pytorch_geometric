@@ -28,9 +28,9 @@ def test_variance_preserving():
     assert out_vpa.size() == (4, 16)
     assert torch.allclose(out_vpa, expected)
 
-    if (not torch_geometric.typing.WITH_TORCH_SCATTER
+    if (not torch_geometric.typing.WITH_PYG_SEGMENT
             and not torch_geometric.typing.WITH_PT20):
-        with pytest.raises(ImportError, match="requires the 'torch-scatter'"):
+        with pytest.raises(ImportError, match="requires the 'pyg-lib'"):
             vpa_aggr(x, ptr=ptr)
     else:
         assert torch.allclose(out_vpa, vpa_aggr(x, ptr=ptr))

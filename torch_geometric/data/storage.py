@@ -26,12 +26,7 @@ from typing_extensions import Self
 
 from torch_geometric import EdgeIndex
 from torch_geometric.data.view import ItemsView, KeysView, ValuesView
-from torch_geometric.typing import (
-    EdgeType,
-    NodeType,
-    SparseTensor,
-    TensorFrame,
-)
+from torch_geometric.typing import EdgeType, NodeType, TensorFrame
 from torch_geometric.utils import (
     coalesce,
     contains_isolated_nodes,
@@ -39,6 +34,8 @@ from torch_geometric.utils import (
     is_undirected,
     select,
     sort_edge_index,
+    to_edge_index,
+    to_torch_coo_tensor,
 )
 
 N_KEYS = {'x', 'feat', 'pos', 'batch', 'node_type', 'n_id', 'tf'}
@@ -445,9 +442,9 @@ class NodeStorage(BaseStorage):
                 return self.edge_index.sparse_size(0)
             if self.edge_index.sparse_size(1) is not None:
                 return self.edge_index.sparse_size(1)
-        if 'adj' in self and isinstance(self.adj, (Tensor, SparseTensor)):
+        if 'adj' in self and isinstance(self.adj, Tensor):
             return self.adj.size(0)
-        if 'adj_t' in self and isinstance(self.adj_t, (Tensor, SparseTensor)):
+        if 'adj_t' in self and isinstance(self.adj_t, Tensor):
             return self.adj_t.size(1)
         warnings.warn(
             f"Unable to accurately infer 'num_nodes' from the attribute set "
@@ -476,8 +473,6 @@ class NodeStorage(BaseStorage):
             return 1 if x.dim() == 1 else x.size(-1)
         if isinstance(x, np.ndarray):
             return 1 if x.ndim == 1 else x.shape[-1]
-        if isinstance(x, SparseTensor):
-            return 1 if x.dim() == 1 else x.size(-1)
         if isinstance(x, TensorFrame):
             return x.num_cols
 
@@ -539,13 +534,10 @@ class EdgeStorage(BaseStorage):
     * :obj:`edge_index`: A :class:`torch.LongTensor` holding edge indices in
       COO format with shape :obj:`[2, num_edges]` (the default format)
 
-    * :obj:`adj`: A :class:`torch_sparse.SparseTensor` holding edge indices in
-      a sparse format, supporting both COO and CSR format.
+    * :obj:`adj`: A sparse :class:`torch.Tensor` holding the adjacency matrix.
 
-    * :obj:`adj_t`: A **transposed** :class:`torch_sparse.SparseTensor` holding
-      edge indices in a sparse format, supporting both COO and CSR format.
-      This is the most efficient one for graph-based deep learning models as
-      indices are sorted based on target nodes.
+    * :obj:`adj_t`: A sparse :class:`torch.Tensor` holding the **transposed**
+      adjacency matrix, with each row representing a target node.
     """
     @property
     def _key(self) -> EdgeType:
@@ -558,10 +550,13 @@ class EdgeStorage(BaseStorage):
     def edge_index(self) -> Tensor:
         if 'edge_index' in self:
             return self['edge_index']
-        if 'adj' in self and isinstance(self.adj, SparseTensor):
-            return torch.stack(self.adj.coo()[:2], dim=0)
-        if 'adj_t' in self and isinstance(self.adj_t, SparseTensor):
-            return torch.stack(self.adj_t.coo()[:2][::-1], dim=0)
+        for key, adj in self.items('adj', 'adj_t'):
+            if is_torch_sparse_tensor(adj):
+                if adj.layout == torch.sparse_coo:
+                    index = adj._indices()
+                else:
+                    index, _ = to_edge_index(adj)
+                return index.flip(0) if key == 'adj_t' else index
         raise AttributeError(
             f"'{self.__class__.__name__}' object has no attribute "
             f"'edge_index', 'adj' or 'adj_t'")
@@ -594,9 +589,7 @@ class EdgeStorage(BaseStorage):
             if isinstance(value, TensorFrame) and 'edge' in key:
                 return value.num_rows
         for value in self.values('adj', 'adj_t'):
-            if isinstance(value, SparseTensor):
-                return value.nnz()
-            elif is_torch_sparse_tensor(value):
+            if is_torch_sparse_tensor(value):
                 return value._nnz()
         return 0
 
@@ -664,7 +657,8 @@ class EdgeStorage(BaseStorage):
             return False
 
         cat_dim = self._parent().__cat_dim__(key, value, self)
-        if value.shape[cat_dim] != self.num_edges:
+        if (not isinstance(cat_dim, int)
+                or value.shape[cat_dim] != self.num_edges):
             self._cached_attr[AttrType.OTHER].add(key)
             return False
 
@@ -693,7 +687,9 @@ class EdgeStorage(BaseStorage):
 
     def is_coalesced(self) -> bool:
         for value in self.values('adj', 'adj_t'):
-            return value.is_coalesced()
+            # Compressed sparse layouts already require unique sorted indices.
+            if value.layout == torch.sparse_coo and not value.is_coalesced():
+                return False
 
         if 'edge_index' in self:
             size = [s for s in self.size() if s is not None]
@@ -708,7 +704,16 @@ class EdgeStorage(BaseStorage):
 
     def coalesce(self, reduce: str = 'sum') -> Self:
         for key, value in self.items('adj', 'adj_t'):
-            self[key] = value.coalesce(reduce)
+            if value.layout != torch.sparse_coo or value.is_coalesced():
+                continue
+            if reduce in ['sum', 'add']:
+                self[key] = value.coalesce()
+            else:
+                size = tuple(value.size()[:2])
+                index, attr = coalesce(value._indices(), value._values(),
+                                       num_nodes=max(size), reduce=reduce)
+                self[key] = to_torch_coo_tensor(index, attr, size,
+                                                is_coalesced=True)
 
         if 'edge_index' in self:
 
@@ -743,7 +748,12 @@ class EdgeStorage(BaseStorage):
             return False
 
         for value in self.values('adj', 'adj_t'):
-            return value.is_symmetric()
+            if value.size(0) != value.size(1):
+                return False
+            if value.layout == torch.sparse_coo:
+                value = value.coalesce()
+            index, attr = to_edge_index(value)
+            return is_undirected(index, attr, num_nodes=value.size(0))
 
         edge_index = self.edge_index
         edge_attr = self.edge_attr if 'edge_attr' in self else None

@@ -101,7 +101,7 @@ class DynamicEdgeConv(MessagePassing):
         super().__init__(aggr=aggr, flow='source_to_target', **kwargs)
 
         if not torch_geometric.typing.WITH_KNN:
-            raise ImportError("'DynamicEdgeConv' requires 'pyg-lib>=0.6.0'")
+            raise ImportError("'DynamicEdgeConv' requires 'pyg-lib>=0.11.0'")
 
         self.nn = nn
         self.k = k

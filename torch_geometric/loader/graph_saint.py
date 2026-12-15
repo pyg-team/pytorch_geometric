@@ -7,12 +7,7 @@ from tqdm import tqdm
 from torch_geometric import EdgeIndex
 from torch_geometric.index import index2ptr, ptr2index
 from torch_geometric.io import fs
-from torch_geometric.typing import (
-    WITH_PYG_LIB,
-    WITH_TORCH_SPARSE,
-    SparseTensor,
-    pyg_lib,
-)
+from torch_geometric.typing import WITH_PYG_LIB, pyg_lib
 from torch_geometric.utils import sort_edge_index
 
 
@@ -55,6 +50,10 @@ class GraphSAINTSampler(torch.utils.data.DataLoader):
                  sample_coverage: int = 0, save_dir: Optional[str] = None,
                  log: bool = True, **kwargs):
 
+        if not WITH_PYG_LIB:
+            raise ImportError(
+                f"'{self.__class__.__name__}' requires 'pyg-lib'")
+
         # Remove for PyTorch Lightning:
         kwargs.pop('dataset', None)
         kwargs.pop('collate_fn', None)
@@ -76,20 +75,12 @@ class GraphSAINTSampler(torch.utils.data.DataLoader):
         edge_index = data.edge_index
         if isinstance(edge_index, EdgeIndex):
             edge_index = edge_index.as_tensor()
-        if WITH_PYG_LIB:
-            (self.row,
-             self.col), self.edge_id = sort_edge_index(edge_index.long(),
-                                                       torch.arange(self.E),
-                                                       num_nodes=N)
-            self.rowptr = index2ptr(self.row, N)
-        elif WITH_TORCH_SPARSE:
-            self.adj = SparseTensor(row=edge_index[0], col=edge_index[1],
-                                    value=torch.arange(self.E),
-                                    sparse_sizes=(N, N))
-            self.row, self.col, _ = self.adj.coo()
-        else:
-            raise ImportError(f"'{self.__class__.__name__}' requires either "
-                              "'pyg-lib' or 'torch-sparse'")
+        (self.row, self.col), self.edge_id = sort_edge_index(
+            edge_index.long(),
+            torch.arange(self.E),
+            num_nodes=N,
+        )
+        self.rowptr = index2ptr(self.row, N)
 
         self.data = data
 
@@ -117,24 +108,20 @@ class GraphSAINTSampler(torch.utils.data.DataLoader):
 
     def __getitem__(self, idx):
         node_idx = self._sample_nodes(self._batch_size).unique()
-        if WITH_PYG_LIB:
-            if node_idx.numel() == 0:
-                return node_idx, (node_idx, node_idx, node_idx)
-            ptr, col, edge = pyg_lib.sampler.subgraph(self.rowptr, self.col,
-                                                      node_idx)
-            # Map the sampled CSR offsets back to the input edge order.
-            return node_idx, (ptr2index(ptr,
-                                        col.numel()), col, self.edge_id[edge])
-        adj, _ = self.adj.saint_subgraph(node_idx)
-        return node_idx, adj
+        if node_idx.numel() == 0:
+            return node_idx, (node_idx, node_idx, node_idx)
+        ptr, col, edge = pyg_lib.sampler.subgraph(self.rowptr, self.col,
+                                                  node_idx)
+        row = ptr2index(ptr, col.numel())
+        # Map the sampled CSR offsets back to the input edge order.
+        return node_idx, (row, col, self.edge_id[edge])
 
     def _collate(self, data_list):
         assert len(data_list) == 1
-        node_idx, adj = data_list[0]
+        node_idx, (row, col, edge_idx) = data_list[0]
 
         data = self.data.__class__()
         data.num_nodes = node_idx.size(0)
-        row, col, edge_idx = adj if WITH_PYG_LIB else adj.coo()
         data.edge_index = torch.stack([row, col], dim=0)
 
         for key, item in self.data:
@@ -169,8 +156,7 @@ class GraphSAINTSampler(torch.utils.data.DataLoader):
         num_samples = total_sampled_nodes = 0
         while total_sampled_nodes < self.N * self.sample_coverage:
             for data in loader:
-                for node_idx, adj in data:
-                    edge_idx = adj[2] if WITH_PYG_LIB else adj.storage.value()
+                for node_idx, (_, _, edge_idx) in data:
                     node_count[node_idx] += 1
                     edge_count[edge_idx] += 1
                     total_sampled_nodes += node_idx.size(0)
@@ -246,9 +232,6 @@ class GraphSAINTRandomWalkSampler(GraphSAINTSampler):
 
     def _sample_nodes(self, batch_size):
         start = torch.randint(0, self.N, (batch_size, ), dtype=torch.long)
-        if WITH_PYG_LIB:
-            node_idx = pyg_lib.sampler.random_walk(self.rowptr, self.col,
-                                                   start, self.walk_length)
-        else:
-            node_idx = self.adj.random_walk(start.flatten(), self.walk_length)
+        node_idx = pyg_lib.sampler.random_walk(self.rowptr, self.col, start,
+                                               self.walk_length)
         return node_idx.view(-1)

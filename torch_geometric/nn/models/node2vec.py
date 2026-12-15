@@ -60,7 +60,7 @@ class Node2Vec(torch.nn.Module):
 
         if not WITH_PYG_LIB:
             raise ImportError(f"'{self.__class__.__name__}' "
-                              f"requires 'pyg-lib>=0.6.0'")
+                              f"requires 'pyg-lib>=0.11.0'")
         self.random_walk_fn = torch.ops.pyg.random_walk
 
         self.num_nodes = maybe_num_nodes(edge_index, num_nodes)

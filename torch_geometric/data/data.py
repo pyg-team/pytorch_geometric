@@ -24,7 +24,7 @@ from typing_extensions import Self
 
 from torch_geometric.data import EdgeAttr, FeatureStore, GraphStore, TensorAttr
 from torch_geometric.data.feature_store import _FieldStatus
-from torch_geometric.data.graph_store import EdgeLayout
+from torch_geometric.data.graph_store import EdgeLayout, _get_csr, _to_adj
 from torch_geometric.data.storage import (
     BaseStorage,
     EdgeStorage,
@@ -39,7 +39,6 @@ from torch_geometric.typing import (
     FeatureTensorType,
     NodeType,
     OptTensor,
-    SparseTensor,
     TensorFrame,
 )
 from torch_geometric.utils import is_sparse, select, subgraph
@@ -1139,23 +1138,18 @@ class Data(BaseData, FeatureStore, GraphStore):
 
         if edge_attr.layout == EdgeLayout.COO:
             self.edge_index = torch.stack([row, col], dim=0)
-        elif edge_attr.layout == EdgeLayout.CSR:
-            self.adj = SparseTensor(
-                rowptr=row,
-                col=col,
-                sparse_sizes=edge_attr.size,
-                is_sorted=True,
-                trust_data=True,
-            )
-        else:  # edge_attr.layout == EdgeLayout.CSC:
-            size = edge_attr.size[::-1] if edge_attr.size is not None else None
-            self.adj_t = SparseTensor(
-                rowptr=col,
-                col=row,
-                sparse_sizes=size,
-                is_sorted=True,
-                trust_data=True,
-            )
+        else:
+            size = edge_attr.size
+            if size is None:
+                num_nodes = (row if edge_attr.layout == EdgeLayout.CSR else
+                             col).numel() - 1
+                size = (num_nodes, num_nodes)
+            if edge_attr.layout == EdgeLayout.CSR:
+                self.adj = _to_adj(row, col, size)
+                edge_attr.size = tuple(self.adj.size())
+            else:  # CSC is the CSR of the transposed adjacency.
+                self.adj_t = _to_adj(col, row, size[::-1])
+                edge_attr.size = tuple(self.adj_t.size())[::-1]
         return True
 
     def _get_edge_index(self, edge_attr: EdgeAttr) -> Optional[EdgeTensorType]:
@@ -1166,10 +1160,9 @@ class Data(BaseData, FeatureStore, GraphStore):
             row, col = self.edge_index
             return row, col
         elif edge_attr.layout == EdgeLayout.CSR and 'adj' in self:
-            rowptr, col, _ = self.adj.csr()
-            return rowptr, col
+            return _get_csr(self.adj)
         elif edge_attr.layout == EdgeLayout.CSC and 'adj_t' in self:
-            colptr, row, _ = self.adj_t.csr()
+            colptr, row = _get_csr(self.adj_t)
             return row, colptr
         return None
 
@@ -1197,10 +1190,10 @@ class Data(BaseData, FeatureStore, GraphStore):
         if 'edge_index' in self and EdgeLayout.COO not in edge_attrs:
             edge_attrs[EdgeLayout.COO] = DataEdgeAttr('coo', is_sorted=False)
         if 'adj' in self and EdgeLayout.CSR not in edge_attrs:
-            size = self.adj.sparse_sizes()
+            size = (self.adj.size(0), self.adj.size(1))
             edge_attrs[EdgeLayout.CSR] = DataEdgeAttr('csr', size=size)
         if 'adj_t' in self and EdgeLayout.CSC not in edge_attrs:
-            size = self.adj_t.sparse_sizes()[::-1]
+            size = (self.adj_t.size(1), self.adj_t.size(0))
             edge_attrs[EdgeLayout.CSC] = DataEdgeAttr('csc', size=size)
 
         return list(edge_attrs.values())
@@ -1262,8 +1255,6 @@ def size_repr(key: Any, value: Any, indent: int = 0) -> str:
         out = str(list(value.size()))
     elif isinstance(value, np.ndarray):
         out = str(list(value.shape))
-    elif isinstance(value, SparseTensor):
-        out = str(value.sizes())[:-1] + f', nnz={value.nnz()}]'
     elif isinstance(value, TensorFrame):
         out = (f'{value.__class__.__name__}('
                f'[{value.num_rows}, {value.num_cols}])')

@@ -5,15 +5,13 @@ from torch_geometric import EdgeIndex
 from torch_geometric.data import Data
 from torch_geometric.loader import ShaDowKHopSampler
 from torch_geometric.transforms import ToSparseTensor
-from torch_geometric.typing import (
-    WITH_PYG_EGO_SAMPLE,
-    WITH_TORCH_SPARSE,
-    SparseTensor,
-)
+from torch_geometric.typing import WITH_PYG_EGO_SAMPLE
+from torch_geometric.utils import to_torch_csr_tensor
+
+pytestmark = pytest.mark.skipif(not WITH_PYG_EGO_SAMPLE,
+                                reason="Requires 'pyg-lib'")
 
 
-@pytest.mark.skipif(not WITH_PYG_EGO_SAMPLE and not WITH_TORCH_SPARSE,
-                    reason="Requires 'pyg-lib' or 'torch-sparse'")
 def test_shadow_k_hop_sampler():
     row = torch.tensor([0, 0, 0, 1, 1, 2, 2, 2, 2, 3, 4, 4, 5, 5])
     col = torch.tensor([1, 2, 3, 0, 2, 0, 1, 4, 5, 0, 2, 5, 2, 4])
@@ -42,11 +40,7 @@ def test_shadow_k_hop_sampler():
     e_id = torch.tensor([0, 1, 2, 3, 4, 5, 6, 9, 0, 1, 3, 4, 5, 6])
     assert batch1.edge_weight.tolist() == edge_weight[e_id].tolist()
 
-    if not WITH_TORCH_SPARSE:
-        return
-
-    adj_t = SparseTensor(row=edge_index[0], col=edge_index[1],
-                         value=edge_weight).t()
+    adj_t = to_torch_csr_tensor(edge_index.flip(0), edge_weight, size=6)
     data = Data(adj_t=adj_t, x=x, y=y)
 
     loader = ShaDowKHopSampler(data, depth=1, num_neighbors=3,
@@ -61,13 +55,11 @@ def test_shadow_k_hop_sampler():
     assert batch1.root_n_id.tolist() == batch2.root_n_id.tolist()
     assert batch1.x.tolist() == batch2.x.tolist()
     assert batch1.y.tolist() == batch2.y.tolist()
-    row, col, value = batch2.adj_t.t().coo()
-    assert batch1.edge_index[0].tolist() == row.tolist()
-    assert batch1.edge_index[1].tolist() == col.tolist()
-    assert batch1.edge_weight.tolist() == value.tolist()
+    expected = to_torch_csr_tensor(batch1.edge_index.flip(0),
+                                   batch1.edge_weight, size=batch1.num_nodes)
+    torch.testing.assert_close(batch2.adj_t, expected)
 
 
-@pytest.mark.skipif(not WITH_PYG_EGO_SAMPLE, reason="Requires 'pyg-lib'")
 @pytest.mark.parametrize('input_format', ['tensor', 'edge_index', 'csr'])
 def test_shadow_unsorted_edges(input_format):
     edge_index = torch.tensor([[3, 2, 1, 2, 1], [1, 0, 0, 1, 3]],

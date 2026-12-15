@@ -6,7 +6,7 @@ from torch_geometric.profile import benchmark
 from torch_geometric.utils import softmax
 
 CALCULATION_VIA_PTR_AVAILABLE = (torch_geometric.typing.WITH_SOFTMAX
-                                 or torch_geometric.typing.WITH_TORCH_SCATTER)
+                                 or torch_geometric.typing.WITH_PYG_SEGMENT)
 
 
 def test_softmax():
@@ -61,7 +61,7 @@ def test_softmax_dim():
     if CALCULATION_VIA_PTR_AVAILABLE:
         assert torch.allclose(softmax(src, ptr=ptr, dim=-1), src.softmax(-1))
     else:
-        with pytest.raises(ImportError, match="requires the 'torch-scatter'"):
+        with pytest.raises(ImportError, match="requires the 'pyg-lib'"):
             softmax(src, ptr=ptr, dim=-1)
 
     src = torch.randn(4, 4, 16)
@@ -69,7 +69,7 @@ def test_softmax_dim():
     if CALCULATION_VIA_PTR_AVAILABLE:
         assert torch.allclose(softmax(src, ptr=ptr, dim=1), src.softmax(dim=1))
     else:
-        with pytest.raises(ImportError, match="requires the 'torch-scatter'"):
+        with pytest.raises(ImportError, match="requires the 'pyg-lib'"):
             softmax(src, ptr=ptr, dim=1)
 
 
