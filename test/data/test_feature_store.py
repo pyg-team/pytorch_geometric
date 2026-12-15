@@ -1,14 +1,17 @@
 from dataclasses import dataclass
 
+import numpy as np
 import pytest
 import torch
 
 from torch_geometric.data import TensorAttr
+from torch_geometric.data.data import DataTensorAttr
 from torch_geometric.data.feature_store import AttrView, _FieldStatus
+from torch_geometric.distributed.local_feature_store import LocalTensorAttr
 from torch_geometric.testing import MyFeatureStore
 
 
-@dataclass
+@dataclass(eq=False)
 class MyTensorAttrNoGroupName(TensorAttr):
     def __init__(self, attr_name=_FieldStatus.UNSET, index=_FieldStatus.UNSET):
         # Treat group_name as optional, and move it to the end
@@ -107,3 +110,55 @@ def test_feature_store_override():
     assert torch.equal(store[attr_name][index], tensor)
     assert torch.equal(store[attr_name][:], tensor)
     assert torch.equal(store[attr_name, :], tensor)
+
+
+@pytest.mark.parametrize('index', [
+    torch.empty(0, dtype=torch.long),
+    torch.arange(1),
+    torch.arange(3),
+    np.arange(0),
+    np.arange(3),
+    slice(0, 3),
+    None,
+])
+def test_tensor_attr_equality_shared_index(index):
+    attr = TensorAttr('group', 'feat', index)
+    other = TensorAttr('group', 'feat', index)
+    assert attr == other
+    assert other == attr
+    assert attr == attr
+    assert attr != TensorAttr('other', 'feat', index)
+    assert attr != TensorAttr('group', 'other', index)
+
+
+def test_tensor_attr_equality_class_and_hash():
+    class OtherTensorAttr(TensorAttr):
+        pass
+
+    index = torch.arange(3)
+    attr = TensorAttr('group', 'feat', index)
+    assert TensorAttr.__eq__(attr, object()) is NotImplemented
+    assert attr != object()
+    assert attr != OtherTensorAttr('group', 'feat', index)
+    with pytest.raises(TypeError):
+        hash(attr)
+
+
+@pytest.mark.parametrize('cls', [
+    DataTensorAttr,
+    LocalTensorAttr,
+    MyTensorAttrNoGroupName,
+])
+def test_tensor_attr_subclass_equality_shared_index(cls):
+    def make(attr_name: str) -> TensorAttr:
+        if cls is LocalTensorAttr:
+            return cls('group', attr_name, index)
+        return cls(attr_name, index)
+
+    index = torch.arange(3)
+    attr = make('feat')
+    assert attr == make('feat')
+    assert attr != make('other')
+    assert attr != TensorAttr(attr.group_name, 'feat', index)
+    with pytest.raises(TypeError):
+        hash(attr)
