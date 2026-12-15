@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- Fixed the RAG integration test skipping native `pyg-lib` environments without the unused `torch-sparse` package
+- Fixed `test_rag_loader_integration` being skipped when `torch-sparse` is not installed ([#10892](https://github.com/pyg-team/pytorch_geometric/pull/10892))
 
 - Fixed `HashTensor` string keys with `xxhash>=4.0` ([#10779](https://github.com/pyg-team/pytorch_geometric/pull/10779))
 
