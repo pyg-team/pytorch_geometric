@@ -5,6 +5,7 @@ Install the wheel built from #752, which includes #751. The goal is to run PyG's
 
 The audit covers the four packages in [PyG #10716](https://github.com/pyg-team/pytorch_geometric/issues/10716).
 It maps each legacy dispatcher operation to its replacement, excluding the shared CUDA version query.
+The Python `torch_sparse.SparseTensor` and storage APIs are outside the scope of this native extension migration. Existing callers can continue using the optional torch-sparse package.
 The APIs use pyg-lib names and signatures. Existing code that calls the legacy packages directly still needs to switch imports and adapt arguments.
 
 ## Operator coverage
@@ -29,7 +30,6 @@ The APIs use pyg-lib names and signatures. Existing code that calls the legacy p
 - [ ] Decide whether to support the optional `torch_sparse::mt_partition` backend. The old package required `WITH_MTMETIS=1`. Regular METIS has no equivalent worker-count option.
 - [ ] Add per-example tensor ratios to `fps`. The current pyg-lib operator takes one scalar for the batch.
 - [ ] Check and restore the remaining torch-cluster CUDA dtypes. FP16 is missing from FPS, nearest and weighted Graclus. Integer inputs are missing from grid clustering and weighted Graclus.
-- [ ] Decide how to support callers of `torch_sparse.SparseTensor` and its storage API. Examples include collation, `ToSparseTensor`, `utils.spmm`, GCN and GAT adjacency operations, DimeNet and IBMB. Keep the optional dependency for these callers.
 - [ ] Evaluate induced sampling for disjoint, temporal and distributed batches separately. The current induced path is local and non-disjoint. Induced edges have no per-hop ordering for `trim_to_layer`.
 - [ ] Exercise the legacy fallback paths with `torch-sparse` and `torch-scatter` installed alongside pyg-lib before removing any compatibility code.
 
