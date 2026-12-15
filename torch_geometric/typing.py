@@ -80,7 +80,9 @@ try:
     WITH_NEAREST = hasattr(pyg_lib.ops, 'nearest')
     WITH_SOFTMAX = hasattr(pyg_lib.ops, 'softmax_csr')
     WITH_INDEX_SORT = hasattr(pyg_lib.ops, 'index_sort')
-    WITH_METIS = hasattr(pyg_lib, 'partition')
+    # Older pyg-lib builds can corrupt memory when coarsening small graphs.
+    WITH_METIS = getattr(getattr(pyg_lib, 'partition', None), 'WITH_METIS',
+                         False)
     WITH_EDGE_TIME_NEIGHBOR_SAMPLE = ('edge_time' in inspect.signature(
         pyg_lib.sampler.neighbor_sample).parameters)
     WITH_WEIGHTED_NEIGHBOR_SAMPLE = ('edge_weight' in inspect.signature(

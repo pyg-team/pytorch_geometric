@@ -10,11 +10,19 @@ import torch.utils.data
 from torch import Tensor
 
 import torch_geometric.typing
+from torch_geometric import EdgeIndex
 from torch_geometric.data import Data
 from torch_geometric.index import index2ptr, ptr2index
 from torch_geometric.io import fs
 from torch_geometric.typing import pyg_lib
-from torch_geometric.utils import index_sort, narrow, select, sort_edge_index
+from torch_geometric.utils import (
+    coalesce,
+    index_sort,
+    narrow,
+    remove_self_loops,
+    select,
+    sort_edge_index,
+)
 from torch_geometric.utils.map import map_index
 
 
@@ -83,8 +91,11 @@ class ClusterData(torch.utils.data.Dataset):
             if log:  # pragma: no cover
                 print('Computing METIS partitioning...', file=sys.stderr)
 
-            cluster = self._metis(data.edge_index, data.num_nodes)
-            self.partition = self._partition(data.edge_index, cluster)
+            edge_index = data.edge_index
+            if isinstance(edge_index, EdgeIndex):
+                edge_index = edge_index.as_tensor()
+            cluster = self._metis(edge_index, data.num_nodes)
+            self.partition = self._partition(edge_index, cluster)
 
             if save_dir is not None:
                 os.makedirs(root_dir, exist_ok=True)
@@ -96,17 +107,15 @@ class ClusterData(torch.utils.data.Dataset):
         self.data = self._permute_data(data, self.partition)
 
     def _metis(self, edge_index: Tensor, num_nodes: int) -> Tensor:
-        # Computes a node-level partition assignment vector via METIS.
-        if self.sparse_format == 'csr':  # Calculate CSR representation:
-            row, index = sort_edge_index(edge_index, num_nodes=num_nodes)
-            indptr = index2ptr(row, size=num_nodes)
-        else:  # Calculate CSC representation:
-            index, col = sort_edge_index(edge_index, num_nodes=num_nodes,
-                                         sort_by_row=False)
-            indptr = index2ptr(col, size=num_nodes)
-
-        # Compute METIS partitioning:
-        indptr, index = indptr.cpu().long(), index.cpu().long()
+        # METIS requires a simple undirected graph. Only simplify the input
+        # to the partitioner so the loader retains all original edges.
+        edge_index, _ = remove_self_loops(edge_index.long())
+        row, col = coalesce(edge_index, num_nodes=num_nodes,
+                            sort_by_row=self.sparse_format == 'csr')
+        if self.sparse_format == 'csc':
+            row, col = col, row
+        indptr = index2ptr(row, size=num_nodes).cpu()
+        index = col.contiguous().cpu()
         if torch_geometric.typing.WITH_METIS:
             try:
                 return pyg_lib.partition.metis(
