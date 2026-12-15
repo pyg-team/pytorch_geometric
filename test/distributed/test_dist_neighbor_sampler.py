@@ -18,7 +18,11 @@ from torch_geometric.distributed.event_loop import ConcurrentEventLoop
 from torch_geometric.distributed.rpc import init_rpc, shutdown_rpc
 from torch_geometric.sampler import NeighborSampler, NodeSamplerInput
 from torch_geometric.sampler.neighbor_sampler import node_sample
-from torch_geometric.testing import onlyDistributedTest, withMETIS
+from torch_geometric.testing import (
+    disableExtensions,
+    onlyDistributedTest,
+    withMETIS,
+)
 from torch_geometric.testing.distributed import ProcArgs, assert_run_mproc
 
 
@@ -385,6 +389,14 @@ def dist_neighbor_sampler_temporal_hetero(
         assert torch.equal(out_dist.node[k].sort()[0], out.node[k].sort()[0])
         assert torch.equal(out_dist.batch[k].sort()[0], out.batch[k].sort()[0])
         assert out_dist.num_sampled_nodes[k] == out.num_sampled_nodes[k]
+
+
+@disableExtensions
+def test_dist_neighbor_sampler_requires_pyg_lib():
+    data, _ = create_data(rank=0, world_size=2)
+    ctx = DistContext(0, 0, 2, 2, 'dist-sampler-test')
+    with pytest.raises(ImportError, match='pyg-lib>=0.11.0'):
+        DistNeighborSampler(ctx, data, num_neighbors=[-1])
 
 
 @onlyDistributedTest

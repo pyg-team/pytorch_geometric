@@ -5,6 +5,7 @@ from typing import Any, Tuple
 import torch
 from torch import Tensor
 
+import torch_geometric.typing
 from torch_geometric.data import Data
 from torch_geometric.transforms import BaseTransform
 from torch_geometric.utils import to_torch_csc_tensor
@@ -159,6 +160,9 @@ class RootedRWSubgraph(RootedSubgraph):
     ) -> Tuple[Tensor, Tensor, Tensor, Tensor, Tensor]:
         from torch_geometric.index import index2ptr
         from torch_geometric.utils import sort_edge_index
+
+        if not torch_geometric.typing.WITH_PYG_LIB:
+            raise ImportError("'RootedRWSubgraph' requires 'pyg-lib>=0.11.0'")
 
         assert data.edge_index is not None
         num_nodes = data.num_nodes

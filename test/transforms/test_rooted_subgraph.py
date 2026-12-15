@@ -1,8 +1,9 @@
+import pytest
 import torch
 
 from torch_geometric.data import Data
 from torch_geometric.loader import DataLoader
-from torch_geometric.testing import withPackage
+from torch_geometric.testing import disableExtensions, withPackage
 from torch_geometric.transforms import RootedEgoNets, RootedRWSubgraph
 
 
@@ -37,6 +38,13 @@ def test_rooted_ego_nets():
                                        [1, 0, 3, 2, 4, 3, 6, 5]]
     assert torch.allclose(out.edge_attr, edge_attr[[0, 1, 0, 1, 2, 3, 2, 3]])
     assert out.n_sub_batch.tolist() == [0, 0, 1, 1, 1, 2, 2]
+
+
+@disableExtensions
+def test_rooted_rw_subgraph_requires_pyg_lib():
+    data = Data(edge_index=torch.tensor([[0, 1], [1, 0]]), num_nodes=2)
+    with pytest.raises(ImportError, match='pyg-lib>=0.11.0'):
+        RootedRWSubgraph(walk_length=1)(data)
 
 
 @withPackage('pyg_lib')
