@@ -66,8 +66,9 @@ class TensorAttr(CastMixin):
     def __eq__(self, other: Any) -> bool:
         if self.__class__ is not other.__class__:
             return NotImplemented
-        # Retain tuple comparison and its identity shortcuts for shared
-        # tensor/array fields on Python versions with field-wise dataclass eq.
+        # Compare as a tuple like `@dataclass` did before Python 3.13, so that
+        # shared tensor/array indices compare equal by identity. Dataclass
+        # subclasses need `@dataclass(eq=False)` to inherit this method.
         return (self.group_name, self.attr_name,
                 self.index) == (other.group_name, other.attr_name, other.index)
 

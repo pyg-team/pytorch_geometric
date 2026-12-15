@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- Preserved `TensorAttr` equality for shared tensor/array indices on Python versions with field-wise dataclass comparisons
+- Fixed `TensorAttr` equality for shared tensor/array indices on Python 3.13+, including the `DataTensorAttr` and `LocalTensorAttr` subclasses ([#10893](https://github.com/pyg-team/pytorch_geometric/pull/10893))
 
 - Fixed `HashTensor` string keys with `xxhash>=4.0` ([#10779](https://github.com/pyg-team/pytorch_geometric/pull/10779))
 
