@@ -9,7 +9,7 @@ from torch_geometric.nn.conv import MessagePassing
 from torch_geometric.nn.dense import HeteroDictLinear, HeteroLinear
 from torch_geometric.nn.inits import ones
 from torch_geometric.nn.parameter_dict import ParameterDict
-from torch_geometric.typing import Adj, EdgeType, Metadata, NodeType
+from torch_geometric.typing import EdgeType, Metadata, NodeType
 from torch_geometric.utils import softmax
 from torch_geometric.utils.hetero import construct_bipartite_edge_index
 
@@ -117,7 +117,7 @@ class HGTConv(MessagePassing):
 
     def _construct_src_node_feat(
         self, k_dict: Dict[str, Tensor], v_dict: Dict[str, Tensor],
-        edge_index_dict: Dict[EdgeType, Adj]
+        edge_index_dict: Dict[EdgeType, Tensor]
     ) -> Tuple[Tensor, Tensor, Dict[EdgeType, int]]:
         """Constructs the source node representations."""
         cumsum = 0
@@ -156,7 +156,7 @@ class HGTConv(MessagePassing):
     def forward(
         self,
         x_dict: Dict[NodeType, Tensor],
-        edge_index_dict: Dict[EdgeType, Adj]  # Support both.
+        edge_index_dict: Dict[EdgeType, Tensor],
     ) -> Dict[NodeType, Optional[Tensor]]:
         r"""Runs the forward pass of the module.
 
@@ -166,8 +166,8 @@ class HGTConv(MessagePassing):
             edge_index_dict (Dict[Tuple[str, str, str], torch.Tensor]): A
                 dictionary holding graph connectivity information for each
                 individual edge type, either as a :class:`torch.Tensor` of
-                shape :obj:`[2, num_edges]` or a
-                :class:`torch_sparse.SparseTensor`.
+                shape :obj:`[2, num_edges]` or a transposed PyTorch sparse
+                tensor.
 
         :rtype: :obj:`Dict[str, Optional[torch.Tensor]]` - The output node
             embeddings for each node type.
@@ -193,8 +193,7 @@ class HGTConv(MessagePassing):
             k_dict, v_dict, edge_index_dict)
 
         edge_index, edge_attr = construct_bipartite_edge_index(
-            edge_index_dict, src_offset, dst_offset, edge_attr_dict=self.p_rel,
-            num_nodes=k.size(0))
+            edge_index_dict, src_offset, dst_offset, edge_attr_dict=self.p_rel)
 
         out = self.propagate(edge_index, k=k, q=q, v=v, edge_attr=edge_attr)
 

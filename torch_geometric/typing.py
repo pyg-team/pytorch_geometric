@@ -181,7 +181,7 @@ WITH_TORCH_SCATTER = False
 WITH_TORCH_SPARSE = False
 
 
-class SparseStorage:  # type: ignore
+class SparseStorage:
     def __init__(
         self,
         row: Optional[Tensor] = None,
@@ -206,7 +206,7 @@ class SparseStorage:  # type: ignore
         raise ImportError("Use a native PyTorch sparse tensor instead")
 
 
-class SparseTensor:  # type: ignore
+class SparseTensor:
     def __init__(
         self,
         row: Optional[Tensor] = None,
@@ -275,7 +275,7 @@ class SparseTensor:  # type: ignore
         raise ImportError("Use a native PyTorch sparse tensor instead")
 
 
-class torch_sparse:  # type: ignore
+class torch_sparse:
     @staticmethod
     def matmul(src: SparseTensor, other: Tensor,
                reduce: str = "sum") -> Tensor:
