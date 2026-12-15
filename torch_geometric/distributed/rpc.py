@@ -167,7 +167,7 @@ def rpc_async(worker_name: str, call_id: int, args=None, kwargs=None):
     return rpc.rpc_async(
         to=worker_name,
         func=_rpc_async_call,
-        args=(call_id, *args),
+        args=(call_id, *(args or ())),
         kwargs=kwargs,
     )
 
@@ -183,7 +183,7 @@ def rpc_sync(worker_name: str, call_id: int, args=None, kwargs=None):
     future = rpc.rpc_async(
         to=worker_name,
         func=_rpc_sync_call,
-        args=(call_id, *args),
+        args=(call_id, *(args or ())),
         kwargs=kwargs,
     )
     return future.wait()
