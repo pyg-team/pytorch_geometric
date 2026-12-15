@@ -52,7 +52,7 @@ class GraphSAINTSampler(torch.utils.data.DataLoader):
 
         if not WITH_PYG_LIB:
             raise ImportError(
-                f"'{self.__class__.__name__}' requires 'pyg-lib'")
+                f"'{self.__class__.__name__}' requires 'pyg-lib>=0.11.0'")
 
         # Remove for PyTorch Lightning:
         kwargs.pop('dataset', None)

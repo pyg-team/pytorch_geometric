@@ -12,6 +12,7 @@ The table maps legacy native operations to their replacements, excluding the sha
 
 - Use `EdgeIndex` or a PyTorch sparse tensor in place of `torch_sparse.SparseTensor`. The legacy Python object and its storage API are outside this migration.
 - Use `EdgeIndex.to_sparse()` in place of `EdgeIndex.to_sparse_tensor()`. The `ToSparseTensor` transform now returns native transposed CSR by default and COO for multidimensional edge features.
+- Use a two-row edge index for utilities such as `homophily` and `assortativity`, and for grouping multiple relations with `to_hetero_with_bases`. These paths still expect edge indices when using PyTorch tensors.
 - Reprocess saved data containing legacy sparse objects or convert it to native tensors in the original environment.
 - For direct extension calls, update imports and check the arguments and return values of the corresponding pyg-lib operations.
 

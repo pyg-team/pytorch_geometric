@@ -661,7 +661,7 @@ def test_neighbor_sampler_missing_backend(monkeypatch):
 
     monkeypatch.setattr(torch_geometric.typing, 'WITH_PYG_LIB', False)
     sampler = NeighborSampler(data, [-1])
-    with pytest.raises(ImportError, match="requires 'pyg-lib'"):
+    with pytest.raises(ImportError, match="requires 'pyg-lib>=0.11.0'"):
         sampler.sample_from_nodes(inputs)
 
 

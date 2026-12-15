@@ -434,7 +434,7 @@ class NeighborSampler(BaseSampler):
                               "'pyg-lib>=0.11.0'")
         if not torch_geometric.typing.WITH_PYG_LIB:
             raise ImportError(
-                f"'{self.__class__.__name__}' requires 'pyg-lib'")
+                f"'{self.__class__.__name__}' requires 'pyg-lib>=0.11.0'")
 
         if isinstance(seed, dict):  # Heterogeneous sampling:
             # TODO (matthias) Ideally, `seed` inherits dtype from `colptr`

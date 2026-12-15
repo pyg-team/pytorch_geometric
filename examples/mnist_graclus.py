@@ -17,7 +17,7 @@ from torch_geometric.typing import WITH_PYG_LIB, WITH_SPLINE
 from torch_geometric.utils import normalized_cut
 
 if not WITH_PYG_LIB or not WITH_SPLINE:
-    quit("This example requires 'pyg-lib>=0.6.0'")
+    quit("This example requires 'pyg-lib>=0.11.0'")
 
 path = osp.join(osp.dirname(osp.realpath(__file__)), '..', 'data', 'MNIST')
 transform = T.Cartesian(cat=False)

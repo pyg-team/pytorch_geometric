@@ -15,7 +15,7 @@ def test_graph_saint_requires_pyg_lib(monkeypatch):
     monkeypatch.setattr('torch_geometric.loader.graph_saint.WITH_PYG_LIB',
                         False)
     data = Data(edge_index=torch.tensor([[0, 1], [1, 0]]), num_nodes=2)
-    with pytest.raises(ImportError, match="requires 'pyg-lib'"):
+    with pytest.raises(ImportError, match="requires 'pyg-lib>=0.11.0'"):
         GraphSAINTNodeSampler(data, batch_size=1)
 
 

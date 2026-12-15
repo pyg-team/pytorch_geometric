@@ -24,6 +24,7 @@ from torch.utils.data.datapipes.iter import (
 )
 
 from torch_geometric.data import Data, download_url, extract_zip
+from torch_geometric.typing import WITH_KNN
 
 
 def molecule_datapipe() -> IterDataPipe:
@@ -48,13 +49,12 @@ def molecule_datapipe() -> IterDataPipe:
 class MeshOpener(IterDataPipe):
     # A custom DataPipe to load and parse mesh data into PyG data objects.
     def __init__(self, dp: IterDataPipe) -> None:
+        if not WITH_KNN:
+            raise ImportError("The mesh example requires 'pyg-lib>=0.11.0'")
         try:
             import meshio  # noqa: F401
-            import pyg_lib  # noqa: F401
         except ImportError as e:
-            raise ImportError(
-                "To run this example, please install required packages:\n"
-                "pip install meshio pyg-lib") from e
+            raise ImportError("The mesh example requires 'meshio'") from e
 
         super().__init__()
         self.dp = dp

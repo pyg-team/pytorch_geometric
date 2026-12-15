@@ -22,7 +22,7 @@ from torch_geometric.typing import WITH_PYG_LIB
 from torch_geometric.utils import softmax
 
 if not WITH_PYG_LIB:
-    quit("This example requires 'pyg-lib>=0.6.0'")
+    quit("This example requires 'pyg-lib>=0.11.0'")
 
 # Default activation and batch norm parameters used by RandLA-Net:
 lrelu02_kwargs = {'negative_slope': 0.2}

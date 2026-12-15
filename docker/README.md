@@ -23,7 +23,7 @@ The creation of [our dockerfile](https://github.com/pyg-team/pytorch_geometric/b
 
 # Singularity
 
-You can run PyG inside a singularity image. An example singularity file can be found in this folder.
+This historical recipe targets PyG 1.3.2 and its corresponding extensions. For PyG 2.9 or later, follow the [current installation instructions](../README.md#installation).
 
 You might have to modify the script; depending on your needs, modify the following:
 
