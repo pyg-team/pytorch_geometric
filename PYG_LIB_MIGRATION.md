@@ -45,10 +45,10 @@ The [upstream METIS fix](https://github.com/KarypisLab/METIS/commit/36262adecaa9
 ## Reproduce the integration checks
 
 Use a PyG test environment with PyTorch 2.15 and a pyg-lib wheel built from [the merged source](https://github.com/pyg-team/pyg-lib/commit/e5a3aedb20c753bc56269860e3a5a6a133c84c5d) or a subsequent release.
-Run from the PyG repository root in Bash. This subset excludes dataset downloads and Apple MPS.
+Run from the PyG repository root in Bash. This subset excludes dataset downloads. It runs on CPU and available accelerators.
 
 ```bash
-python -m pytest -o addopts='' -q -m 'not dataset' -k 'not mps' \
+python -m pytest -o addopts='' -q -m 'not dataset' \
   test/loader/test_{hgt_loader,neighbor_loader,link_neighbor_loader,neighbor_sampler,shadow,cluster,graph_saint}.py \
   test/sampler test/test_edge_index.py test/utils/test_{dropout,scatter,segment,softmax}.py \
   test/nn/models/test_node2vec.py test/nn/aggr/test_basic.py \
@@ -58,7 +58,9 @@ python -m pytest -o addopts='' -q -m 'not dataset' -k 'not mps' \
   test/transforms/test_to_sparse_tensor.py test/nn/models/test_{dimenet,gnnff}.py \
   test/nn/{conv/test_pan_conv,pool/test_pan_pool}.py test/nn/aggr/test_{attention,multi,variance_preserving}.py \
   test/loader/test_{utils,ibmb_loader}.py test/utils/test_{spmm,sparse}.py \
-  test/nn/conv/test_{x_conv,gravnet_conv,edge_conv}.py test/llm/test_rag_loader.py
+  test/nn/conv/test_{x_conv,gravnet_conv,edge_conv,hgt_conv}.py test/llm/test_rag_loader.py \
+  test/utils/test_{trim_to_layer,hetero,convert}.py test/transforms/test_rooted_subgraph.py \
+  test/distributed/test_dist_neighbor_sampler.py
 ```
 
 Repeat without pyg-lib to check fallback behavior. The import test in `test/test_typing.py` simulates an outdated pyg-lib build and all four retired packages.

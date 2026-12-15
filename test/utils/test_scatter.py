@@ -50,12 +50,13 @@ def test_scatter_backward(reduce, device):
     src = torch.randn(8, 100, 16, device=device, requires_grad=True)
     index = torch.randint(0, 8, (100, ), device=device)
 
-    if device.type == 'mps' and reduce in ['min', 'max']:
-        with pytest.raises(NotImplementedError, match="for the MPS device"):
-            scatter(src, index, dim=1, reduce=reduce)
-        return
-
-    out = scatter(src, index, dim=1, reduce=reduce)
+    try:
+        out = scatter(src, index, dim=1, reduce=reduce)
+    except NotImplementedError as e:
+        if (device.type == 'mps' and reduce in ['min', 'max']
+                and 'for the MPS device' in str(e)):
+            pytest.skip('This PyTorch build lacks MPS scatter reduction')
+        raise
 
     assert src.grad is None
     out.mean().backward()
