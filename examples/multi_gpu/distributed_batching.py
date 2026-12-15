@@ -11,9 +11,7 @@ from torch.nn import BatchNorm1d as BatchNorm
 from torch.nn import Linear, ReLU, Sequential
 from torch.nn.parallel import DistributedDataParallel
 from torch.utils.data.distributed import DistributedSampler
-from torch_sparse import SparseTensor
 
-import torch_geometric.transforms as T
 from torch_geometric.loader import DataLoader
 from torch_geometric.nn import GINEConv, global_mean_pool
 
@@ -47,15 +45,15 @@ class GIN(torch.nn.Module):
     def forward(
         self,
         x: torch.Tensor,
-        adj_t: SparseTensor,
+        edge_index: torch.Tensor,
+        edge_attr: torch.Tensor,
         batch: torch.Tensor,
     ) -> torch.Tensor:
         x = self.atom_encoder(x)
-        edge_attr = adj_t.coo()[2]
-        adj_t = adj_t.set_value(self.bond_encoder(edge_attr), layout='coo')
+        edge_attr = self.bond_encoder(edge_attr)
 
         for conv in self.convs:
-            x = conv(x, adj_t)
+            x = conv(x, edge_index, edge_attr)
             x = F.dropout(x, p=self.dropout, training=self.training)
 
         x = global_mean_pool(x, batch)
@@ -68,11 +66,7 @@ def run(rank: int, world_size: int, dataset_name: str, root: str) -> None:
     os.environ['MASTER_PORT'] = '12355'
     dist.init_process_group('nccl', rank=rank, world_size=world_size)
 
-    dataset = PygGraphPropPredDataset(
-        dataset_name,
-        root=root,
-        pre_transform=T.ToSparseTensor(attr='edge_attr'),
-    )
+    dataset = PygGraphPropPredDataset(dataset_name, root=root)
     split_idx = dataset.get_idx_split()
     evaluator = Evaluator(dataset_name)
 
@@ -103,7 +97,7 @@ def run(rank: int, world_size: int, dataset_name: str, root: str) -> None:
         total_loss = torch.zeros(2, device=rank)
         for data in train_loader:
             data = data.to(rank)
-            logits = model(data.x, data.adj_t, data.batch)
+            logits = model(data.x, data.edge_index, data.edge_attr, data.batch)
             loss = criterion(logits, data.y.to(torch.float))
             loss.backward()
             optimizer.step()
@@ -123,7 +117,9 @@ def run(rank: int, world_size: int, dataset_name: str, root: str) -> None:
             for data in val_loader:
                 data = data.to(rank)
                 with torch.no_grad():
-                    y_pred.append(model.module(data.x, data.adj_t, data.batch))
+                    logits = model.module(data.x, data.edge_index,
+                                          data.edge_attr, data.batch)
+                    y_pred.append(logits)
                     y_true.append(data.y)
             val_rocauc = evaluator.eval({
                 'y_pred': torch.cat(y_pred, dim=0),
@@ -134,7 +130,9 @@ def run(rank: int, world_size: int, dataset_name: str, root: str) -> None:
             for data in test_loader:
                 data = data.to(rank)
                 with torch.no_grad():
-                    y_pred.append(model.module(data.x, data.adj_t, data.batch))
+                    logits = model.module(data.x, data.edge_index,
+                                          data.edge_attr, data.batch)
+                    y_pred.append(logits)
                     y_true.append(data.y)
             test_rocauc = evaluator.eval({
                 'y_pred': torch.cat(y_pred, dim=0),
@@ -161,11 +159,7 @@ if __name__ == '__main__':
         'OGB',
     )
     # Download and process the dataset on main process.
-    PygGraphPropPredDataset(
-        dataset_name,
-        root,
-        pre_transform=T.ToSparseTensor(attr='edge_attr'),
-    )
+    PygGraphPropPredDataset(dataset_name, root)
 
     world_size = torch.cuda.device_count()
     print('Let\'s use', world_size, 'GPUs!')

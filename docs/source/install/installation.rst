@@ -17,86 +17,63 @@ Installation via PyPI
 ---------------------
 
 From :pyg:`null` **PyG 2.3** onwards, you can install and use :pyg:`PyG` **without any external library** required except for :pytorch:`PyTorch`.
-For this, simply run:
+After installing PyTorch, run the following command.
 
 .. code-block:: none
 
    pip install torch_geometric
 
-Additional Libraries
-~~~~~~~~~~~~~~~~~~~~
+Optional C++ and CUDA Extensions
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-If you want to utilize the full set of features from :pyg:`PyG`, there exists several additional libraries you may want to install:
-
-* `pyg-lib <https://github.com/pyg-team/pyg-lib>`__: Heterogeneous GNN operators, graph sampling routines, graph clustering routines, and :class:`~torch_geometric.nn.conv.SplineConv` support
-* `torch-scatter <https://github.com/rusty1s/pytorch_scatter>`__: Accelerated and efficient sparse reductions
-* `torch-sparse <https://github.com/rusty1s/pytorch_sparse>`__: :class:`SparseTensor` support, see `here <https://pytorch-geometric.readthedocs.io/en/latest/advanced/sparse_tensor.html>`__
+Install ``pyg-lib>=0.11.0`` for compiled graph sampling, clustering, sparse reductions, sparse matrix multiplication, and :class:`~torch_geometric.nn.conv.SplineConv`.
+The optional extension requires CPython 3.11 or newer.
 
 .. note::
-   ``torch-cluster`` and ``torch-spline-conv`` are no longer required as separate packages.
-   Their functionality has been migrated to ``pyg-lib>=0.6.0``.
-
-These packages come with their own CPU and GPU kernel implementations based on the :pytorch:`null` `PyTorch C++/CUDA/hip(ROCm) extension interface <https://github.com/pytorch/extension-cpp/>`_.
-For a basic usage of :pyg:`PyG`, these dependencies are **fully optional**.
-We recommend to start with a minimal installation, and install additional dependencies once you start to actually need them.
+   PyG no longer requires ``torch-scatter``, ``torch-sparse``, ``torch-cluster``, or ``torch-spline-conv``.
+   PyG ignores these packages if they are installed.
 
 Installation from Wheels
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-For ease of installation of these extensions, we provide :obj:`pip` wheels for these packages for all major OS, :pytorch:`PyTorch` and CUDA combinations, see `here <https://data.pyg.org/whl>`__:
+Choose a `pyg-lib wheel <https://data.pyg.org/whl>`__ matching your installed :pytorch:`PyTorch` build.
+Check the PyTorch and CUDA versions together.
 
-#. Ensure that at least :pytorch:`PyTorch` 1.13.0 is installed:
+.. code-block:: none
 
-   .. code-block:: none
+   python -c "import torch; print(torch.__version__, torch.version.cuda)"
+   >>> 2.15.0+cu134 13.4
 
-      python -c "import torch; print(torch.__version__)"
-      >>> 2.12.0
+Use ``cpu`` on macOS or when ``torch.version.cuda`` is ``None`` for a CPU build.
+Otherwise select the CUDA tag matching the PyTorch build on Linux or Windows.
 
-#. Find the CUDA version :pytorch:`PyTorch` was installed with:
+.. list-table::
+   :header-rows: 1
 
-   .. code-block:: none
+   * - PyTorch
+     - ``${TORCH}``
+     - ``${CUDA}``
+   * - 2.15.*
+     - ``2.15.0``
+     - ``cpu``, ``cu132``, ``cu134``
+   * - 2.14.*
+     - ``2.14.0``
+     - ``cpu``, ``cu130``, ``cu132``
+   * - 2.13.*
+     - ``2.13.0``
+     - ``cpu``, ``cu130``, ``cu132``
 
-      python -c "import torch; print(torch.version.cuda)"
-      >>> 12.8
+Replace ``${TORCH}`` and ``${CUDA}`` with values from the same row.
 
-#. Install the relevant packages:
+.. code-block:: none
 
-   .. code-block:: none
+   pip install "pyg-lib>=0.11.0" -f https://data.pyg.org/whl/torch-${TORCH}+${CUDA}.html
 
-      pip install pyg_lib torch_scatter torch_sparse -f https://data.pyg.org/whl/torch-${TORCH}+${CUDA}.html
+For example, use the following command for PyTorch 2.15 and CUDA 13.4.
 
-   where :obj:`${TORCH}` and :obj:`${CUDA}` should be replaced by the specific :pytorch:`PyTorch` and CUDA versions, respectively:
+.. code-block:: none
 
-   * :pytorch:`PyTorch` 2.12.*: :obj:`${TORCH}=2.12.0` and :obj:`${CUDA}=cpu|cu126|cu130|cu132`
-   * :pytorch:`PyTorch` 2.11.*: :obj:`${TORCH}=2.11.0` and :obj:`${CUDA}=cpu|cu126|cu128|cu130`
-   * :pytorch:`PyTorch` 2.10.*: :obj:`${TORCH}=2.10.0` and :obj:`${CUDA}=cpu|cu126|cu128|cu130`
-   * :pytorch:`PyTorch` 2.9.*: :obj:`${TORCH}=2.9.0` and :obj:`${CUDA}=cpu|cu126|cu128|cu130`
-   * :pytorch:`PyTorch` 2.8.*: :obj:`${TORCH}=2.8.0` and :obj:`${CUDA}=cpu|cu126|cu128|cu129`
-   * :pytorch:`PyTorch` 2.7.*: :obj:`${TORCH}=2.7.0` and :obj:`${CUDA}=cpu|cu118|cu126|cu128`
-   * :pytorch:`PyTorch` 2.6.*: :obj:`${TORCH}=2.6.0` and :obj:`${CUDA}=cpu|cu118|cu124|cu126`
-   * :pytorch:`PyTorch` 2.5.*: :obj:`${TORCH}=2.5.0` and :obj:`${CUDA}=cpu|cu118|cu121|cu124`
-   * :pytorch:`PyTorch` 2.4.*: :obj:`${TORCH}=2.4.0` and :obj:`${CUDA}=cpu|cu118|cu121|cu124`
-   * :pytorch:`PyTorch` 2.3.*: :obj:`${TORCH}=2.3.0` and :obj:`${CUDA}=cpu|cu118|cu121`
-   * :pytorch:`PyTorch` 2.2.*: :obj:`${TORCH}=2.2.0` and :obj:`${CUDA}=cpu|cu118|cu121`
-   * :pytorch:`PyTorch` 2.1.*: :obj:`${TORCH}=2.1.0` and :obj:`${CUDA}=cpu|cu118|cu121`
-   * :pytorch:`PyTorch` 2.0.*: :obj:`${TORCH}=2.0.0` and :obj:`${CUDA}=cpu|cu117|cu118`
-   * :pytorch:`PyTorch` 1.13.*: :obj:`${TORCH}=1.13.0` and :obj:`${CUDA}=cpu|cu116|cu117`
-
-   For example, for :pytorch:`PyTorch` 2.12.* and CUDA 13.2, type:
-
-   .. code-block:: none
-
-      pip install pyg_lib torch_scatter torch_sparse -f https://data.pyg.org/whl/torch-2.12.0+cu132.html
-
-   For example, for :pytorch:`PyTorch` 2.10.* and CUDA 12.8, type:
-
-   .. code-block:: none
-
-      pip install pyg_lib torch_scatter torch_sparse -f https://data.pyg.org/whl/torch-2.10.0+cu128.html
-
-**Note:** Binaries of older versions are also provided for :pytorch:`PyTorch` 1.4.0, 1.5.0, 1.6.0, 1.7.0/1.7.1, 1.8.0/1.8.1, 1.9.0, 1.10.0/1.10.1/1.10.2, 1.11.0, 1.12.0/1.12.1, 1.13.0/1.13.1, 2.0.0/2.0.1, 2.1.0/2.1.1/2.1.2, 2.2.0/2.2.1/2.2.2, 2.3.0/2.3.1, 2.4.0/2.4.1, 2.5.0/2.5.1, 2.6.0, 2.7.0/2.7.1, and 2.8.0 (following the same procedure).
-**For older versions, you need to explicitly specify the latest supported version number** or install via :obj:`pip install --no-index` in order to prevent a manual installation from source.
-You can look up the latest supported version number `here <https://data.pyg.org/whl>`__.
+   pip install "pyg-lib>=0.11.0" -f https://data.pyg.org/whl/torch-2.15.0+cu134.html
 
 **ROCm:** The external `pyg-rocm-build repository <https://github.com/Looong01/pyg-rocm-build>`__ provides wheels and detailed instructions on how to install :pyg:`PyG` for ROCm.
 If you have any questions about it, please open an issue `here <https://github.com/Looong01/pyg-rocm-build/issues>`__.
@@ -104,7 +81,7 @@ If you have any questions about it, please open an issue `here <https://github.c
 Installation from Source
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-In case a specific version is not supported by `our wheels <https://data.pyg.org/whl>`_, you can alternatively install them from source:
+If the index has no compatible wheel, build `pyg-lib <https://github.com/pyg-team/pyg-lib>`__ from source in the environment where PyTorch is installed.
 
 #. Ensure that your CUDA is setup correctly (optional):
 
@@ -144,25 +121,24 @@ In case a specific version is not supported by `our wheels <https://data.pyg.org
       .. code-block:: none
 
          nvcc --version
-         >>> 11.8
+         >>> 13.4
 
    #. Ensure that :pytorch:`PyTorch` and system CUDA versions match:
 
       .. code-block:: none
 
          python -c "import torch; print(torch.version.cuda)"
-         >>> 11.8
+         >>> 13.4
 
          nvcc --version
-         >>> 11.8
+         >>> 13.4
 
-#. Install the relevant packages:
+#. Install the build tools and compile pyg-lib.
 
    .. code-block:: none
 
-      pip install --verbose git+https://github.com/pyg-team/pyg-lib.git
-      pip install --verbose torch_scatter
-      pip install --verbose torch_sparse
+      pip install setuptools wheel ninja "cmake>=3.18,<4"
+      pip install --no-build-isolation git+https://github.com/pyg-team/pyg-lib.git
 
 In rare cases, CUDA or :python:`Python` path problems can prevent a successful installation.
 :obj:`pip` may even signal a successful installation, but execution simply crashes with :obj:`Segmentation fault (core dumped)`.
@@ -215,7 +191,7 @@ See `rapidsai/cugraph-gnn examples on GitHub <https://github.com/rapidsai/cugrap
 Frequently Asked Questions
 --------------------------
 
-#. :obj:`undefined symbol: **make_function_schema**`: This issue signals (1) a **version conflict** between your installed :pytorch:`PyTorch` version and the :obj:`${TORCH}` version specified to install the extension packages, or (2) a version conflict between the installed CUDA version of :pytorch:`PyTorch` and the :obj:`${CUDA}` version specified to install the extension packages.
+#. :obj:`undefined symbol: **make_function_schema**`: This issue signals (1) a **version conflict** between your installed :pytorch:`PyTorch` version and the :obj:`${TORCH}` version specified to install pyg-lib, or (2) a version conflict between the installed CUDA version of :pytorch:`PyTorch` and the :obj:`${CUDA}` version specified to install pyg-lib.
    Please verify that your :pytorch:`PyTorch` version and its CUDA version **match** with your installation command:
 
    .. code-block:: none
@@ -226,4 +202,4 @@ Frequently Asked Questions
 
    For re-installation, ensure that you do not run into any caching issues by using the :obj:`pip --force-reinstall --no-cache-dir` flags.
    In addition, the :obj:`pip --verbose` option may help to track down any issues during installation.
-   If you still do not find any success in installation, please try to install the extension packages `from source <installation.html#installation-from-source>`__.
+   If you still do not find any success in installation, please try to install pyg-lib `from source <installation.html#installation-from-source>`__.

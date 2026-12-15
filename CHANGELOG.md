@@ -19,6 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
+- Retired `torch-scatter`, `torch-sparse`, `torch-cluster` and `torch-spline-conv` integration. PyG ignores these packages if installed. Use native PyTorch sparse tensors and install `pyg-lib>=0.11.0` for compiled operators ([#10968](https://github.com/pyg-team/pytorch_geometric/pull/10968))
+
 ### Fixed
 
 - Fixed `HashTensor` string keys with `xxhash>=4.0` ([#10779](https://github.com/pyg-team/pytorch_geometric/pull/10779))

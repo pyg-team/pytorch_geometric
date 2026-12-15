@@ -1,6 +1,4 @@
 #include <torch/script.h>
-#include <torchscatter/scatter.h>
-#include <torchsparse/sparse.h>
 
 #include <iostream>
 

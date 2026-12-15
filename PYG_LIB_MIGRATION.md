@@ -1,12 +1,19 @@
 # PyG extension migration
 
-This branch exercises [pyg-lib #751](https://github.com/pyg-team/pyg-lib/pull/751) and [#752](https://github.com/pyg-team/pyg-lib/pull/752) together.
-Install the wheel built from #752, which includes #751. The goal is to run PyG's tensor paths with only PyTorch and pyg-lib as native dependencies.
+PyG 2.9 uses PyTorch and, for compiled operators, optional `pyg-lib>=0.11.0`.
+PyG ignores installed copies of `torch-scatter`, `torch-sparse`, `torch-cluster` and `torch-spline-conv` and emits a deprecation warning for each one. They can stay installed for other projects.
+PyG still works without pyg-lib. A version below 0.11.0 triggers a warning and disables the extension.
 
 The audit covers the four packages in [PyG #10716](https://github.com/pyg-team/pytorch_geometric/issues/10716).
-It maps each legacy dispatcher operation to its replacement, excluding the shared CUDA version query.
-The Python `torch_sparse.SparseTensor` and storage APIs are outside the scope of this native extension migration. Existing callers can continue using the optional torch-sparse package.
-The APIs use pyg-lib names and signatures. Existing code that calls the legacy packages directly still needs to switch imports and adapt arguments.
+The merged [pyg-lib #751](https://github.com/pyg-team/pyg-lib/pull/751) and [#752](https://github.com/pyg-team/pyg-lib/pull/752) supply the new kernels.
+The table maps legacy native operations to their replacements, excluding the shared CUDA version query.
+
+## Migrating application code
+
+- Use `EdgeIndex` or a PyTorch sparse tensor in place of `torch_sparse.SparseTensor`. The legacy Python object and its storage API are outside this migration.
+- Use `EdgeIndex.to_sparse()` in place of `EdgeIndex.to_sparse_tensor()`. The `ToSparseTensor` transform now returns native transposed CSR by default and COO for multidimensional edge features.
+- Reprocess saved data containing legacy sparse objects or convert it to native tensors in the original environment.
+- For direct extension calls, update imports and check the arguments and return values of the corresponding pyg-lib operations.
 
 ## Operator coverage
 
@@ -31,17 +38,13 @@ The APIs use pyg-lib names and signatures. Existing code that calls the legacy p
 - [ ] Add per-example tensor ratios to `fps`. The current pyg-lib operator takes one scalar for the batch.
 - [ ] Check and restore the remaining torch-cluster CUDA dtypes. FP16 is missing from FPS, nearest and weighted Graclus. Integer inputs are missing from grid clustering and weighted Graclus.
 - [ ] Evaluate induced sampling for disjoint, temporal and distributed batches separately. The current induced path is local and non-disjoint. Induced edges have no per-hop ordering for `trim_to_layer`.
-- [ ] Exercise the legacy fallback paths with `torch-sparse` and `torch-scatter` installed alongside pyg-lib before removing any compatibility code.
 
-### Compatibility
-
-PyG checks for the new operations in `torch_geometric/typing.py`. If a kernel is absent, existing PyTorch or legacy extension paths remain available where supported.
-For partitioning, use a pyg-lib build that exposes `pyg_lib.partition.WITH_METIS` or install torch-sparse.
-Earlier pyg-lib builds can corrupt memory during graph coarsening, even on a triangle. The [upstream fix](https://github.com/KarypisLab/METIS/commit/36262adecaa9720a4417a67124428061c367fd3f) is included in #752.
+For partitioning, use a pyg-lib build that exposes `pyg_lib.partition.WITH_METIS`.
+The [upstream METIS fix](https://github.com/KarypisLab/METIS/commit/36262adecaa9720a4417a67124428061c367fd3f) for memory corruption on small graphs is included in #752.
 
 ## Reproduce the integration checks
 
-Use a PyG test environment with PyTorch 2.15, the #752 wheel and none of the four legacy packages.
+Use a PyG test environment with PyTorch 2.15 and a pyg-lib wheel built from [the merged source](https://github.com/pyg-team/pyg-lib/commit/e5a3aedb20c753bc56269860e3a5a6a133c84c5d) or a subsequent release.
 Run from the PyG repository root in Bash. This subset excludes dataset downloads and Apple MPS.
 
 ```bash
@@ -50,8 +53,13 @@ python -m pytest -o addopts='' -q -m 'not dataset' -k 'not mps' \
   test/sampler test/test_edge_index.py test/utils/test_{dropout,scatter,segment,softmax}.py \
   test/nn/models/test_node2vec.py test/nn/aggr/test_basic.py \
   test/nn/conv/test_spline_conv.py test/nn/pool/test_{voxel_grid,graclus,knn,pool}.py \
-  test/nn/unpool/test_knn_interpolate.py test/transforms/test_{knn_graph,radius_graph}.py
+  test/nn/unpool/test_knn_interpolate.py test/transforms/test_{knn_graph,radius_graph}.py \
+  test/data/test_{batch,data,graph_store,hetero_data,storage}.py test/test_typing.py test/testing \
+  test/transforms/test_to_sparse_tensor.py test/nn/models/test_{dimenet,gnnff}.py \
+  test/nn/{conv/test_pan_conv,pool/test_pan_pool}.py test/nn/aggr/test_{attention,multi,variance_preserving}.py \
+  test/loader/test_{utils,ibmb_loader}.py test/utils/test_{spmm,sparse}.py \
+  test/nn/conv/test_{x_conv,gravnet_conv,edge_conv}.py test/llm/test_rag_loader.py
 ```
 
-Repeat with just #751 and with no native extensions to check feature detection and expected skips.
+Repeat without pyg-lib to check fallback behavior. The import test in `test/test_typing.py` simulates an outdated pyg-lib build and all four retired packages.
 For native operator tests, run `python -m pytest -o addopts='' -q test` in the corresponding pyg-lib checkout after building it.

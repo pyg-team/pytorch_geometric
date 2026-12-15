@@ -347,7 +347,7 @@ if __name__ == '__main__':
     add('--datasets', nargs='+',
         default=['ogbn-mag', 'ogbn-products', 'Reddit'], type=str)
     add('--use-sparse-tensor', action='store_true',
-        help='use torch_sparse.SparseTensor as graph storage format')
+        help='use native PyTorch sparse tensors for graph storage')
     add('--models', nargs='+',
         default=['edge_cnn', 'gat', 'gcn', 'pna', 'rgat', 'rgcn'], type=str)
     add('--root', default='../../data', type=str,

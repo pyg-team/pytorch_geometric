@@ -350,87 +350,27 @@ For this, simply run
 pip install torch_geometric
 ```
 
-### Additional Libraries
+### Optional C++ and CUDA extensions
 
-If you want to utilize the full set of features from PyG, there exists several additional libraries you may want to install:
+Install [`pyg-lib>=0.11.0`](https://github.com/pyg-team/pyg-lib) for compiled graph sampling, clustering, sparse reductions, sparse matrix multiplication, and [`SplineConv`](https://pytorch-geometric.readthedocs.io/en/latest/generated/torch_geometric.nn.conv.SplineConv.html).
+PyG no longer requires `torch-scatter`, `torch-sparse`, `torch-cluster`, or `torch-spline-conv` and ignores them if installed.
 
-- **[`pyg-lib`](https://github.com/pyg-team/pyg-lib)**: Heterogeneous GNN operators, graph sampling routines, graph clustering routines, and [`SplineConv`](https://pytorch-geometric.readthedocs.io/en/latest/generated/torch_geometric.nn.conv.SplineConv.html) support
-- **[`torch-scatter`](https://github.com/rusty1s/pytorch_scatter)**: Accelerated and efficient sparse reductions
-- **[`torch-sparse`](https://github.com/rusty1s/pytorch_sparse)**: [`SparseTensor`](https://pytorch-geometric.readthedocs.io/en/latest/advanced/sparse_tensor.html) support
+The optional extension requires CPython 3.11 or newer.
+Choose the [wheel](https://data.pyg.org/whl) matching your PyTorch build, using `cpu` on macOS.
 
-These packages come with their own CPU and GPU kernel implementations based on the [PyTorch C++/CUDA/hip(ROCm) extension interface](https://github.com/pytorch/extension-cpp).
-For a basic usage of PyG, these dependencies are **fully optional**.
-We recommend to start with a minimal installation, and install additional dependencies once you start to actually need them.
+| PyTorch | `${TORCH}` | `${CUDA}` on Linux and Windows |
+| ------- | ---------- | ------------------------------ |
+| 2.15.\* | `2.15.0`   | `cpu`, `cu132`, `cu134`        |
+| 2.14.\* | `2.14.0`   | `cpu`, `cu130`, `cu132`        |
+| 2.13.\* | `2.13.0`   | `cpu`, `cu130`, `cu132`        |
 
-For ease of installation of these extensions, we provide `pip` wheels for all major OS/PyTorch/CUDA combinations, see [here](https://data.pyg.org/whl).
-
-#### PyTorch 2.12
-
-To install the binaries for PyTorch 2.12, simply run
+Replace `${TORCH}` and `${CUDA}` with values from the same row.
 
 ```
-pip install pyg_lib torch_scatter torch_sparse -f https://data.pyg.org/whl/torch-2.12.0+${CUDA}.html
+pip install "pyg-lib>=0.11.0" -f https://data.pyg.org/whl/torch-${TORCH}+${CUDA}.html
 ```
 
-where `${CUDA}` should be replaced by either `cpu`, `cu126`, `cu130`, or `cu132` depending on your PyTorch installation.
-
-|             | `cpu` | `cu126` | `cu128` | `cu130` | `cu132` |
-| ----------- | ----- | ------- | ------- | ------- | ------- |
-| **Linux**   | ✅    | ✅      |         | ✅      | ✅      |
-| **Windows** | ✅    | ✅      |         | ✅      | ✅      |
-| **macOS**   | ✅    |         |         |         |         |
-
-#### PyTorch 2.11
-
-To install the binaries for PyTorch 2.11, simply run
-
-```
-pip install pyg_lib torch_scatter torch_sparse -f https://data.pyg.org/whl/torch-2.11.0+${CUDA}.html
-```
-
-where `${CUDA}` should be replaced by either `cpu`, `cu126`, `cu128`, or `cu130` depending on your PyTorch installation.
-
-|             | `cpu` | `cu126` | `cu128` | `cu130` |
-| ----------- | ----- | ------- | ------- | ------- |
-| **Linux**   | ✅    | ✅      | ✅      | ✅      |
-| **Windows** | ✅    | ✅      | ✅      | ✅      |
-| **macOS**   | ✅    |         |         |         |
-
-#### PyTorch 2.10
-
-To install the binaries for PyTorch 2.10, simply run
-
-```
-pip install pyg_lib torch_scatter torch_sparse -f https://data.pyg.org/whl/torch-2.10.0+${CUDA}.html
-```
-
-where `${CUDA}` should be replaced by either `cpu`, `cu126`, `cu128`, or `cu130` depending on your PyTorch installation.
-
-|             | `cpu` | `cu126` | `cu128` | `cu130` |
-| ----------- | ----- | ------- | ------- | ------- |
-| **Linux**   | ✅    | ✅      | ✅      | ✅      |
-| **Windows** | ✅    | ✅      | ✅      | ✅      |
-| **macOS**   | ✅    |         |         |         |
-
-#### PyTorch 2.9
-
-To install the binaries for PyTorch 2.9, simply run
-
-```
-pip install pyg_lib torch_scatter torch_sparse -f https://data.pyg.org/whl/torch-2.9.0+${CUDA}.html
-```
-
-where `${CUDA}` should be replaced by either `cpu`, `cu126`, `cu128`, or `cu130` depending on your PyTorch installation.
-
-|             | `cpu` | `cu126` | `cu128` | `cu130` |
-| ----------- | ----- | ------- | ------- | ------- |
-| **Linux**   | ✅    | ✅      | ✅      | ✅      |
-| **Windows** | ✅    | ✅      | ✅      | ✅      |
-| **macOS**   | ✅    |         |         |         |
-
-**Note:** Binaries of older versions are also provided for PyTorch 1.4.0, PyTorch 1.5.0, PyTorch 1.6.0, PyTorch 1.7.0/1.7.1, PyTorch 1.8.0/1.8.1, PyTorch 1.9.0, PyTorch 1.10.0/1.10.1/1.10.2, PyTorch 1.11.0, PyTorch 1.12.0/1.12.1, PyTorch 1.13.0/1.13.1, PyTorch 2.0.0/2.0.1, PyTorch 2.1.0/2.1.1/2.1.2, PyTorch 2.2.0/2.2.1/2.2.2, PyTorch 2.3.0/2.3.1, PyTorch 2.4.0/2.4.1, PyTorch 2.5.0/2.5.1, PyTorch 2.6.0, PyTorch 2.7.0/2.7.1, and PyTorch 2.8.0 (following the same procedure).
-**For older versions, you might need to explicitly specify the latest supported version number** or install via `pip install --no-index` in order to prevent a manual installation from source.
-You can look up the latest supported version number [here](https://data.pyg.org/whl).
+If the index has no compatible wheel, [build pyg-lib from source](https://github.com/pyg-team/pyg-lib#from-source).
 
 ### NVIDIA PyG Container
 

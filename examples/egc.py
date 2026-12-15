@@ -9,13 +9,8 @@ from ogb.graphproppred.mol_encoder import AtomEncoder
 from torch.nn import BatchNorm1d, Linear, ReLU, Sequential
 from torch.optim.lr_scheduler import ReduceLROnPlateau
 
-import torch_geometric.transforms as T
 from torch_geometric.loader import DataLoader
 from torch_geometric.nn import EGConv, global_mean_pool
-from torch_geometric.typing import WITH_TORCH_SPARSE
-
-if not WITH_TORCH_SPARSE:
-    quit("This example requires 'torch-sparse'")
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--use_multi_aggregators', action='store_true',
@@ -23,7 +18,7 @@ parser.add_argument('--use_multi_aggregators', action='store_true',
 args = parser.parse_args()
 
 path = osp.join(osp.dirname(osp.realpath(__file__)), '..', 'data', 'OGB')
-dataset = OGBG('ogbg-molhiv', path, pre_transform=T.ToSparseTensor())
+dataset = OGBG('ogbg-molhiv', path)
 evaluator = Evaluator('ogbg-molhiv')
 
 split_idx = dataset.get_idx_split()
@@ -65,13 +60,11 @@ class Net(torch.nn.Module):
             Linear(hidden_channels // 4, 1),
         )
 
-    def forward(self, x, adj_t, batch):
-        adj_t = adj_t.set_value(None)  # EGConv works without any edge features
-
+    def forward(self, x, edge_index, batch):
         x = self.encoder(x)
 
         for conv, norm in zip(self.convs, self.norms):
-            h = conv(x, adj_t)
+            h = conv(x, edge_index)
             h = norm(h)
             h = h.relu_()
             x = x + h
@@ -98,7 +91,7 @@ def train():
         data = data.to(device)
         optimizer.zero_grad()
 
-        out = model(data.x, data.adj_t, data.batch)
+        out = model(data.x, data.edge_index, data.batch)
         loss = F.binary_cross_entropy_with_logits(out, data.y.to(torch.float))
         loss.backward()
         optimizer.step()
@@ -116,7 +109,7 @@ def evaluate(loader):
     y_pred, y_true = [], []
     for data in loader:
         data = data.to(device)
-        pred = model(data.x, data.adj_t, data.batch)
+        pred = model(data.x, data.edge_index, data.batch)
         y_pred.append(pred.cpu())
         y_true.append(data.y.cpu())
 
