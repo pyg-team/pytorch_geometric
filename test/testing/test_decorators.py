@@ -10,8 +10,9 @@ def test_enable_extensions():
     except (ImportError, OSError):
         assert not torch_geometric.typing.WITH_PYG_LIB
     else:
-        assert torch_geometric.typing.WITH_PYG_LIB == (Version(
-            pyg_lib.__version__) >= Version('0.11.0'))
+        version = Version(pyg_lib.__version__)
+        supported = version >= torch_geometric.typing.MIN_PYG_LIB_VERSION
+        assert torch_geometric.typing.WITH_PYG_LIB == supported
 
     assert not torch_geometric.typing.WITH_TORCH_SCATTER
     assert not torch_geometric.typing.WITH_TORCH_SPARSE

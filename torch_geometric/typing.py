@@ -44,11 +44,13 @@ elif not typing.TYPE_CHECKING:  # pragma: no cover
 if not hasattr(torch, 'sparse_csc'):
     torch.sparse_csc = torch.sparse_coo
 
+# The first nightly with the 0.11.0 migration was built on 2026-12-15.
+MIN_PYG_LIB_VERSION = Version('0.11.0.dev20261215')
+
 try:
     import pyg_lib
 
-    # The first nightly with the 0.11.0 migration was built on 2026-12-15.
-    if Version(pyg_lib.__version__) < Version('0.11.0.dev20261215'):
+    if Version(pyg_lib.__version__) < MIN_PYG_LIB_VERSION:
         raise RuntimeError(f"PyG requires 'pyg-lib>=0.11.0' for extension "
                            f"support (found {pyg_lib.__version__})")
     WITH_PYG_LIB = True
