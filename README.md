@@ -353,9 +353,11 @@ pip install torch_geometric
 ### Optional C++ and CUDA extensions
 
 Install [`pyg-lib>=0.11.0`](https://github.com/pyg-team/pyg-lib) for compiled graph sampling, clustering, sparse reductions, sparse matrix multiplication, and [`SplineConv`](https://pytorch-geometric.readthedocs.io/en/latest/generated/torch_geometric.nn.conv.SplineConv.html).
-PyG no longer requires `torch-scatter`, `torch-sparse`, `torch-cluster`, or `torch-spline-conv` and ignores them if installed.
+Starting with **PyG 2.9**, you no longer need `torch-scatter`, `torch-sparse`, `torch-cluster`, or `torch-spline-conv`.
+PyG ignores these [legacy extensions](https://pytorch-geometric.readthedocs.io/en/latest/install/installation.html#legacy-extensions) if they are installed.
 
 The optional extension requires CPython 3.11 or newer.
+The planned PyTorch range for **pyg-lib 0.11** is **2.13 through 2.16**. Wheels for PyTorch 2.16 are pending.
 Choose the [wheel](https://data.pyg.org/whl) matching your PyTorch build, using `cpu` on macOS.
 
 | PyTorch | `${TORCH}` | `${CUDA}` on Linux and Windows |

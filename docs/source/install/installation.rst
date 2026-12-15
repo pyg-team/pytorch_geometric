@@ -30,11 +30,15 @@ Install ``pyg-lib>=0.11.0`` for compiled graph sampling, clustering, sparse redu
 The optional extension requires CPython 3.11 or newer.
 
 .. note::
-   PyG no longer requires ``torch-scatter``, ``torch-sparse``, ``torch-cluster``, or ``torch-spline-conv``.
-   PyG ignores these packages if they are installed.
+   Starting with **PyG 2.9 and pyg-lib 0.11.0**, you no longer need any of the four `legacy extensions`_.
+   PyG ignores them if they are installed, so you can keep them for other projects.
 
 Installation from Wheels
 ~~~~~~~~~~~~~~~~~~~~~~~~
+
+The planned PyTorch range for **pyg-lib 0.11** is **2.13 through 2.16**.
+Wheels for PyTorch 2.16 are pending.
+This range applies only to the optional extension.
 
 Choose a `pyg-lib wheel <https://data.pyg.org/whl>`__ matching your installed :pytorch:`PyTorch` build.
 Check the PyTorch and CUDA versions together.
@@ -145,6 +149,27 @@ In rare cases, CUDA or :python:`Python` path problems can prevent a successful i
 We collected common installation errors in the `Frequently Asked Questions <installation.html#frequently-asked-questions>`__ subsection.
 In case the FAQ does not help you in solving your problem, please create an `issue <https://github.com/pyg-team/pytorch_geometric/issues>`_.
 Before, please verify that your CUDA is set up correctly by following the official `installation guide <https://docs.nvidia.com/cuda>`_.
+
+Legacy Extensions
+~~~~~~~~~~~~~~~~~
+
+Earlier PyG releases used the following packages for compiled operators.
+
+* `torch-scatter <https://github.com/rusty1s/pytorch_scatter>`__ provided scatter and segment reductions.
+* `torch-sparse <https://github.com/rusty1s/pytorch_sparse>`__ provided sparse matrix operations, graph sampling, and the ``SparseTensor`` class.
+* `torch-cluster <https://github.com/rusty1s/pytorch_cluster>`__ provided clustering and nearest-neighbor search.
+* `torch-spline-conv <https://github.com/rusty1s/pytorch_spline_conv>`__ provided the kernels for :class:`~torch_geometric.nn.conv.SplineConv`.
+
+**PyG 2.9 and later ignore all four packages.**
+For compiled operators, install only ``pyg-lib>=0.11.0``.
+If your code uses ``torch_sparse.SparseTensor``, switch to :class:`~torch_geometric.EdgeIndex` or :doc:`native PyTorch sparse tensors <../advanced/sparse_tensor>`.
+
+For **PyG 2.8 or earlier**, follow the installation instructions for your release and select the matching `wheels <https://data.pyg.org/whl>`__.
+For example, this command installs the optional extensions for `PyG 2.8 <https://pytorch-geometric.readthedocs.io/en/2.8.0/install/installation.html>`__ with PyTorch 2.12 on CPU.
+
+.. code-block:: none
+
+   pip install pyg_lib torch_scatter torch_sparse -f https://data.pyg.org/whl/torch-2.12.0+cpu.html
 
 Installation via Anaconda
 -------------------------
