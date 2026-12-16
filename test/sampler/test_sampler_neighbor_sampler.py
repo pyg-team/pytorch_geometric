@@ -3,7 +3,7 @@ import torch
 
 import torch_geometric.typing
 from torch_geometric.data import Data, HeteroData
-from torch_geometric.sampler import HGTSampler
+from torch_geometric.sampler import HGTSampler, NumNeighbors
 from torch_geometric.sampler.base import NodeSamplerInput, SamplerOutput
 from torch_geometric.sampler.neighbor_sampler import (
     BidirectionalNeighborSampler,
@@ -411,6 +411,26 @@ def test_homogeneous_neighbor_sampler_temporal_backwards(
 
 
 @onlyNeighborSampler
+def test_weighted_heterogeneous_neighbor_sampler_backwards():
+    data = HeteroData()
+    data['paper'].num_nodes = 2
+    data['author'].num_nodes = 3
+    key = ('paper', 'by', 'author')
+    data[key].edge_index = torch.tensor([[1, 0, 0], [1, 2, 1]])
+    data[key].weight = torch.tensor([1., 0., 1.])
+    inputs = NodeSamplerInput(input_id=None, node=torch.tensor([0]),
+                              input_type='paper')
+
+    for counts in ([1], {key: [1]}, NumNeighbors({}, default=[1])):
+        sampler = NeighborSampler(data, counts, weight_attr='weight',
+                                  sample_direction='backward')
+        out = sampler.sample_from_nodes(inputs)
+        assert out.node['author'].tolist() == [1]
+        assert sampler.edge_permutation[key][out.edge[key]].tolist() == [2]
+        assert sampler.num_neighbors.get_values([key]) == {key: [1]}
+
+
+@onlyNeighborSampler
 @pytest.mark.parametrize('input_type', ['data', 'remote'])
 def test_heterogeneous_neighbor_sampler_backwards(input_type):
     graph_to_sample = _init_graph_to_sample(input_type, hetero=True)
@@ -434,6 +454,8 @@ def test_heterogeneous_neighbor_sampler_backwards(input_type):
         'sample_direction': 'backward',
     }
     backward_sampler = NeighborSampler(**backward_sampler_kwargs)
+    assert backward_sampler.edge_permutation.keys() == (
+        sampler.edge_permutation.keys())
     # This output should have Carol and Dave
     backward_sampler_output = backward_sampler.sample_from_nodes(
         node_sampler_input)

@@ -171,15 +171,16 @@ class NeighborSampler(BaseSampler):
                         self.edge_time[edge_type] = edge_time
                 self.edge_time = remap_keys(self.edge_time, self.to_rel_type)
 
-            self.edge_weight: Optional[Dict[EdgeType, Tensor]] = None
+            self.edge_weight: Optional[Dict[str, Tensor]] = None
             if weight_attr is not None:
-                self.edge_weight = data.collect(weight_attr)
-                for edge_type, edge_weight in self.edge_weight.items():
-                    if self.perm.get(edge_type, None) is not None:
-                        edge_weight = edge_weight[self.perm[edge_type]]
-                        self.edge_weight[edge_type] = edge_weight
-                self.edge_weight = remap_keys(self.edge_weight,
-                                              self.to_rel_type)
+                self.edge_weight = {}
+                for edge_type, weight in data.collect(weight_attr).items():
+                    perm = self.perm.get(edge_type)
+                    if perm is not None:
+                        weight = weight[perm]
+                    if self.sample_direction == 'backward':
+                        edge_type = reverse_edge_type(edge_type)
+                    self.edge_weight[self.to_rel_type[edge_type]] = weight
 
         else:  # self.data_type == DataType.remote
             feature_store, graph_store = data
@@ -269,7 +270,7 @@ class NeighborSampler(BaseSampler):
                     node_type: remote_backend_utils.size(*data, node_type)
                     for node_type in self.node_types
                 }
-                self.edge_weight: Optional[Dict[EdgeType, Tensor]] = None
+                self.edge_weight: Optional[Dict[str, Tensor]] = None
 
                 self.node_time: Optional[Dict[NodeType, Tensor]] = None
                 self.edge_time: Optional[Dict[EdgeType, Tensor]] = None
@@ -305,8 +306,6 @@ class NeighborSampler(BaseSampler):
                     colptr_dict = remap_keys(colptr_dict,
                                              self.to_backward_edge_type)
                     row_dict = remap_keys(row_dict, self.to_backward_edge_type)
-                    self.perm = remap_keys(self.perm,
-                                           self.to_backward_edge_type)
 
                 self.row_dict = remap_keys(row_dict, self.to_rel_type)
                 self.colptr_dict = remap_keys(colptr_dict, self.to_rel_type)
@@ -320,38 +319,26 @@ class NeighborSampler(BaseSampler):
 
     @property
     def num_neighbors(self) -> NumNeighbors:
-        if self.sample_direction == 'backward':
-            return self._input_num_neighbors \
-                if self._input_num_neighbors is not None \
-                else self._num_neighbors
         return self._num_neighbors
 
     @num_neighbors.setter
     def num_neighbors(self, num_neighbors: NumNeighborsType):
-        # only used if sample direction is backward and num_neighbors has edge
-        # keys
-        self._input_num_neighbors = None
+        if not isinstance(num_neighbors, NumNeighbors):
+            num_neighbors = NumNeighbors(num_neighbors)
+        self._num_neighbors = num_neighbors
 
-        if isinstance(num_neighbors, NumNeighbors):
-            num_neighbors_values = num_neighbors.values
-            if isinstance(num_neighbors_values,
-                          dict) and self.sample_direction == 'backward':
-                # reverse the edge_types if sample_direction is backward
-                self._input_num_neighbors = num_neighbors
-                num_neighbors_values = remap_keys(num_neighbors_values,
-                                                  self.to_backward_edge_type)
-                self._num_neighbors = NumNeighbors(num_neighbors_values)
-            else:
-                self._num_neighbors = num_neighbors
-        else:
-            if isinstance(num_neighbors,
-                          dict) and self.sample_direction == 'backward':
-                # intentionally recursing here to make sure num_neighbors is
-                # set as expected for the user
-                self.num_neighbors = NumNeighbors(
-                    remap_keys(num_neighbors, self.to_backward_edge_type))
-            else:
-                self._num_neighbors = NumNeighbors(num_neighbors)
+        # Keep the caller's relation names and cache the reversed fanouts
+        # separately for pyg-lib.
+        self._sampling_neighbors = num_neighbors
+        if self.sample_direction == 'backward' and self.is_hetero:
+            values = num_neighbors.values
+            if isinstance(values, dict):
+                values = {
+                    reverse_edge_type(k.to_tuple()): v
+                    for k, v in values.items()
+                }
+            self._sampling_neighbors = NumNeighbors(values,
+                                                    num_neighbors.default)
 
     @property
     def is_hetero(self) -> bool:
@@ -435,7 +422,7 @@ class NeighborSampler(BaseSampler):
                 self.colptr_dict,
                 self.row_dict,
                 seed,
-                self.num_neighbors.get_mapped_values(self.edge_types),
+                self._sampling_neighbors.get_mapped_values(self.edge_types),
                 self.node_time,
                 self.edge_time,
                 seed_time,
