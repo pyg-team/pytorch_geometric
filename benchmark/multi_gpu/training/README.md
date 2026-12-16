@@ -10,6 +10,8 @@ python training_benchmark_cuda.py --dataset ogbn-products --model edge_cnn --num
 
 ## Running benchmark on Intel GPU
 
+This benchmark uses Intel Extension for PyTorch 2.1 and requires PyG 2.8 or earlier.
+
 ### Environment setup
 
 ### Prerequisites

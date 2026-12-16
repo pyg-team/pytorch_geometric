@@ -109,7 +109,7 @@
     } else if (torch != "torch-2.15.0" && cuda == "cu134") {
       command += "# Select CUDA 13.0, CUDA 13.2 or CPU for PyTorch 2.13 and 2.14.";
     } else {
-      command += `# Optional extension for CPython 3.11 or newer\npip install "pyg-lib>=0.11.0" -f https://data.pyg.org/whl/${torch}+${cuda}.html`;
+      command += `# Optional C++ and CUDA operators\npip install "pyg-lib>=0.11.0" -f https://data.pyg.org/whl/${torch}+${cuda}.html`;
     }
 
     $("#command pre").text(command);

@@ -1,7 +1,8 @@
 Installation
 ============
 
-:pyg:`PyG` is available for :python:`Python 3.10` to :python:`Python 3.14`.
+**PyG 2.9 requires Python 3.11 or later and PyTorch 2.13 or later.**
+These minimum versions apply with or without the optional extensions.
 
 .. note::
    We do not recommend installation as a root user on your system :python:`Python`.
@@ -16,8 +17,7 @@ Quick Start
 Installation via PyPI
 ---------------------
 
-From :pyg:`null` **PyG 2.3** onwards, you can install and use :pyg:`PyG` **without any external library** required except for :pytorch:`PyTorch`.
-After installing PyTorch, run the following command.
+Install `PyTorch <https://pytorch.org/get-started/locally/>`__ for your system, then run the following command.
 
 .. code-block:: none
 
@@ -27,7 +27,6 @@ Optional C++ and CUDA Extensions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Install ``pyg-lib>=0.11.0`` for compiled graph sampling, clustering, sparse reductions, sparse matrix multiplication, and :class:`~torch_geometric.nn.conv.SplineConv`.
-The optional extension requires CPython 3.11 or newer.
 
 .. note::
    Starting with **PyG 2.9 and pyg-lib 0.11.0**, you no longer need any of the four `legacy extensions`_.
@@ -37,7 +36,6 @@ Installation from Wheels
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
 The current **pyg-lib 0.11** wheel builds target **PyTorch 2.13 through 2.15**.
-This range applies only to the optional extension.
 
 Choose a `pyg-lib wheel <https://data.pyg.org/whl>`__ matching your installed :pytorch:`PyTorch` build.
 Check the PyTorch and CUDA versions together.
@@ -170,12 +168,11 @@ For example, this command installs the optional extensions for `PyG 2.8 <https:/
 
    pip install pyg_lib torch_scatter torch_sparse -f https://data.pyg.org/whl/torch-2.12.0+cpu.html
 
-Installation via Anaconda
--------------------------
+Legacy Anaconda packages
+------------------------
 
 .. warning::
-   Conda packages are no longer available since :pytorch:`PyTorch` :obj:`>2.5.0`.
-   Please use :obj:`pip` instead.
+   For PyG 2.9 and later, use :obj:`pip` inside your Conda environment.
 
 For earlier :pytorch:`PyTorch` versions (:obj:`torch<=2.5.0`), you can install :pyg:`PyG` via :conda:`null` `Anaconda <https://anaconda.org/pyg/pyg>`_ for all major OS, and CUDA combinations.
 If you have not yet installed :pytorch:`PyTorch`, install it via :conda:`null` :obj:`conda install` as described in its `official documentation <https://pytorch.org/get-started/locally/>`_.

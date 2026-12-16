@@ -25,5 +25,5 @@ RUN . /etc/os-release && \
 RUN sudo apt update && apt install -y intel-oneapi-ccl-devel=2021.12.0-309 python3-dev cmake vim
 RUN echo "source /opt/intel/oneapi/setvars.sh --force" >> /root/.bashrc
 
-# Install base PyG. The optional pyg-lib kernels target CPU and CUDA.
-RUN pip install ogb torch_geometric
+# This Intel image bundles PyTorch 2.1. PyG 2.9 requires PyTorch 2.13.
+RUN pip install ogb "torch_geometric<2.9"

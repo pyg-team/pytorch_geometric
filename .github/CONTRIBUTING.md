@@ -16,7 +16,7 @@ If your PR isn't merged anytime soon (*e.g.,* due to its large size, complexity 
 
 To develop PyG on your machine, here are some tips:
 
-1. Ensure that you are running on one of the two latest PyTorch releases (*e.g.*, `2.15.0`):
+1. Use Python 3.11 or later and PyTorch 2.13 or later.
 
    ```python
    import torch
@@ -24,7 +24,7 @@ To develop PyG on your machine, here are some tips:
    ```
 
 1. *(Optional)* If your feature uses `pyg-lib`, follow the [installation instructions](https://github.com/pyg-team/pytorch_geometric#installation) for your PyTorch and CUDA versions.
-   Use `pyg-lib>=0.11.0` with Python 3.11 or later.
+   Use `pyg-lib>=0.11.0`.
 
 1. Uninstall all existing PyG installations.
    It is advised to run this command repeatedly to confirm that installations across all locations are properly removed.
