@@ -249,7 +249,7 @@ def add_random_edge(
 
 def degree_preserving_rewire(
     edge_index: Tensor,
-    num_swaps: Optional[int] = None,
+    num_attempts: Optional[int] = None,
     undirected: Optional[bool] = None,
     forbidden_edge_index: Optional[Tensor] = None,
     num_nodes: Optional[int] = None,
@@ -268,11 +268,14 @@ def degree_preserving_rewire(
     Sequences" <https://arxiv.org/abs/1608.00607>`_). A finite run does not
     have to be uniform.
 
-    The input must have no duplicate edges and at least two non-loop edges
-    (counting each undirected pair once). Existing self-loops are left intact.
-    Swaps run on CPU and use PyTorch's global random number generator. The
-    returned edges are sorted and on the same device as the input. Edge
-    attributes are not carried over.
+    The input must have no duplicate edges. Graphs with fewer than two non-loop
+    edges (counting each undirected pair once) are returned unchanged. Existing
+    self-loops are left intact. Swaps run on CPU and use PyTorch's global
+    random number generator. The returned edges are sorted and on the same
+    device as the input. Edge attributes are not carried over. In directed
+    graphs, some
+    graphs with the same in- and out-degree sequence may not be reachable by
+    these swaps.
 
     .. note::
 
@@ -282,11 +285,19 @@ def degree_preserving_rewire(
         Is Not Advantage: What Edge Randomization Measures in GNNs"
         <https://doi.org/10.83249/qxmf-k129>`_).
 
+    .. warning::
+
+        The default is a heuristic: it does not guarantee a uniform sample.
+        When many edges are forced by the degrees, most proposals can leave
+        the graph unchanged. For null-model comparisons, check whether the
+        statistic of interest moves as you increase :obj:`num_attempts`.
+
     Args:
         edge_index (LongTensor): The edge indices.
-        num_swaps (int, optional): The non-negative number of attempted swaps.
-            If not supplied, it attempts ten swaps per non-loop edge, counting
-            each undirected pair once. (default: :obj:`None`)
+        num_attempts (int, optional): The non-negative number of attempted
+            swaps, including rejected proposals. If not supplied, it attempts
+            ten swaps per non-loop edge, counting each undirected pair once.
+            (default: :obj:`None`)
         undirected (bool, optional): If :obj:`True`, the input and output
             contain both directions of each undirected edge. If :obj:`None`,
             detects this automatically with
@@ -330,12 +341,10 @@ def degree_preserving_rewire(
 
     edges = [(a, b) for a, b in pairs if a != b and (not undirected or a < b)]
     num_edges = len(edges)
-    if num_edges < 2:
-        raise ValueError("'edge_index' needs at least two swappable edges")
-    if num_swaps is None:
-        num_swaps = 10 * num_edges
-    elif num_swaps < 0:
-        raise ValueError("'num_swaps' must be non-negative")
+    if num_attempts is None:
+        num_attempts = 10 * num_edges
+    elif num_attempts < 0:
+        raise ValueError("'num_attempts' must be non-negative")
 
     forbidden = set()
     if forbidden_edge_index is not None:
@@ -346,18 +355,19 @@ def degree_preserving_rewire(
                 a, b = b, a
             forbidden.add(a * num_nodes + b)
 
-    _swap_edges(edges, num_swaps, undirected, forbidden, num_nodes)
+    _swap_edges(edges, num_attempts, undirected, forbidden, num_nodes)
 
     if undirected:
         edges += [(b, a) for a, b in edges]
     edges += [(a, b) for a, b in pairs if a == b]
-    out = torch.tensor(edges, dtype=torch.long, device='cpu').t()
+    out = torch.tensor(edges, dtype=torch.long, device='cpu').reshape(-1,
+                                                                      2).t()
     return sort_edge_index(out, num_nodes=num_nodes).to(device)
 
 
 def _swap_edges(
     edges: List[Tuple[int, int]],
-    num_swaps: int,
+    num_attempts: int,
     undirected: bool,
     forbidden: Set[int],
     num_nodes: int,
@@ -368,11 +378,14 @@ def _swap_edges(
                          "from 'edge_index'")
 
     num_edges = len(edges)
+    if num_edges < 2:
+        return
+
     # Draw proposals in chunks, but check each proposal against the current
     # graph.
     chunk_size = 2**16
-    for start in range(0, num_swaps, chunk_size):
-        steps = min(chunk_size, num_swaps - start)
+    for start in range(0, num_attempts, chunk_size):
+        steps = min(chunk_size, num_attempts - start)
         left, right = torch.randint(num_edges, (2, steps),
                                     device='cpu').tolist()
         flips: Iterable[int]

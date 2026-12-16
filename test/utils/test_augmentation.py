@@ -14,6 +14,7 @@ from torch_geometric.utils import (
     is_undirected,
     mask_feature,
     shuffle_node,
+    sort_edge_index,
     to_undirected,
 )
 
@@ -146,7 +147,8 @@ def test_degree_preserving_rewire_single_attempt():
     # A single attempt can return either the original or the swapped graph.
     torch.manual_seed(7)
     targets = {
-        tuple(degree_preserving_rewire(edge_index, num_swaps=1)[1].tolist())
+        tuple(
+            degree_preserving_rewire(edge_index, num_attempts=1)[1].tolist())
         for _ in range(32)
     }
     assert targets == {(1, 3), (3, 1)}
@@ -183,15 +185,47 @@ def test_degree_preserving_rewire_loops(undirected):
     assert out[:, out[0] == out[1]].tolist() == [[1, 3], [1, 3]]
     assert out.size(1) == edge_index.size(1)
 
-    out = degree_preserving_rewire(edge_index, num_swaps=0,
+    out = degree_preserving_rewire(edge_index, num_attempts=0,
                                    undirected=undirected)
     assert torch.equal(out, coalesce(edge_index))
+
+
+@pytest.mark.parametrize('undirected, edge_index', [
+    (False, torch.empty((2, 0), dtype=torch.long)),
+    (False, torch.tensor([[0], [1]])),
+    (False, torch.tensor([[0], [0]])),
+    (True, torch.empty((2, 0), dtype=torch.long)),
+    (True, torch.tensor([[0, 1], [1, 0]])),
+    (True, torch.tensor([[0], [0]])),
+])
+def test_degree_preserving_rewire_trivial(undirected, edge_index):
+    out = degree_preserving_rewire(edge_index, undirected=undirected)
+    assert torch.equal(out, sort_edge_index(edge_index))
+
+
+def test_degree_preserving_rewire_trivial_forbidden():
+    edge_index = torch.tensor([[0], [1]])
+    with pytest.raises(ValueError, match='contains a non-loop edge'):
+        degree_preserving_rewire(edge_index, forbidden_edge_index=edge_index)
+
+
+def test_degree_preserving_rewire_negative_attempts():
+    edge_index = torch.tensor([[0], [1]])
+    with pytest.raises(ValueError, match='must be non-negative'):
+        degree_preserving_rewire(edge_index, num_attempts=-1)
+
+
+def test_degree_preserving_rewire_directed_reachability():
+    # Two-edge swaps cannot reverse this directed cycle, even though the
+    # reversed cycle has the same in- and out-degree sequence.
+    edge_index = torch.tensor([[0, 1, 2], [1, 2, 0]])
+    out = degree_preserving_rewire(edge_index, num_attempts=100)
+    assert torch.equal(out, sort_edge_index(edge_index))
 
 
 @pytest.mark.parametrize('edges, match', [
     ([(0, 1), (0, 1), (2, 3)], 'duplicate edges'),
     ([(0, 0), (0, 0), (0, 1), (1, 0)], 'duplicate edges'),
-    ([(0, 1), (1, 0), (2, 2)], 'at least two swappable edges'),
     ([(0, 1), (2, 1), (2, 0)], 'must be undirected'),
 ])
 def test_degree_preserving_rewire_invalid(edges, match):
@@ -224,12 +258,12 @@ def _reachable_graphs(start, undirected):
     return states
 
 
-@pytest.mark.parametrize('undirected, edges, num_swaps', [
+@pytest.mark.parametrize('undirected, edges, num_attempts', [
     (False, [(0, 1), (1, 2), (2, 3), (3, 0)], 120),
     (True, [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 0)], 120),
     (False, [(0, 1), (0, 2), (1, 2), (2, 3), (3, 0), (4, 0), (3, 4)], 200),
 ])
-def test_degree_preserving_rewire_uniformity(undirected, edges, num_swaps):
+def test_degree_preserving_rewire_uniformity(undirected, edges, num_attempts):
     edge_index = torch.tensor(edges).t()
     if undirected:
         edge_index = to_undirected(edge_index)
@@ -247,10 +281,10 @@ def test_degree_preserving_rewire_uniformity(undirected, edges, num_swaps):
     }[len(states) - 1]
     draws = 3500
 
-    def chi_square(num_swaps):
+    def chi_square(num_attempts):
         counts = Counter(
             edge_set(
-                degree_preserving_rewire(edge_index, num_swaps, undirected))
+                degree_preserving_rewire(edge_index, num_attempts, undirected))
             for _ in range(draws))
         assert counts.keys() <= states
         expected = draws / len(states)
@@ -258,5 +292,5 @@ def test_degree_preserving_rewire_uniformity(undirected, edges, num_swaps):
             (counts[state] - expected)**2 / expected for state in states)
 
     torch.manual_seed(123)
-    assert chi_square(num_swaps) < critical_value
+    assert chi_square(num_attempts) < critical_value
     assert chi_square(1) > critical_value
