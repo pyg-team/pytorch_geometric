@@ -57,23 +57,6 @@ runs:
         uv run --no-project python -c "import torch; print('CUDA:', torch.version.cuda)"
       shell: bash
 
-    - name: Install pyg-lib
-      if: ${{ inputs.torch-version == '2.15.0' }}
-      env:
-        CMAKE_BUILD_PARALLEL_LEVEL: '2'
-      run: |
-        # Prefer stable wheels, then nightlies containing both migrations.
-        base="https://data.pyg.org/whl"
-        index="torch-${{ inputs.torch-version }}+${{ inputs.cuda-version }}.html"
-        if ! uv pip install --no-config --no-index "pyg-lib>=0.11.0" -f "$base/$index" &&
-           ! uv pip install --no-config --no-index --prerelease=allow \
-             "pyg-lib>=0.11.0.dev20261215" -f "$base/nightly/$index"; then
-          uv pip install "cmake<4" ninja wheel
-          python -m pip install --no-build-isolation \
-            git+https://github.com/pyg-team/pyg-lib.git@e5a3aedb20c753bc56269860e3a5a6a133c84c5d
-        fi
-      shell: bash
-
     - name: Install faiss-cpu
       if: ${{ inputs.full_install == 'true' && inputs.cuda-version == 'cpu' && runner.os == 'Linux' }}
       run: |
@@ -91,7 +74,11 @@ runs:
       env:
         UV_INDEX_STRATEGY: unsafe-best-match
       run: |
-        if [ ${{ inputs.torch-version }} == '2.12.0' ]; then
+        if [ ${{ inputs.torch-version }} == '2.14.0' ]; then
+          TORCHVISION_VERSION=0.29.0
+        elif [ ${{ inputs.torch-version }} == '2.13.0' ]; then
+          TORCHVISION_VERSION=0.28.0
+        elif [ ${{ inputs.torch-version }} == '2.12.0' ]; then
           TORCHVISION_VERSION=0.27.0
         elif [ ${{ inputs.torch-version }} == '2.11.0' ]; then
           TORCHVISION_VERSION=0.26.0

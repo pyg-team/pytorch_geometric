@@ -53,9 +53,11 @@ jobs:
           python -c "import torch; print('CUDA:', torch.version.cuda)"
         shell: bash
 
-      - name: Check pyg-lib integration
-        if: ${{ matrix.torch-version == '2.15.0' }}
+      - name: Install and check pyg-lib
+        if: ${{ matrix.pyg-lib }}
         run: |
+          uv pip install --no-config --no-index --pre "pyg-lib>=0.11.0.dev20261215" \
+            -f "https://data.pyg.org/whl/nightly/torch-${{ matrix.torch-version }}+${{ matrix.cuda-version }}.html"
           python -c "from torch_geometric.typing import WITH_PYG_LIB; assert WITH_PYG_LIB"
 
       - name: Run tests
