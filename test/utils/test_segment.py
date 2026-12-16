@@ -6,18 +6,18 @@ import torch
 import torch_geometric.typing
 from torch_geometric.index import index2ptr
 from torch_geometric.profile import benchmark
-from torch_geometric.testing import withCUDA, withoutExtensions
+from torch_geometric.testing import withCUDA, withoutExtensions, withPackage
 from torch_geometric.utils import scatter, segment, segment_logsumexp
 
 
 @withCUDA
 @withoutExtensions
-@pytest.mark.parametrize('reduce', ['sum', 'mean', 'min', 'max'])
+@pytest.mark.parametrize('reduce', ['sum', 'mean', 'prod', 'min', 'max'])
 def test_segment(device, without_extensions, reduce):
     src = torch.randn(20, 16, device=device)
     ptr = torch.tensor([0, 0, 5, 10, 15, 20], device=device)
 
-    if (not torch_geometric.typing.WITH_PYG_SEGMENT
+    if (not torch_geometric.typing.WITH_PYG_LIB
             and not torch_geometric.typing.WITH_PT20):
         with pytest.raises(ImportError, match="requires the 'pyg-lib'"):
             segment(src, ptr, reduce=reduce)
@@ -27,14 +27,14 @@ def test_segment(device, without_extensions, reduce):
         expected = getattr(torch, reduce)(src.view(4, 5, -1), dim=1)
         expected = expected[0] if isinstance(expected, tuple) else expected
 
-        assert torch.allclose(out[:1], torch.zeros(1, 16, device=device))
+        identity = 1 if reduce == 'prod' else 0
+        assert (out[:1] == identity).all()
         # Parallel sums and means can round differently near zero.
         torch.testing.assert_close(out[1:], expected, atol=1e-6, rtol=1e-5)
 
 
 @withCUDA
-@pytest.mark.skipif(not torch_geometric.typing.WITH_PYG_SEGMENT,
-                    reason="Requires pyg-lib segment")
+@withPackage('pyg_lib')
 @pytest.mark.parametrize('reduce', ['sum', 'mean', 'min', 'max'])
 def test_pyg_segment(device, reduce):
     src = torch.tensor([[2., 3., 4.], [6., 5., 7.]], device=device,
@@ -51,8 +51,7 @@ def test_pyg_segment(device, reduce):
 
 
 @withCUDA
-@pytest.mark.skipif(not torch_geometric.typing.WITH_PYG_INTEGER_MEAN,
-                    reason="Requires pyg-lib integer segment means")
+@withPackage('pyg_lib')
 def test_pyg_segment_integer_mean(device):
     src = torch.tensor([3, -6, 4], dtype=torch.int32, device=device)
     ptr = torch.tensor([0, 2, 2, 3], device=device)
@@ -95,7 +94,7 @@ if __name__ == '__main__':
     #          implementation is far superior due to multi-threading usage.
     import argparse
 
-    from torch_geometric.typing import WITH_PYG_SEGMENT, pyg_lib
+    from torch_geometric.typing import WITH_PYG_LIB, pyg_lib
 
     parser = argparse.ArgumentParser()
     parser.add_argument('--device', type=str, default='cuda')
@@ -137,7 +136,7 @@ if __name__ == '__main__':
         func_names = ['PyTorch segment_reduce']
         arg_list = [(x, ptr, aggr)]
 
-        if WITH_PYG_SEGMENT:
+        if WITH_PYG_LIB:
             funcs.append(own_segment)
             func_names.append('pyg_lib')
             arg_list.append((x, ptr, aggr))

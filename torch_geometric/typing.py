@@ -1,7 +1,4 @@
-import importlib.util
-import inspect
 import os
-import sys
 import typing
 import warnings
 from typing import Any, Dict, List, Optional, Set, Tuple, TypeAlias, Union
@@ -54,15 +51,6 @@ try:
         raise RuntimeError(f"PyG requires 'pyg-lib>=0.11.0' for extension "
                            f"support (found {pyg_lib.__version__})")
     WITH_PYG_LIB = True
-    WITH_PYG_SCATTER = hasattr(pyg_lib.ops, 'scatter')
-    WITH_PYG_SEGMENT = hasattr(pyg_lib.ops, 'segment_csr')
-    WITH_PYG_INTEGER_MEAN = getattr(pyg_lib.ops, 'WITH_INTEGER_MEAN', False)
-    WITH_PYG_SPMM = hasattr(pyg_lib.ops, 'spmm')
-    WITH_PYG_HGT_SAMPLE = hasattr(pyg_lib.sampler, 'hgt_sample')
-    WITH_PYG_EGO_SAMPLE = hasattr(pyg_lib.sampler, 'ego_k_hop_sample_adj')
-    WITH_PYG_SAMPLE_ADJ = hasattr(pyg_lib.sampler, 'sample_adj')
-    WITH_PYG_WALK_EDGES = hasattr(torch.ops.pyg, 'random_walk_with_edges')
-    WITH_PYG_INDUCED = getattr(pyg_lib.sampler, 'WITH_INDUCED', False)
     WITH_GMM = WITH_PT20 and hasattr(pyg_lib.ops, 'grouped_matmul')
     WITH_SEGMM = hasattr(pyg_lib.ops, 'segment_matmul')
     if (WITH_SEGMM and 'PYTEST_CURRENT_TEST' in os.environ
@@ -89,13 +77,7 @@ try:
     WITH_NEAREST = hasattr(pyg_lib.ops, 'nearest')
     WITH_SOFTMAX = hasattr(pyg_lib.ops, 'softmax_csr')
     WITH_INDEX_SORT = hasattr(pyg_lib.ops, 'index_sort')
-    # Older pyg-lib builds can corrupt memory when coarsening small graphs.
-    WITH_METIS = getattr(getattr(pyg_lib, 'partition', None), 'WITH_METIS',
-                         False)
-    WITH_EDGE_TIME_NEIGHBOR_SAMPLE = ('edge_time' in inspect.signature(
-        pyg_lib.sampler.neighbor_sample).parameters)
-    WITH_WEIGHTED_NEIGHBOR_SAMPLE = ('edge_weight' in inspect.signature(
-        pyg_lib.sampler.neighbor_sample).parameters)
+    WITH_METIS = pyg_lib.partition.WITH_METIS
     try:
         torch.classes.pyg.CPUHashMap  # noqa: B018
         WITH_CPU_HASH_MAP = True
@@ -113,15 +95,6 @@ except Exception as e:
             f"Disabling its usage. Stacktrace: {e}", stacklevel=2)
     pyg_lib = object
     WITH_PYG_LIB = False
-    WITH_PYG_SCATTER = False
-    WITH_PYG_SEGMENT = False
-    WITH_PYG_INTEGER_MEAN = False
-    WITH_PYG_SPMM = False
-    WITH_PYG_HGT_SAMPLE = False
-    WITH_PYG_EGO_SAMPLE = False
-    WITH_PYG_SAMPLE_ADJ = False
-    WITH_PYG_WALK_EDGES = False
-    WITH_PYG_INDUCED = False
     WITH_GMM = False
     WITH_SEGMM = False
     WITH_SAMPLED_OP = False
@@ -135,10 +108,12 @@ except Exception as e:
     WITH_SOFTMAX = False
     WITH_INDEX_SORT = False
     WITH_METIS = False
-    WITH_EDGE_TIME_NEIGHBOR_SAMPLE = False
-    WITH_WEIGHTED_NEIGHBOR_SAMPLE = False
     WITH_CPU_HASH_MAP = False
     WITH_CUDA_HASH_MAP = False
+
+# Retain the flags for callers that check for these sampling features.
+WITH_EDGE_TIME_NEIGHBOR_SAMPLE = WITH_PYG_LIB
+WITH_WEIGHTED_NEIGHBOR_SAMPLE = WITH_PYG_LIB
 
 if WITH_CPU_HASH_MAP:
     CPUHashMap: TypeAlias = torch.classes.pyg.CPUHashMap  # type: ignore[name-defined]  # noqa: E501
@@ -163,20 +138,6 @@ else:
         def get(self, query: Tensor) -> Tensor:
             raise ImportError("'CUDAHashMap' requires 'pyg-lib'")
 
-
-# Retired extensions may still be installed for other libraries. Avoid
-# importing their native modules, even when they are present.
-LEGACY_EXTENSIONS = ('torch_scatter', 'torch_sparse', 'torch_cluster',
-                     'torch_spline_conv')
-for _module in LEGACY_EXTENSIONS:
-    if _module in sys.modules or importlib.util.find_spec(_module) is not None:
-        warnings.warn(
-            f"'{_module.replace('_', '-')}' is no longer required and is "
-            "ignored by PyG. For compiled operators, install "
-            "'pyg-lib>=0.11.0'.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
 
 # Retain the feature flags for callers that check them before using a
 # legacy object. TorchScript still resolves the type stubs in annotations.
@@ -271,19 +232,8 @@ class SparseTensor:
     def requires_grad(self) -> bool:
         raise ImportError("Use a native PyTorch sparse tensor instead")
 
-    def to_torch_sparse_csr_tensor(
-        self,
-        dtype: Optional[torch.dtype] = None,
-    ) -> Tensor:
-        raise ImportError("Use a native PyTorch sparse tensor instead")
-
 
 class torch_sparse:
-    @staticmethod
-    def matmul(src: SparseTensor, other: Tensor,
-               reduce: str = "sum") -> Tensor:
-        raise ImportError("Use a native PyTorch sparse tensor instead")
-
     @staticmethod
     def sum(src: SparseTensor, dim: Optional[int] = None) -> Tensor:
         raise ImportError("Use a native PyTorch sparse tensor instead")

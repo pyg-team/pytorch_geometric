@@ -82,7 +82,7 @@ def scatter(
     if reduce in ['min', 'max', 'amin', 'amax']:
         if (src.is_cuda and src.requires_grad and not is_compiling()
                 and not is_in_onnx_export()):
-            if torch_geometric.typing.WITH_PYG_SCATTER:
+            if torch_geometric.typing.WITH_PYG_LIB:
                 index = broadcast(index.long(), src, dim)
                 if reduce in ['min', 'amin']:
                     return pyg_lib.ops.scatter_min(src, index, dim,
@@ -113,7 +113,7 @@ def scatter(
     # For "mul" reduction, we prefer `scatter_reduce_` on CPU:
     if reduce == 'mul':
         if src.is_cuda and not is_compiling() and not is_in_onnx_export():
-            if torch_geometric.typing.WITH_PYG_SCATTER:
+            if torch_geometric.typing.WITH_PYG_LIB:
                 index = broadcast(index.long(), src, dim)
                 return pyg_lib.ops.scatter_mul(src, index, dim,
                                                dim_size=dim_size)
@@ -143,7 +143,7 @@ def scatter_argmax(
     dim_size: Optional[int] = None,
 ) -> Tensor:
 
-    if (torch_geometric.typing.WITH_PYG_SCATTER and not is_compiling()
+    if (torch_geometric.typing.WITH_PYG_LIB and not is_compiling()
             and not is_in_onnx_export()
             and src.device.type in ['cpu', 'cuda']):
         index = index.long()
@@ -176,7 +176,7 @@ def scatter_argmax(
         res.scatter_reduce_(0, index, src.detach(), reduce="amax",
                             include_self=True)
 
-    out = index.new_full((dim_size, ), fill_value=dim_size - 1)
+    out = index.new_full((dim_size, ), fill_value=src.size(0))
     nonzero = (src == res[index]).nonzero().view(-1)
     out[index[nonzero]] = nonzero
 

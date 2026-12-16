@@ -2,7 +2,6 @@ import pytest
 import torch
 
 from torch_geometric.testing import withPackage
-from torch_geometric.typing import WITH_PYG_WALK_EDGES
 from torch_geometric.utils import (
     dropout_adj,
     dropout_edge,
@@ -103,7 +102,7 @@ def test_dropout_path():
     assert edge_index[:, out[1]].tolist() == out[0].tolist()
 
 
-@pytest.mark.skipif(not WITH_PYG_WALK_EDGES, reason="Requires walk edge IDs")
+@withPackage('pyg_lib')
 def test_dropout_path_parallel_edges():
     # Exactly one walk starts on two parallel edges and ends at a sink.
     torch.manual_seed(0)

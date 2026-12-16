@@ -891,8 +891,21 @@ def test_batched_spmm(without_extensions, device, dtype, reduce, transpose):
 
 
 @withCUDA
-@pytest.mark.skipif(not torch_geometric.typing.WITH_PYG_SPMM,
-                    reason="Requires 'pyg-lib' with SpMM support")
+@withoutExtensions
+def test_batched_spmm_integer_mean(without_extensions, device):
+    adj = EdgeIndex([[0, 0], [0, 1]], sparse_size=(2, 2), sort_order='row',
+                    device=device)
+    x = tensor([[[-100], [-59]], [[100], [59]]], device=device,
+               dtype=torch.int8)
+    out = adj.matmul(x, reduce='mean')
+    torch.testing.assert_close(out, x.new_tensor([[[-79], [0]], [[79], [0]]]))
+
+    out = adj.matmul(x, x.new_tensor([2, -1]), reduce='mean')
+    torch.testing.assert_close(out, x.new_tensor([[[-70], [0]], [[70], [0]]]))
+
+
+@withCUDA
+@withPackage('pyg_lib')
 def test_pyg_spmm_inferred_size(device):
     # The cached CSC pointer omits a trailing isolated source node.
     adj = EdgeIndex([[0, 1], [1, 0]], sort_order='row', device=device)
@@ -907,8 +920,7 @@ def test_pyg_spmm_inferred_size(device):
 
 
 @withCUDA
-@pytest.mark.skipif(not torch_geometric.typing.WITH_PYG_SPMM,
-                    reason="Requires 'pyg-lib' with SpMM support")
+@withPackage('pyg_lib')
 @pytest.mark.parametrize('reduce', ReduceType.__args__)
 @pytest.mark.parametrize('transpose', TRANSPOSE)
 @pytest.mark.parametrize('is_undirected', IS_UNDIRECTED)

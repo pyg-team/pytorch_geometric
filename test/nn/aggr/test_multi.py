@@ -39,7 +39,7 @@ def test_multi_aggr(multi_aggr_tuple):
     out = aggr(x, index)
     assert out.size() == (4, expand * x.size(1))
 
-    if (not torch_geometric.typing.WITH_PYG_SEGMENT
+    if (not torch_geometric.typing.WITH_PYG_LIB
             and not torch_geometric.typing.WITH_PT20):
         with pytest.raises(ImportError, match="requires the 'pyg-lib'"):
             aggr(x, ptr=ptr)

@@ -5,11 +5,10 @@ from torch_geometric import EdgeIndex
 from torch_geometric.data import Data
 from torch_geometric.loader import ShaDowKHopSampler
 from torch_geometric.transforms import ToSparseTensor
-from torch_geometric.typing import WITH_PYG_EGO_SAMPLE
+from torch_geometric.typing import WITH_PYG_LIB
 from torch_geometric.utils import to_torch_csr_tensor
 
-pytestmark = pytest.mark.skipif(not WITH_PYG_EGO_SAMPLE,
-                                reason="Requires 'pyg-lib'")
+pytestmark = pytest.mark.skipif(not WITH_PYG_LIB, reason="Requires 'pyg-lib'")
 
 
 def test_shadow_k_hop_sampler():

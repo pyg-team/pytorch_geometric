@@ -103,8 +103,6 @@ class Node2Vec(torch.nn.Module):
         batch = batch.repeat(self.walks_per_node)
         rw = self.random_walk_fn(self.rowptr, self.col, batch.long(),
                                  self.walk_length, self.p, self.q)
-        if not isinstance(rw, Tensor):
-            rw = rw[0]
 
         walks = []
         num_walks_per_rw = 1 + self.walk_length + 1 - self.context_size

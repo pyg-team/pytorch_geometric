@@ -6,7 +6,7 @@ from torch_geometric.profile import benchmark
 from torch_geometric.utils import softmax
 
 CALCULATION_VIA_PTR_AVAILABLE = (torch_geometric.typing.WITH_SOFTMAX
-                                 or torch_geometric.typing.WITH_PYG_SEGMENT)
+                                 or torch_geometric.typing.WITH_PYG_LIB)
 
 
 def test_softmax():

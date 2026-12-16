@@ -20,12 +20,7 @@ from torch_geometric.testing import (
     withCUDA,
     withPackage,
 )
-from torch_geometric.typing import (
-    WITH_EDGE_TIME_NEIGHBOR_SAMPLE,
-    WITH_PYG_INDUCED,
-    WITH_WEIGHTED_NEIGHBOR_SAMPLE,
-    TensorFrame,
-)
+from torch_geometric.typing import TensorFrame
 from torch_geometric.utils import (
     is_undirected,
     sort_edge_index,
@@ -41,14 +36,7 @@ DTYPES = [
 SUBGRAPH_TYPES = [
     pytest.param(SubgraphType.directional, id='directional'),
     pytest.param(SubgraphType.bidirectional, id='bidirectional'),
-    pytest.param(
-        SubgraphType.induced,
-        id='induced',
-        marks=pytest.mark.skipif(
-            not WITH_PYG_INDUCED,
-            reason="Induced sampling requires 'pyg-lib>=0.11.0'",
-        ),
-    ),
+    pytest.param(SubgraphType.induced, id='induced'),
 ]
 
 FILTER_PER_WORKERS = [
@@ -305,7 +293,7 @@ def test_hetero_neighbor_loader_basic(subgraph_type, dtype):
         assert not batch.has_isolated_nodes()
 
 
-@pytest.mark.skipif(not WITH_PYG_INDUCED, reason="Requires induced sampling")
+@onlyNeighborSampler
 def test_induced_neighbor_loader():
     # Sampling one hop from node 0 finds 1 -> 0. The induced subgraph
     # also contains 0 -> 1, but excludes 2 -> 1.
@@ -790,10 +778,7 @@ def test_neighbor_loader_mapping():
         )
 
 
-@pytest.mark.skipif(
-    not WITH_WEIGHTED_NEIGHBOR_SAMPLE,
-    reason="'pyg-lib' does not support weighted neighbor sampling",
-)
+@onlyNeighborSampler
 def test_weighted_homo_neighbor_loader():
     edge_index = torch.tensor([
         [1, 3, 0, 4],
@@ -820,10 +805,7 @@ def test_weighted_homo_neighbor_loader():
     assert batch.n_id[batch.edge_index].tolist() == [[3, 4], [2, 3]]
 
 
-@pytest.mark.skipif(
-    not WITH_WEIGHTED_NEIGHBOR_SAMPLE,
-    reason="'pyg-lib' does not support weighted neighbor sampling",
-)
+@onlyNeighborSampler
 def test_weighted_hetero_neighbor_loader():
     edge_index = torch.tensor([
         [1, 3, 0, 4],
@@ -854,10 +836,7 @@ def test_weighted_hetero_neighbor_loader():
     assert global_edge_index.tolist() == [[3, 4], [2, 3]]
 
 
-@pytest.mark.skipif(
-    not WITH_EDGE_TIME_NEIGHBOR_SAMPLE,
-    reason="'pyg-lib' does not support weighted neighbor sampling",
-)
+@onlyNeighborSampler
 def test_edge_level_temporal_homo_neighbor_loader():
     edge_index = torch.tensor([
         [0, 1, 1, 2, 2, 3, 3, 4],
@@ -881,10 +860,7 @@ def test_edge_level_temporal_homo_neighbor_loader():
             assert batch.edge_time.max() <= 4
 
 
-@pytest.mark.skipif(
-    not WITH_EDGE_TIME_NEIGHBOR_SAMPLE,
-    reason="'pyg-lib' does not support weighted neighbor sampling",
-)
+@onlyNeighborSampler
 def test_edge_level_temporal_hetero_neighbor_loader():
     edge_index = torch.tensor([
         [0, 1, 1, 2, 2, 3, 3, 4],

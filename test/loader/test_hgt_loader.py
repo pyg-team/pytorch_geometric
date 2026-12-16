@@ -5,11 +5,11 @@ from torch_geometric.data import HeteroData
 from torch_geometric.loader import HGTLoader
 from torch_geometric.nn import GraphConv, to_hetero
 from torch_geometric.testing import get_random_edge_index
-from torch_geometric.typing import WITH_PYG_HGT_SAMPLE
+from torch_geometric.typing import WITH_PYG_LIB
 from torch_geometric.utils import k_hop_subgraph
 
 pytestmark = pytest.mark.skipif(
-    not WITH_PYG_HGT_SAMPLE,
+    not WITH_PYG_LIB,
     reason="HGT sampling requires 'pyg-lib>=0.11.0'",
 )
 

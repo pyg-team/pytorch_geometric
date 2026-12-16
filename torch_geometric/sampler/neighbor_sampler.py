@@ -311,16 +311,6 @@ class NeighborSampler(BaseSampler):
                 self.row_dict = remap_keys(row_dict, self.to_rel_type)
                 self.colptr_dict = remap_keys(colptr_dict, self.to_rel_type)
 
-        if (self.edge_time is not None
-                and not torch_geometric.typing.WITH_EDGE_TIME_NEIGHBOR_SAMPLE):
-            raise ImportError("Edge-level temporal sampling requires a "
-                              "more recent 'pyg-lib' installation")
-
-        if (self.edge_weight is not None
-                and not torch_geometric.typing.WITH_WEIGHTED_NEIGHBOR_SAMPLE):
-            raise ImportError("Weighted neighbor sampling requires "
-                              "'pyg-lib>=0.11.0'")
-
         self.num_neighbors = num_neighbors
         self.replace = replace
         self.subgraph_type = SubgraphType(subgraph_type)
@@ -429,9 +419,6 @@ class NeighborSampler(BaseSampler):
             raise ValueError("'disjoint' sampling not supported for neighbor "
                              "sampling with `subgraph_type='induced'`")
 
-        if not directed and not torch_geometric.typing.WITH_PYG_INDUCED:
-            raise ImportError("Induced neighbor sampling requires "
-                              "'pyg-lib>=0.11.0'")
         if not torch_geometric.typing.WITH_PYG_LIB:
             raise ImportError(
                 f"'{self.__class__.__name__}' requires 'pyg-lib>=0.11.0'")
@@ -442,7 +429,7 @@ class NeighborSampler(BaseSampler):
             dtype = colptrs[0].dtype if len(colptrs) > 0 else torch.int64
             seed = {k: v.to(dtype) for k, v in seed.items()}
 
-            args = (
+            out = torch.ops.pyg.hetero_neighbor_sample(
                 self.node_types,
                 self.edge_types,
                 self.colptr_dict,
@@ -450,37 +437,48 @@ class NeighborSampler(BaseSampler):
                 seed,
                 self.num_neighbors.get_mapped_values(self.edge_types),
                 self.node_time,
+                self.edge_time,
+                seed_time,
+                self.edge_weight,
+                csc=True,
+                replace=self.replace,
+                directed=directed,
+                disjoint=self.disjoint,
+                temporal_strategy=self.temporal_strategy,
+                return_edge_id=True,
             )
-            if torch_geometric.typing.WITH_EDGE_TIME_NEIGHBOR_SAMPLE:
-                args += (self.edge_time, )
-            args += (seed_time, )
-            if torch_geometric.typing.WITH_WEIGHTED_NEIGHBOR_SAMPLE:
-                args += (self.edge_weight, )
-            args += (
-                True,  # csc
-                self.replace,
-                directed,
-                self.disjoint,
-                self.temporal_strategy,
-                # TODO (matthias) `return_edge_id` if edge features present
-                True,  # return_edge_id
+        else:  # Homogeneous sampling:
+            out = torch.ops.pyg.neighbor_sample(
+                self.colptr,
+                self.row,
+                seed.to(self.colptr.dtype),
+                self.num_neighbors.get_mapped_values(),
+                self.node_time,
+                self.edge_time,
+                seed_time,
+                self.edge_weight,
+                csc=True,
+                replace=self.replace,
+                directed=directed,
+                disjoint=self.disjoint,
+                temporal_strategy=self.temporal_strategy,
+                return_edge_id=True,
             )
 
-            out = torch.ops.pyg.hetero_neighbor_sample(*args)
-            row, col, node, edge, batch = out[:4] + (None, )
-
-            # Only directed edges are grouped by hop for trim_to_layer.
+        row, col, node, edge, num_sampled_nodes, num_sampled_edges = out
+        # Only directed edges are grouped by hop for trim_to_layer.
+        if not directed:
             num_sampled_nodes = num_sampled_edges = None
-            if directed and len(out) >= 6:
-                num_sampled_nodes, num_sampled_edges = out[4:6]
 
+        if self.sample_direction == 'backward':
+            row, col = col, row
+
+        batch = None
+        if isinstance(seed, dict):
             if self.disjoint:
                 node = {k: v.t().contiguous() for k, v in node.items()}
                 batch = {k: v[0] for k, v in node.items()}
                 node = {k: v[1] for k, v in node.items()}
-
-            if self.sample_direction == 'backward':
-                row, col = col, row
 
             row = remap_keys(row, self.to_edge_type)
             col = remap_keys(col, self.to_edge_type)
@@ -512,53 +510,18 @@ class NeighborSampler(BaseSampler):
                 num_sampled_edges=num_sampled_edges,
             )
 
-        else:  # Homogeneous sampling:
-            args = (
-                self.colptr,
-                self.row,
-                # TODO (matthias) `seed` should inherit dtype from `colptr`
-                seed.to(self.colptr.dtype),
-                self.num_neighbors.get_mapped_values(),
-                self.node_time,
-            )
-            if torch_geometric.typing.WITH_EDGE_TIME_NEIGHBOR_SAMPLE:
-                args += (self.edge_time, )
-            args += (seed_time, )
-            if torch_geometric.typing.WITH_WEIGHTED_NEIGHBOR_SAMPLE:
-                args += (self.edge_weight, )
-            args += (
-                True,  # csc
-                self.replace,
-                directed,
-                self.disjoint,
-                self.temporal_strategy,
-                # TODO (matthias) `return_edge_id` if edge features present
-                True,  # return_edge_id
-            )
+        if self.disjoint:
+            batch, node = node.t().contiguous()
 
-            out = torch.ops.pyg.neighbor_sample(*args)
-            row, col, node, edge, batch = out[:4] + (None, )
-
-            # Only directed edges are grouped by hop for trim_to_layer.
-            num_sampled_nodes = num_sampled_edges = None
-            if directed and len(out) >= 6:
-                num_sampled_nodes, num_sampled_edges = out[4:6]
-
-            if self.disjoint:
-                batch, node = node.t().contiguous()
-
-            if self.sample_direction == 'backward':
-                row, col = col, row
-
-            return SamplerOutput(
-                node=node,
-                row=row,
-                col=col,
-                edge=edge,
-                batch=batch,
-                num_sampled_nodes=num_sampled_nodes,
-                num_sampled_edges=num_sampled_edges,
-            )
+        return SamplerOutput(
+            node=node,
+            row=row,
+            col=col,
+            edge=edge,
+            batch=batch,
+            num_sampled_nodes=num_sampled_nodes,
+            num_sampled_edges=num_sampled_edges,
+        )
 
 
 class BidirectionalNeighborSampler(NeighborSampler):

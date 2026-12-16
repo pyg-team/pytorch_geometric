@@ -5,8 +5,8 @@ from torch import Tensor
 
 import torch_geometric.typing
 from torch_geometric import EdgeIndex
-from torch_geometric.typing import Adj, SparseTensor, torch_sparse
-from torch_geometric.utils import is_torch_sparse_tensor, scatter
+from torch_geometric.typing import Adj
+from torch_geometric.utils import degree, is_torch_sparse_tensor, scatter
 
 
 def spmm(
@@ -17,11 +17,8 @@ def spmm(
     r"""Matrix product of sparse matrix with dense matrix.
 
     Args:
-        src (torch.Tensor or torch_sparse.SparseTensor or EdgeIndex):
-            The input sparse matrix which can be a
-            :pyg:`PyG` :class:`torch_sparse.SparseTensor`,
-            a :pytorch:`PyTorch` :class:`torch.sparse.Tensor` or
-            a :pyg:`PyG` :class:`EdgeIndex`.
+        src (torch.Tensor or EdgeIndex): A sparse PyTorch tensor or a
+            :class:`~torch_geometric.EdgeIndex`.
         other (torch.Tensor): The input dense matrix.
         reduce (str, optional): The reduce operation to use
             (:obj:`"sum"`, :obj:`"mean"`, :obj:`"min"`, :obj:`"max"`).
@@ -37,20 +34,11 @@ def spmm(
     if not torch.jit.is_scripting() and isinstance(src, EdgeIndex):
         return src.matmul(other=other, reduce=reduce)  # type: ignore
 
-    if isinstance(src, SparseTensor):
-        if src.nnz() == 0:
-            return other.new_zeros(src.size(0), other.size(1))
-
-        if (torch_geometric.typing.WITH_PT20 and other.dim() == 2
-                and not src.is_cuda() and not src.requires_grad()):
-            # Use optimized PyTorch `torch.sparse.mm` path:
-            csr = src.to_torch_sparse_csr_tensor().to(other.dtype)
-            return torch.sparse.mm(csr, other, reduce)
-        return torch_sparse.matmul(src, other, reduce)
-
+    if not isinstance(src, Tensor):
+        raise ValueError("'src' must be a PyTorch tensor")
     if not is_torch_sparse_tensor(src):
-        raise ValueError("'src' must be a 'torch_sparse.SparseTensor' or a "
-                         "'torch.sparse.Tensor'")
+        raise ValueError(
+            "'src' must be a sparse PyTorch tensor or 'EdgeIndex'")
 
     # `torch.sparse.mm` only supports reductions on CPU for PyTorch>=2.0.
     # This will currently throw on error for CUDA tensors.
@@ -61,7 +49,21 @@ def spmm(
                                       f"supported for 'torch.sparse.Tensor' "
                                       f"on device '{src.device}'")
 
-        # Always convert COO to CSR for more efficient processing:
+        # Converting uncoalesced COO to CSR sums parallel edges. Count each
+        # edge separately for mean, min and max reductions.
+        if src.layout == torch.sparse_coo and not src.is_coalesced():
+            if reduce == 'sum':
+                return torch.sparse.mm(src, other)
+            row = src._indices()[0]
+            if reduce == 'mean':
+                deg = degree(row, src.size(0), dtype=torch.long)
+                return torch.sparse.mm(src, other) / deg.clamp_(min=1)[:, None]
+            out = other.index_select(0, src._indices()[1])
+            out = out * src._values().view(-1, 1)
+            return scatter(out, row, dim=0, dim_size=src.size(0),
+                           reduce=reduce)
+
+        # Convert coalesced COO to CSR for more efficient processing:
         if src.layout == torch.sparse_coo:
             warnings.warn(
                 f"Converting sparse tensor to CSR format for more "

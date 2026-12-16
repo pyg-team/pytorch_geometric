@@ -173,15 +173,16 @@ def has_package(package: str) -> bool:
 
     req = Requirement(package)
     name = req.name.replace('-', '_')
-    if name in torch_geometric.typing.LEGACY_EXTENSIONS:
+    if name in ('torch_scatter', 'torch_sparse', 'torch_cluster',
+                'torch_spline_conv'):
         return False
     if name == 'pyg_lib' and not torch_geometric.typing.WITH_PYG_LIB:
         return False
-    if find_spec(req.name) is None:
+    if find_spec(name) is None:
         return False
 
     try:
-        module = import_module(req.name)
+        module = import_module(name)
         if not hasattr(module, '__version__'):
             return True
 
@@ -254,17 +255,8 @@ def withMETIS(func: Callable) -> Callable:
     r"""A decorator to only test in case a valid METIS method is available."""
     import pytest
 
-    with_metis = False
-    rowptr = torch.tensor([0, 2, 4, 6])
-    col = torch.tensor([1, 2, 0, 2, 1, 0])
-    if WITH_METIS:
-        try:
-            torch.ops.pyg.metis(rowptr, col, 2, None, None, True)
-            with_metis = True
-        except (AttributeError, RuntimeError):
-            pass
     return pytest.mark.skipif(
-        not with_metis,
+        not WITH_METIS,
         reason="METIS not enabled",
     )(func)
 

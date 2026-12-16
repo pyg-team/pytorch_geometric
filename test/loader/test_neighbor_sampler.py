@@ -5,11 +5,10 @@ import torch
 from torch_geometric import EdgeIndex
 from torch_geometric.loader import NeighborSampler
 from torch_geometric.nn.conv import GATConv, SAGEConv
-from torch_geometric.typing import WITH_PYG_SAMPLE_ADJ
+from torch_geometric.typing import WITH_PYG_LIB
 from torch_geometric.utils import erdos_renyi_graph, to_torch_csr_tensor
 
-pytestmark = pytest.mark.skipif(not WITH_PYG_SAMPLE_ADJ,
-                                reason="Requires 'pyg-lib'")
+pytestmark = pytest.mark.skipif(not WITH_PYG_LIB, reason="Requires 'pyg-lib'")
 
 
 def test_neighbor_sampler_basic():

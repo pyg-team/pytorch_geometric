@@ -3,9 +3,13 @@ from itertools import product
 import pytest
 import torch
 
-import torch_geometric.typing
 from torch_geometric.profile import benchmark
-from torch_geometric.testing import withCUDA, withDevice
+from torch_geometric.testing import (
+    withCUDA,
+    withDevice,
+    withoutExtensions,
+    withPackage,
+)
 from torch_geometric.utils import group_argsort, group_cat, scatter
 from torch_geometric.utils._scatter import scatter_argmax
 
@@ -100,18 +104,17 @@ def test_group_argsort(num_groups, descending, device):
 
 
 @withCUDA
-def test_scatter_argmax(device, monkeypatch):
+@withoutExtensions
+def test_scatter_argmax(device, without_extensions):
     src = torch.arange(5, device=device)
     index = torch.tensor([2, 2, 0, 0, 3], device=device)
 
-    monkeypatch.setattr(torch_geometric.typing, 'WITH_PYG_SCATTER', False)
-    argmax = scatter_argmax(src, index, dim_size=6)
-    assert argmax.tolist() == [3, 5, 1, 4, 5, 5]
+    argmax = scatter_argmax(src, index, dim_size=4)
+    assert argmax.tolist() == [3, 5, 1, 4]
 
 
 @withCUDA
-@pytest.mark.skipif(not torch_geometric.typing.WITH_PYG_SCATTER,
-                    reason="Requires pyg-lib scatter")
+@withPackage('pyg_lib')
 def test_pyg_scatter(device):
     src = torch.tensor([[2., 3., 4.], [6., 5., 7.]], device=device,
                        requires_grad=True)
@@ -174,7 +177,7 @@ if __name__ == '__main__':
     #   * Prefer `pyg_lib` implementation with gradients
     import argparse
 
-    from torch_geometric.typing import WITH_PYG_SCATTER, pyg_lib
+    from torch_geometric.typing import WITH_PYG_LIB, pyg_lib
 
     parser = argparse.ArgumentParser()
     parser.add_argument('--device', type=str, default='cuda')
@@ -228,7 +231,7 @@ if __name__ == '__main__':
             funcs.append(pytorch_index_add)
             func_names.append('PyTorch index_add')
 
-        if WITH_PYG_SCATTER:
+        if WITH_PYG_LIB:
             funcs.append(own_scatter)
             func_names.append('pyg_lib')
 

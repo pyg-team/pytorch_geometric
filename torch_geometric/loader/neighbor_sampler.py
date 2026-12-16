@@ -5,7 +5,7 @@ from torch import Tensor
 
 from torch_geometric import EdgeIndex as PyGEdgeIndex
 from torch_geometric.index import index2ptr, ptr2index
-from torch_geometric.typing import WITH_PYG_SAMPLE_ADJ, pyg_lib
+from torch_geometric.typing import WITH_PYG_LIB, pyg_lib
 from torch_geometric.utils import sort_edge_index
 from torch_geometric.utils.num_nodes import maybe_num_nodes
 
@@ -110,7 +110,7 @@ class NeighborSampler(torch.utils.data.DataLoader):
                  num_nodes: Optional[int] = None, return_e_id: bool = True,
                  transform: Callable = None, **kwargs):
 
-        if not WITH_PYG_SAMPLE_ADJ:
+        if not WITH_PYG_LIB:
             raise ImportError(
                 f"'{self.__class__.__name__}' requires 'pyg-lib>=0.11.0'")
 

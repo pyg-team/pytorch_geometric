@@ -48,8 +48,9 @@ def test_rooted_rw_subgraph_requires_pyg_lib():
 
 
 @withPackage('pyg_lib')
-def test_rooted_rw_subgraph():
-    edge_index = torch.tensor([[0, 1, 1, 2], [1, 0, 2, 1]])
+@pytest.mark.parametrize('dtype', [torch.int32, torch.int64])
+def test_rooted_rw_subgraph(dtype):
+    edge_index = torch.tensor([[0, 1, 1, 2], [1, 0, 2, 1]], dtype=dtype)
     data = Data(edge_index=edge_index, num_nodes=3)
 
     transform = RootedRWSubgraph(walk_length=1)
@@ -60,6 +61,8 @@ def test_rooted_rw_subgraph():
 
     assert out.n_sub_batch.tolist() == [0, 0, 1, 1, 2, 2]
     assert out.sub_edge_index.size() == (2, 6)
+    assert out.sub_edge_index.dtype == dtype
+    assert torch.equal(out.n_id[out.sub_edge_index], edge_index[:, out.e_id])
 
     out = out.map_data()
     assert len(out) == 3

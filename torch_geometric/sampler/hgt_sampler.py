@@ -13,7 +13,7 @@ from torch_geometric.sampler import (
 )
 from torch_geometric.sampler.utils import remap_keys, to_hetero_csc
 from torch_geometric.typing import (
-    WITH_PYG_HGT_SAMPLE,
+    WITH_PYG_LIB,
     EdgeType,
     NodeType,
     OptTensor,
@@ -32,7 +32,7 @@ class HGTSampler(BaseSampler):
         is_sorted: bool = False,
         share_memory: bool = False,
     ):
-        if not WITH_PYG_HGT_SAMPLE:
+        if not WITH_PYG_LIB:
             raise ImportError(
                 f"'{self.__class__.__name__}' requires 'pyg-lib>=0.11.0'")
 

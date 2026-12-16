@@ -43,8 +43,9 @@ def test_ignored_extensions(tmp_path, version):
 
     # Importing an installed but ABI-incompatible extension could crash the
     # interpreter. Simulate packages that fail if PyG tries to import them.
-    for name in ('torch_scatter', 'torch_sparse', 'torch_cluster',
-                 'torch_spline_conv'):
+    legacy = ('torch_scatter', 'torch_sparse', 'torch_cluster',
+              'torch_spline_conv')
+    for name in legacy:
         (tmp_path / f'{name}.py').write_text("raise SystemExit(1)")
     (tmp_path / 'pyg_lib.py').write_text(f"__version__ = {version!r}")
     subprocess.run([
@@ -59,11 +60,10 @@ with warnings.catch_warnings(record=True) as caught:
 assert not typing.WITH_PYG_LIB and not has_package('pyg_lib')
 assert any('pyg-lib>=0.11.0' in str(w.message) and
            sys.argv[2] in str(w.message) for w in caught)
-for module in typing.LEGACY_EXTENSIONS:
+for module in sys.argv[3:]:
     assert module not in sys.modules
     assert not has_package(module)
-    assert any(module.replace('_', '-') in str(w.message) and
-               'ignored by PyG' in str(w.message) for w in caught)
+    assert not any(module.replace('_', '-') in str(w.message) for w in caught)
 """,
-        str(tmp_path), version
+        str(tmp_path), version, *legacy
     ], check=True)

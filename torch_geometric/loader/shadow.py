@@ -7,7 +7,7 @@ from torch import Tensor
 from torch_geometric import EdgeIndex
 from torch_geometric.data import Batch, Data
 from torch_geometric.index import index2ptr, ptr2index
-from torch_geometric.typing import WITH_PYG_EGO_SAMPLE, pyg_lib
+from torch_geometric.typing import WITH_PYG_LIB, pyg_lib
 from torch_geometric.utils import sort_edge_index
 
 
@@ -45,7 +45,7 @@ class ShaDowKHopSampler(torch.utils.data.DataLoader):
                  node_idx: Optional[Tensor] = None, replace: bool = False,
                  **kwargs):
 
-        if not WITH_PYG_EGO_SAMPLE:
+        if not WITH_PYG_LIB:
             raise ImportError(
                 f"'{self.__class__.__name__}' requires 'pyg-lib>=0.11.0'")
 

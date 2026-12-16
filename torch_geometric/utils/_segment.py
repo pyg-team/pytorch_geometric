@@ -18,28 +18,21 @@ def segment(src: Tensor, ptr: Tensor, reduce: str = 'sum') -> Tensor:
             refers to the boundaries of segments such that :obj:`ptr[0] = 0`
             and :obj:`ptr[-1] = src.size(0)`.
         reduce (str, optional): The reduce operation (:obj:`"sum"`,
-            :obj:`"mean"`, :obj:`"min"` or :obj:`"max"`).
+            :obj:`"mean"`, :obj:`"prod"`, :obj:`"min"` or :obj:`"max"`).
             (default: :obj:`"sum"`)
     """
-    if is_compiling() or is_in_onnx_export():
+    if is_compiling() or is_in_onnx_export() or reduce == 'prod':
         return _torch_segment(src, ptr, reduce)
 
     if (ptr.dim() == 1 and torch_geometric.typing.WITH_PT20 and src.is_cuda
             and reduce == 'mean' and src.is_floating_point()):
         return _torch_segment(src, ptr, reduce)
 
-    if (torch_geometric.typing.WITH_PYG_SEGMENT
+    if (torch_geometric.typing.WITH_PYG_LIB
             and src.device.type in ['cpu', 'cuda']):
-        ptr = ptr.long()
-        if reduce in ['sum', 'add']:
-            return pyg_lib.ops.segment_sum_csr(src, ptr)
-        if reduce == 'mean' and (torch_geometric.typing.WITH_PYG_INTEGER_MEAN
-                                 or src.is_floating_point()):
-            return pyg_lib.ops.segment_mean_csr(src, ptr)
-        if reduce in ['min', 'amin']:
-            return pyg_lib.ops.segment_min_csr(src, ptr)[0]
-        if reduce in ['max', 'amax']:
-            return pyg_lib.ops.segment_max_csr(src, ptr)[0]
+        if reduce == 'amin' or reduce == 'amax':
+            reduce = reduce[1:]
+        return pyg_lib.ops.segment_csr(src, ptr.long(), reduce=reduce)
 
     return _torch_segment(src, ptr, reduce)
 

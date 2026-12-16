@@ -654,11 +654,6 @@ def test_neighbor_sampler_backwards_not_supported(input_type, hetero):
 def test_neighbor_sampler_missing_backend(monkeypatch):
     data = Data(edge_index=torch.tensor([[0], [1]]), num_nodes=2)
     inputs = NodeSamplerInput(input_id=None, node=torch.tensor([1]))
-    monkeypatch.setattr(torch_geometric.typing, 'WITH_PYG_INDUCED', False)
-    sampler = NeighborSampler(data, [-1], subgraph_type='induced')
-    with pytest.raises(ImportError, match='pyg-lib>=0.11.0'):
-        sampler.sample_from_nodes(inputs)
-
     monkeypatch.setattr(torch_geometric.typing, 'WITH_PYG_LIB', False)
     sampler = NeighborSampler(data, [-1])
     with pytest.raises(ImportError, match="requires 'pyg-lib>=0.11.0'"):
@@ -666,7 +661,7 @@ def test_neighbor_sampler_missing_backend(monkeypatch):
 
 
 def test_hgt_sampler_missing_backend(monkeypatch):
-    monkeypatch.setattr(
-        'torch_geometric.sampler.hgt_sampler.WITH_PYG_HGT_SAMPLE', False)
+    monkeypatch.setattr('torch_geometric.sampler.hgt_sampler.WITH_PYG_LIB',
+                        False)
     with pytest.raises(ImportError, match='pyg-lib>=0.11.0'):
         HGTSampler(HeteroData(), num_samples=[1])

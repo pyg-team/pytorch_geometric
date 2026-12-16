@@ -8,7 +8,6 @@ from torch_geometric.testing import (
     withDevice,
     withPackage,
 )
-from torch_geometric.typing import WITH_PYG_WALK_EDGES
 
 
 @withDevice
@@ -41,7 +40,7 @@ def test_node2vec(device, p, q):
         assert float(jit.loss(pos_rw.to(device), neg_rw.to(device))) >= 0
 
 
-@pytest.mark.skipif(not WITH_PYG_WALK_EDGES, reason="Requires biased walks")
+@withPackage('pyg_lib')
 def test_node2vec_biased():
     edge_index = torch.tensor([[0, 1, 1, 2], [1, 0, 2, 1]], dtype=torch.int32)
     model = Node2Vec(edge_index, embedding_dim=4, walk_length=3,

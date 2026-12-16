@@ -25,7 +25,7 @@ from torch import Tensor
 import torch_geometric.typing
 from torch_geometric import Index, is_compiling
 from torch_geometric.index import index2ptr, ptr2index
-from torch_geometric.typing import INDEX_DTYPES
+from torch_geometric.typing import INDEX_DTYPES, pyg_lib
 
 aten = torch.ops.aten
 
@@ -1779,7 +1779,7 @@ def _pyg_spmm(
     # pyg-lib rebuild the pointer with the full dense dimension then.
     if colptr is not None and colptr.numel() != other.size(-2) + 1:
         colptr = None
-    return torch.ops.pyg.spmm(
+    return pyg_lib.ops.spmm(
         rowptr.long(),
         col.long(),
         value,
@@ -1788,7 +1788,7 @@ def _pyg_spmm(
         row.long(),
         colptr.long() if colptr is not None else None,
         perm.long() if perm is not None else None,
-    )[0]
+    )
 
 
 class _TorchSPMM(torch.autograd.Function):
@@ -1897,7 +1897,18 @@ def _scatter_spmm(
         index = input._data[1]
         dim_size = input.get_sparse_size(1)
 
+    # pyg-lib accumulates integer means in int64 and truncates towards zero.
+    dtype = other.dtype if value is None else torch.result_type(other, value)
+    int_mean = reduce == 'mean' and not (dtype.is_floating_point
+                                         or dtype.is_complex)
+    if int_mean:
+        other_j = other_j.long()
     other_j = other_j * value.view(-1, 1) if value is not None else other_j
+    if int_mean:
+        out = scatter(other_j, index.long(), -2, dim_size, reduce='sum')
+        count = input.get_indptr().diff().clamp_min_(1).view(-1, 1)
+        return out.div_(count, rounding_mode='trunc').to(dtype)
+
     return scatter(other_j, index.long(), -2, dim_size=dim_size, reduce=reduce)
 
 
@@ -1922,7 +1933,7 @@ def _spmm(
         raise ValueError(f"'matmul(..., transpose=True)' requires "
                          f"'{cls_name}' to be sorted by columns")
 
-    use_pyg = (torch_geometric.typing.WITH_PYG_SPMM and not is_compiling()
+    use_pyg = (torch_geometric.typing.WITH_PYG_LIB and not is_compiling()
                and other.device.type in ('cpu', 'cuda'))
 
     if use_pyg and other.is_cuda:
