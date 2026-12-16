@@ -5,7 +5,7 @@ from torch import Tensor
 
 from torch_geometric import EdgeIndex
 from torch_geometric.index import ptr2index
-from torch_geometric.utils import is_torch_sparse_tensor
+from torch_geometric.utils import is_torch_sparse_tensor, to_edge_index
 from torch_geometric.typing import SparseTensor
 
 
@@ -38,26 +38,27 @@ def {{collect_name}}(
 {%- endif %}
             adj_t = edge_index
             if adj_t.layout == torch.sparse_coo:
-                edge_index_i = adj_t.indices()[0]
-                edge_index_j = adj_t.indices()[1]
+                indices, _value = to_edge_index(adj_t)
+                edge_index_i = indices[0]
+                edge_index_j = indices[1]
                 ptr = None
             elif adj_t.layout == torch.sparse_csr:
                 ptr = adj_t.crow_indices()
                 edge_index_j = adj_t.col_indices()
                 edge_index_i = ptr2index(ptr, output_size=edge_index_j.numel())
+                _value = adj_t.values()
             else:
                 raise ValueError(f"Received invalid layout '{adj_t.layout}'")
 
 {%- if 'edge_weight' in collect_param_dict %}
             if edge_weight is None:
-                edge_weight = adj_t.values()
+                edge_weight = _value
 {%- elif 'edge_attr' in collect_param_dict %}
             if edge_attr is None:
-                _value = adj_t.values()
                 edge_attr = None if _value.dim() == 1 else _value
 {%- elif 'edge_type' in collect_param_dict %}
             if edge_type is None:
-                edge_type = adj_t.values()
+                edge_type = _value
 {%- endif %}
 
         else:

@@ -1,3 +1,4 @@
+import pytest
 import torch
 from torch.nn import Linear
 
@@ -15,8 +16,7 @@ from torch_geometric.profile.utils import (
     byte_to_megabyte,
     medibyte_to_megabyte,
 )
-from torch_geometric.testing import onlyCUDA, onlyXPU, withPackage
-from torch_geometric.typing import SparseTensor
+from torch_geometric.testing import onlyCUDA, onlyXPU
 
 
 def test_count_parameters():
@@ -36,15 +36,23 @@ def test_get_data_size():
     assert data_size == 10 * 128 * 4
 
 
-@withPackage('torch_sparse')
-def test_get_data_size_with_sparse_tensor():
-    x = torch.randn(10, 128)
-    row, col = torch.randint(0, 10, (2, 100), dtype=torch.long)
-    adj_t = SparseTensor(row=row, col=col, value=None, sparse_sizes=(10, 10))
-    data = Data(x=x, y=x, adj_t=adj_t)
+@pytest.mark.parametrize('layout,num_indices', [
+    (torch.sparse_coo, 6),
+    (torch.sparse_csr, 6),
+    (torch.sparse_csc, 7),
+])
+def test_get_data_size_with_sparse_tensor(layout, num_indices):
+    x = torch.randn(3, 4)
+    adj = torch.tensor([[0., 1., 0.], [2., 0., 3.]]).to_sparse(layout=layout)
+    data = Data(x=x, y=x, adj_t=adj, edge_weight=adj.values())
 
-    data_size = get_data_size(data)
-    assert data_size == 10 * 128 * 4 + 11 * 8 + 100 * 8
+    # Count the shared features and sparse values only once.
+    assert get_data_size(data) == x.nbytes + num_indices * 8 + 3 * 4
+
+
+def test_get_data_size_with_parallel_edges():
+    adj = torch.sparse_coo_tensor([[0, 0], [1, 1]], [2., 3.], (2, 2))
+    assert get_data_size(Data(adj_t=adj)) == 4 * 8 + 2 * 4
 
 
 def test_get_cpu_memory_from_gc():

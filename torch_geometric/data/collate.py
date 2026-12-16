@@ -20,13 +20,8 @@ from torch_geometric import EdgeIndex, Index
 from torch_geometric.data.data import BaseData
 from torch_geometric.data.storage import BaseStorage, NodeStorage
 from torch_geometric.edge_index import SortOrder
-from torch_geometric.typing import (
-    SparseTensor,
-    TensorFrame,
-    torch_frame,
-    torch_sparse,
-)
-from torch_geometric.utils import cumsum, is_sparse, is_torch_sparse_tensor
+from torch_geometric.typing import TensorFrame, torch_frame
+from torch_geometric.utils import cumsum, is_sparse
 from torch_geometric.utils.sparse import cat
 
 T = TypeVar('T')
@@ -225,17 +220,14 @@ def _collate(
         return value, slices, None
 
     elif is_sparse(elem) and increment:
-        # Concatenate a list of `SparseTensor` along the `cat_dim`.
+        # Concatenate sparse tensors along `cat_dim`.
         # NOTE: `cat_dim` may return a tuple to allow for diagonal stacking.
         key = str(key)
         cat_dim = data_list[0].__cat_dim__(key, elem, stores[0])
         cat_dims = (cat_dim, ) if isinstance(cat_dim, int) else cat_dim
         repeats = [[value.size(dim) for dim in cat_dims] for value in values]
         slices = cumsum(torch.tensor(repeats))
-        if is_torch_sparse_tensor(elem):
-            value = cat(values, dim=cat_dim)
-        else:
-            value = torch_sparse.cat(values, dim=cat_dim)
+        value = cat(values, dim=cat_dim)
         return value, slices, None
 
     elif isinstance(elem, (int, float)):
@@ -259,7 +251,7 @@ def _collate(
         return value_dict, slice_dict, inc_dict
 
     elif (isinstance(elem, Sequence) and not isinstance(elem, str)
-          and len(elem) > 0 and isinstance(elem[0], (Tensor, SparseTensor))):
+          and len(elem) > 0 and isinstance(elem[0], Tensor)):
         # Recursively collate elements of lists.
         value_list, slice_list, inc_list = [], [], []
         for i in range(len(elem)):

@@ -6,11 +6,8 @@ from torch import Tensor
 from torch_geometric.data import Data, HeteroData
 from torch_geometric.data.datapipes import functional_transform
 from torch_geometric.transforms import BaseTransform
-from torch_geometric.utils import (
-    sort_edge_index,
-    to_torch_coo_tensor,
-    to_torch_csr_tensor,
-)
+from torch_geometric.utils import sort_edge_index
+from torch_geometric.utils.sparse import _to_sparse_adj
 
 
 @functional_transform('to_sparse_tensor')
@@ -38,14 +35,15 @@ class ToSparseTensor(BaseTransform):
         fill_cache (bool, optional): Retained for compatibility and ignored.
         layout (torch.layout, optional): Specifies the layout of the returned
             sparse tensor. Defaults to :obj:`torch.sparse_csr`.
-            Multidimensional edge features always use :obj:`torch.sparse_coo`.
+            Parallel edges and multidimensional edge features use
+            :obj:`torch.sparse_coo`.
     """
     def __init__(
         self,
         attr: Optional[str] = 'edge_weight',
         remove_edge_index: bool = True,
         fill_cache: bool = True,
-        layout: Optional[int] = None,
+        layout: Optional[torch.layout] = None,
     ) -> None:
         if layout not in {None, torch.sparse_coo, torch.sparse_csr}:
             raise ValueError(f"Unexpected sparse tensor layout "
@@ -83,28 +81,17 @@ class ToSparseTensor(BaseTransform):
             for key, value in zip(keys, values):
                 store[key] = value
 
-            layout = self.layout
-            size = store.size()[::-1]
+            layout = self.layout or torch.sparse_csr
+            num_src, num_dst = store.size()
+            assert num_src is not None and num_dst is not None
             edge_weight: Optional[Tensor] = None
             if self.attr is not None and self.attr in store:
                 edge_weight = store[self.attr]
+                if edge_weight.dim() > 1:
+                    layout = torch.sparse_coo
 
-            if ((edge_weight is not None and edge_weight.dim() > 1)
-                    or layout == torch.sparse_coo):
-                assert size[0] is not None and size[1] is not None
-                store.adj_t = to_torch_coo_tensor(
-                    store.edge_index.flip([0]),
-                    edge_attr=edge_weight,
-                    size=size,
-                )
-
-            else:
-                assert size[0] is not None and size[1] is not None
-                store.adj_t = to_torch_csr_tensor(
-                    store.edge_index.flip([0]),
-                    edge_attr=edge_weight,
-                    size=size,
-                )
+            store.adj_t = _to_sparse_adj(store.edge_index.flip(0), edge_weight,
+                                         (num_dst, num_src), layout)
 
             if self.remove_edge_index:
                 del store['edge_index']

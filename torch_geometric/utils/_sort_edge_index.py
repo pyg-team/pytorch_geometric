@@ -71,8 +71,8 @@ def sort_edge_index(  # noqa: F811
         edge_index (torch.Tensor): The edge indices.
         edge_attr (torch.Tensor or List[torch.Tensor], optional): Edge weights
             or multi-dimensional edge features.
-            If given as a list, will re-shuffle and remove duplicates for all
-            its entries. (default: :obj:`None`)
+            If given as a list, all entries are reordered together.
+            (default: :obj:`None`)
         num_nodes (int, optional): The number of nodes, *i.e.*
             :obj:`max_val + 1` of :attr:`edge_index`. (default: :obj:`None`)
         sort_by_row (bool, optional): If set to :obj:`False`, will sort
@@ -112,8 +112,8 @@ def sort_edge_index(  # noqa: F811
             edge_index[1 - int(sort_by_row)],
         ])
     else:
-        idx = edge_index[1 - int(sort_by_row)] * num_nodes
-        idx += edge_index[int(sort_by_row)]
+        idx = (edge_index[1 - int(sort_by_row)].long() * num_nodes +
+               edge_index[int(sort_by_row)])
         _, perm = index_sort(idx, max_value=num_nodes * num_nodes)
 
     if isinstance(edge_index, Tensor):

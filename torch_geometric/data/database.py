@@ -451,16 +451,17 @@ class SQLiteDatabase(Database):
     def _serialize(self, row: Any) -> List[Any]:
         # Serializes the given input data according to `schema`:
         # * {int, float, str}: Use as they are.
-        # * torch.Tensor: Convert into the raw byte string
+        # * Strided tensor: Convert into the raw byte string
         # * object: Dump via pickle
-        # If we find a `torch.Tensor` that is not registered as such in
+        # If we find a strided tensor that is not registered as such in
         # `schema`, we modify the schema in-place for improved efficiency.
         out: List[Any] = []
         row_dict = self._to_dict(row)
         for key, schema in self.schema.items():
             col = row_dict[key]
 
-            if isinstance(col, Tensor) and not isinstance(schema, TensorInfo):
+            if (isinstance(col, Tensor) and col.layout == torch.strided
+                    and not isinstance(schema, TensorInfo)):
                 self.schema[key] = schema = TensorInfo(
                     col.dtype,
                     is_index=isinstance(col, Index),

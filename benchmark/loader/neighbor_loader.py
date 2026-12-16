@@ -28,7 +28,8 @@ def run(args: argparse.ArgumentParser):
             neighbor_sizes = (args.hetero_neighbor_sizes
                               if args.hetero_neighbor_sizes else None)
         else:
-            dataset = PygNodePropPredDataset(f'ogbn-{dataset_name}', root)
+            dataset = PygNodePropPredDataset(f'ogbn-{dataset_name}', root,
+                                             transform=transform)
             split_idx = dataset.get_idx_split()
             train_idx = split_idx['train']
             eval_idx = None

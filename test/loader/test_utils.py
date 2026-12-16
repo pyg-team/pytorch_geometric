@@ -114,3 +114,20 @@ def test_sparse_neighbor_loader_parallel_edges():
     assert batch.e_id.sort().values.tolist() == [0, 2]
     assert torch.equal(batch.adj_t._values(), adj_t._values()[batch.e_id])
     assert torch.equal(batch.edge_attr, data.edge_attr[batch.e_id])
+
+
+@onlyNeighborSampler
+@pytest.mark.parametrize('layout', ['csr', 'csc'])
+def test_sparse_neighbor_loader_cached_adjacency(layout):
+    data = Data(
+        edge_index=torch.tensor([[1, 0, 0], [2, 2, 1]]),
+        edge_attr=torch.tensor([12., 2., 1.]),
+        num_nodes=3,
+    )
+    getattr(data, layout)(store=True)
+    loader = NeighborLoader(data, [-1], input_nodes=torch.tensor([1, 2]),
+                            batch_size=2)
+    batch = next(iter(loader))
+    assert torch.equal(batch.n_id[batch.edge_index],
+                       data.edge_index[:, batch.e_id])
+    assert torch.equal(batch.edge_attr, data.edge_attr[batch.e_id])

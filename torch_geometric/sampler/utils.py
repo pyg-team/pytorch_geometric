@@ -57,7 +57,9 @@ def to_csc(
     # `perm` vector that denotes the permutation of edges.
     perm: Optional[Tensor] = None
 
-    if 'adj_t' in data or 'adj' in data:
+    # A cached CSR or CSC can use a different order than edge_index, which
+    # defines the edge IDs used to select features and sampling weights.
+    if 'edge_index' not in data and ('adj_t' in data or 'adj' in data):
         # CSR of the transposed adjacency is already in sampling order.
         adj_t = data.adj_t if 'adj_t' in data else data.adj.transpose(0, 1)
         if to_transpose:

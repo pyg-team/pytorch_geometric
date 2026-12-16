@@ -26,7 +26,8 @@ from torch_geometric.typing import (
     OptTensor,
     TensorFrame,
 )
-from torch_geometric.utils import lexsort, to_torch_sparse_tensor
+from torch_geometric.utils import lexsort
+from torch_geometric.utils.sparse import _to_sparse_adj
 
 
 def index_select(
@@ -138,24 +139,15 @@ def filter_edge_store_(store: EdgeStorage, out_store: EdgeStorage, row: Tensor,
                 size = size[::-1]
                 coords = coords.flip(0)
 
-            edge_attr = None
-            if index is not None:
+            if index is None:
+                edge_attr = value.new_ones(row.numel(), layout=torch.strided)
+            else:
                 values = (value._values() if value.layout == torch.sparse_coo
                           and not value.is_coalesced() else value.values())
                 edge_attr = index_select(values, index.to(value.device))
 
-            # Sampling with replacement can produce duplicates. Only COO
-            # can keep them separate without violating sparse invariants.
-            if ((row[1:] == row[:-1]) & (col[1:] == col[:-1])).any():
-                if edge_attr is None:
-                    edge_attr = torch.ones(row.numel(), dtype=value.dtype,
-                                           device=value.device)
-                out_store[key] = torch.sparse_coo_tensor(
-                    coords, edge_attr, size + edge_attr.shape[1:])
-            else:
-                out_store[key] = to_torch_sparse_tensor(
-                    coords, edge_attr, size, is_coalesced=True,
-                    layout=value.layout)
+            out_store[key] = _to_sparse_adj(coords, edge_attr, size,
+                                            value.layout)
             if key == 'adj_t' and 'adj' in store:
                 out_store.adj = out_store.adj_t.transpose(0, 1)
 

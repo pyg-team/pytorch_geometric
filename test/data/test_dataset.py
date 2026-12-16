@@ -8,7 +8,7 @@ from torch_geometric.data import Data, HeteroData, InMemoryDataset
 from torch_geometric.datasets import KarateClub
 from torch_geometric.testing import withPackage
 from torch_geometric.transforms import BaseTransform
-from torch_geometric.typing import SparseTensor
+from torch_geometric.utils import to_torch_coo_tensor, to_torch_csr_tensor
 
 
 class MyTestDataset(InMemoryDataset):
@@ -243,22 +243,18 @@ def test_to_datapipe():
     assert torch.equal(dataset[1].edge_index, list(dp)[1].edge_index)
 
 
-@withPackage('torch_sparse')
 def test_in_memory_sparse_tensor_dataset():
     x = torch.randn(11, 16)
-    adj = SparseTensor(
-        row=torch.tensor([4, 1, 3, 2, 2, 3]),
-        col=torch.tensor([1, 3, 2, 3, 3, 2]),
-        sparse_sizes=(11, 11),
-    )
+    edge_index = torch.tensor([[4, 1, 3, 2, 2, 3], [1, 3, 2, 3, 3, 2]])
+    adj = to_torch_csr_tensor(edge_index, size=11)
     data = Data(x=x, adj=adj)
 
     dataset = MyTestDataset([data, data])
     assert len(dataset) == 2
     assert torch.allclose(dataset[0].x, x)
-    assert dataset[0].adj.sparse_sizes() == (11, 11)
+    torch.testing.assert_close(dataset[0].adj, adj)
     assert torch.allclose(dataset[1].x, x)
-    assert dataset[1].adj.sparse_sizes() == (11, 11)
+    torch.testing.assert_close(dataset[1].adj, adj)
 
 
 def test_collate_with_new_dimension():
@@ -406,16 +402,15 @@ def test_lists_of_tensors_in_memory_dataset():
     assert dataset[3].xs[1].size() == (16, 4)
 
 
-@withPackage('torch_sparse')
 def test_lists_of_sparse_tensors():
     e1 = torch.tensor([[4, 1, 3, 2, 2, 3], [1, 3, 2, 3, 3, 2]])
     e2 = torch.tensor([[0, 1, 4, 7, 2, 9], [7, 2, 2, 1, 4, 7]])
     e3 = torch.tensor([[3, 5, 1, 2, 3, 3], [5, 0, 2, 1, 3, 7]])
     e4 = torch.tensor([[0, 1, 9, 2, 0, 3], [1, 1, 2, 1, 3, 2]])
-    adj1 = SparseTensor.from_edge_index(e1, sparse_sizes=(11, 11))
-    adj2 = SparseTensor.from_edge_index(e2, sparse_sizes=(22, 22))
-    adj3 = SparseTensor.from_edge_index(e3, sparse_sizes=(12, 12))
-    adj4 = SparseTensor.from_edge_index(e4, sparse_sizes=(15, 15))
+    adj1 = to_torch_coo_tensor(e1, size=11)
+    adj2 = to_torch_csr_tensor(e2, size=22)
+    adj3 = to_torch_coo_tensor(e3, size=12)
+    adj4 = to_torch_csr_tensor(e4, size=15)
 
     d1 = Data(adj_test=[adj1, adj2])
     d2 = Data(adj_test=[adj3, adj4])
@@ -423,10 +418,8 @@ def test_lists_of_sparse_tensors():
     data_list = [d1, d2]
     dataset = MyTestDataset(data_list)
     assert len(dataset) == 2
-    assert dataset[0].adj_test[0].sparse_sizes() == (11, 11)
-    assert dataset[0].adj_test[1].sparse_sizes() == (22, 22)
-    assert dataset[1].adj_test[0].sparse_sizes() == (12, 12)
-    assert dataset[1].adj_test[1].sparse_sizes() == (15, 15)
+    torch.testing.assert_close(dataset[0].adj_test, [adj1, adj2])
+    torch.testing.assert_close(dataset[1].adj_test, [adj3, adj4])
 
 
 def test_file_names_as_property_and_method():

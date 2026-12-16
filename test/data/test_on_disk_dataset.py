@@ -3,8 +3,9 @@ from typing import Any, Dict
 
 import torch
 
-from torch_geometric.data import Data, OnDiskDataset
+from torch_geometric.data import Data, InMemoryDataset, OnDiskDataset
 from torch_geometric.testing import withPackage
+from torch_geometric.transforms import ToSparseTensor
 
 
 @withPackage('sqlite3')
@@ -51,6 +52,23 @@ def test_pickle(tmp_path):
     assert out.num_nodes == data_list[0].num_nodes
 
     dataset.close()
+
+
+@withPackage('sqlite3')
+def test_sparse_adjacency(tmp_path):
+    data = Data(edge_index=torch.tensor([[0, 1], [1, 0]]),
+                edge_weight=torch.tensor([2., 3.]), num_nodes=2)
+    graphs = [
+        ToSparseTensor()(data),
+        ToSparseTensor(layout=torch.sparse_coo)(data),
+    ]
+    dataset = InMemoryDataset()
+    dataset.data, dataset.slices = dataset.collate(graphs)
+
+    on_disk = dataset.to_on_disk_dataset(tmp_path, log=False)
+    for i, graph in enumerate(graphs):
+        torch.testing.assert_close(on_disk[i].adj_t, graph.adj_t)
+    on_disk.close()
 
 
 @withPackage('sqlite3')

@@ -12,7 +12,6 @@ import torch
 from torch import Tensor
 
 from torch_geometric.data.data import BaseData
-from torch_geometric.typing import SparseTensor
 
 
 def count_parameters(model: torch.nn.Module) -> int:
@@ -50,12 +49,18 @@ def get_data_size(data: BaseData) -> int:
 
     def _get_size(obj: Any) -> int:
         if isinstance(obj, Tensor):
+            if obj.layout == torch.sparse_coo:
+                return _get_size((obj._indices(), obj._values()))
+            if obj.layout == torch.sparse_csr:
+                return _get_size(
+                    (obj.crow_indices(), obj.col_indices(), obj.values()))
+            if obj.layout == torch.sparse_csc:
+                return _get_size(
+                    (obj.ccol_indices(), obj.row_indices(), obj.values()))
             if obj.data_ptr() in data_ptrs:
                 return 0
             data_ptrs.add(obj.data_ptr())
             return obj.numel() * obj.element_size()
-        elif isinstance(obj, SparseTensor):
-            return _get_size(obj.csr())
         elif isinstance(obj, Sequence) and not isinstance(obj, str):
             return sum([_get_size(x) for x in obj])
         elif isinstance(obj, Mapping):

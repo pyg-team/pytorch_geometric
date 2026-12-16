@@ -222,7 +222,7 @@ class InMemoryDataset(Dataset):
                 schema[key] = value.__class__
             elif isinstance(value, Tensor) and value.dim() == 0:
                 schema[key] = dict(dtype=value.dtype, size=(-1, ))
-            elif isinstance(value, Tensor):
+            elif isinstance(value, Tensor) and value.layout == torch.strided:
                 size = list(value.size())
                 size[ref_data.__cat_dim__(key, value)] = -1
                 schema[key] = dict(dtype=value.dtype, size=tuple(size))
