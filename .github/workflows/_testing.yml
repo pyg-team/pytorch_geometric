@@ -30,6 +30,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           torch-version: ${{ matrix.torch-version }}
           cuda-version: ${{ matrix.cuda-version }}
+          pyg-lib: ${{ matrix.pyg-lib }}
 
       - name: Install graphviz
         if: ${{ runner.os == 'Linux' && matrix.full_test == '1' }}
@@ -53,11 +54,9 @@ jobs:
           python -c "import torch; print('CUDA:', torch.version.cuda)"
         shell: bash
 
-      - name: Install and check pyg-lib
+      - name: Check pyg-lib
         if: ${{ matrix.pyg-lib }}
         run: |
-          uv pip install --no-config --no-index --pre "pyg-lib>=0.11.0.dev20261215" \
-            -f "https://data.pyg.org/whl/nightly/torch-${{ matrix.torch-version }}+${{ matrix.cuda-version }}.html"
           python -c "from torch_geometric.typing import WITH_PYG_LIB; assert WITH_PYG_LIB"
 
       - name: Run tests

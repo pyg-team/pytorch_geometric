@@ -26,4 +26,4 @@ RUN sudo apt update && apt install -y intel-oneapi-ccl-devel=2021.12.0-309 pytho
 RUN echo "source /opt/intel/oneapi/setvars.sh --force" >> /root/.bashrc
 
 # Install base PyG. The optional pyg-lib kernels target CPU and CUDA.
-RUN pip install ninja wheel ogb torch_geometric
+RUN pip install ogb torch_geometric

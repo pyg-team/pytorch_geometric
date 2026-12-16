@@ -10,6 +10,9 @@ inputs:
   cuda-version:
     required: false
     default: cpu
+  pyg-lib:
+    required: false
+    default: false
   full_install:
     required: false
     default: true
@@ -57,10 +60,17 @@ runs:
         uv run --no-project python -c "import torch; print('CUDA:', torch.version.cuda)"
       shell: bash
 
+    - name: Install pyg-lib
+      if: ${{ inputs.pyg-lib == 'true' }}
+      run: |
+        uv pip install --no-config --no-index --pre "pyg-lib>=0.11.0.dev20261215" \
+          -f "https://data.pyg.org/whl/nightly/torch-${{ inputs.torch-version }}+${{ inputs.cuda-version }}.html"
+      shell: bash
+
     - name: Install faiss-cpu
       if: ${{ inputs.full_install == 'true' && inputs.cuda-version == 'cpu' && runner.os == 'Linux' }}
       run: |
-        uv pip install "faiss-cpu==1.7.2; python_version < '3.11'" "faiss-cpu==1.7.4; python_version == '3.11'"
+        uv pip install faiss-cpu==1.7.4
       shell: bash
 
     - name: Install faiss-gpu
