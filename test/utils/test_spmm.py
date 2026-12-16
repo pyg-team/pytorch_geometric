@@ -82,6 +82,8 @@ def test_spmm_layout(device, layout, reduce):
         spmm(src, other, reduce=reduce)
 
 
+@pytest.mark.skipif(not hasattr(torch.jit, 'script'),
+                    reason='Needs TorchScript')
 @pytest.mark.parametrize('reduce', ['sum', 'mean'])
 def test_spmm_jit(reduce):
     @torch.jit.script

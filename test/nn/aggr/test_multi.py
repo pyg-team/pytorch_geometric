@@ -46,5 +46,6 @@ def test_multi_aggr(multi_aggr_tuple):
     else:
         assert torch.allclose(out, aggr(x, ptr=ptr))
 
-    jit = torch.jit.script(aggr)
-    assert torch.allclose(out, jit(x, index))
+    if hasattr(torch.jit, 'script'):
+        jit = torch.jit.script(aggr)
+        assert torch.allclose(out, jit(x, index))

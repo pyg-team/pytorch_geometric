@@ -40,8 +40,10 @@ def test_scatter(reduce, dim, device):
 
     out = scatter(src, index, dim=dim, reduce=reduce)
     torch.testing.assert_close(out, expected)
-    jit = torch.jit.script(scatter)
-    torch.testing.assert_close(jit(src, index, dim=dim, reduce=reduce), out)
+    if hasattr(torch.jit, 'script'):
+        jit = torch.jit.script(scatter)
+        torch.testing.assert_close(jit(src, index, dim=dim, reduce=reduce),
+                                   out)
 
 
 @withDevice

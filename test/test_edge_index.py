@@ -1328,6 +1328,8 @@ def test_data_loader(dtype, num_workers, pin_memory):
             assert adj._data.is_shared() != (num_workers == 0) or pin_memory
 
 
+@pytest.mark.skipif(not hasattr(torch.jit, 'script'),
+                    reason='Needs TorchScript')
 def test_torch_script():
     class Model(torch.nn.Module):
         def forward(self, x: Tensor, edge_index: EdgeIndex) -> Tensor:
