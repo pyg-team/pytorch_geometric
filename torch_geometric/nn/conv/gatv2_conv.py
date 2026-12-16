@@ -263,7 +263,7 @@ class GATv2Conv(MessagePassing):
         Args:
             x (torch.Tensor or (torch.Tensor, torch.Tensor)): The input node
                 features.
-            edge_index (torch.Tensor or SparseTensor): The edge indices.
+            edge_index (torch.Tensor): The edge indices.
             edge_attr (torch.Tensor, optional): The edge features.
                 (default: :obj:`None`)
             return_attention_weights (bool, optional):

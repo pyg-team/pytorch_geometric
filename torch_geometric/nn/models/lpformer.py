@@ -10,7 +10,7 @@ from torch.nn import Parameter
 from ...nn.conv import MessagePassing
 from ...nn.dense.linear import Linear
 from ...nn.inits import glorot, zeros
-from ...typing import Adj, OptTensor, Tuple
+from ...typing import OptTensor, Tuple
 from ...utils import get_ppr, is_sparse, scatter, softmax
 from .basic_gnn import GCN
 
@@ -143,7 +143,7 @@ class LPFormer(nn.Module):
         self,
         batch: Tensor,
         x: Tensor,
-        edge_index: Adj,
+        edge_index: Tensor,
         ppr_matrix: Tensor,
     ) -> Tensor:
         r"""Forward Pass of LPFormer.
@@ -154,8 +154,8 @@ class LPFormer(nn.Module):
             batch (Tensor): The batch vector.
                 Denotes which node pairs to predict.
             x (Tensor): Input node features
-            edge_index (torch.Tensor, SparseTensor): The edge indices.
-                Either in COO or SparseTensor format
+            edge_index (torch.Tensor): The edge indices or sparse adjacency
+                matrix.
             ppr_matrix (Tensor): PPR matrix
         """
         batch = batch.to(x.device)
@@ -164,17 +164,13 @@ class LPFormer(nn.Module):
         x_i, x_j = X_node[batch[0]], X_node[batch[1]]
         elementwise_edge_feats = self.elementwise_lin(x_i * x_j)
 
-        # Ensure in sparse format
-        # Need as native torch.sparse for later computations
-        # (necessary operations are not supported by PyG SparseTensor)
-        if not edge_index.is_sparse:
+        if is_sparse(edge_index):
+            edge_index = edge_index.to_sparse_coo()
+        else:
             num_nodes = ppr_matrix.size(1)
             vals = torch.ones(len(edge_index[0]), device=edge_index.device)
             edge_index = torch.sparse_coo_tensor(edge_index, vals,
                                                  [num_nodes, num_nodes])
-        # Checks if SparseTensor, if so the convert
-        if is_sparse(edge_index) and not edge_index.is_sparse:
-            edge_index = edge_index.to_torch_sparse_coo_tensor()
 
         # Ensure {0, 1}
         edge_index = edge_index.coalesce().bool().int()
@@ -187,12 +183,12 @@ class LPFormer(nn.Module):
         logits = self.score_func(combined_feats)
         return logits
 
-    def propagate(self, x: Tensor, adj: Adj) -> Tensor:
+    def propagate(self, x: Tensor, adj: Tensor) -> Tensor:
         """Propagate via GNN.
 
         Args:
             x (Tensor): Node features
-            adj (torch.Tensor, SparseTensor): Adjacency matrix
+            adj (torch.Tensor): Adjacency matrix
         """
         x = F.dropout(x, p=self.gnn_drop, training=self.training)
         X_node = self.gnn(x, adj)
@@ -293,7 +289,7 @@ class LPFormer(nn.Module):
         Args:
             batch (Tensor): The batch vector.
                 Denotes which node pairs to predict.
-            adj (SparseTensor): Adjacency matrix
+            adj (torch.Tensor): Adjacency matrix
             ppr_matrix (Tensor): PPR matrix
         """
         src_adj = torch.index_select(adj, 0, batch[0])
@@ -371,7 +367,7 @@ class LPFormer(nn.Module):
         Args:
             batch (Tensor): The batch vector.
                 Denotes which node pairs to predict.
-            pair_diff_adj (SparseTensor): Combination of rows in
+            pair_diff_adj (torch.Tensor): Combination of rows in
                 adjacency for src and tgt nodes (e.g., X1 + X2)
             ppr_matrix (Tensor): PPR matrix
         """

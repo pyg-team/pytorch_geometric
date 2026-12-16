@@ -53,7 +53,7 @@ class LabelPropagation(MessagePassing):
         Args:
             y (torch.Tensor): The ground-truth label information
                 :math:`\mathbf{Y}`.
-            edge_index (torch.Tensor or SparseTensor): The edge connectivity.
+            edge_index (torch.Tensor): The edge connectivity.
             mask (torch.Tensor, optional): A mask or index tensor denoting
                 which nodes are used for label propagation.
                 (default: :obj:`None`)

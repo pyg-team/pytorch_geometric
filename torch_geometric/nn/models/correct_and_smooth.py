@@ -89,7 +89,7 @@ class CorrectAndSmooth(torch.nn.Module):
                 :math:`\mathbf{Y}` of training nodes.
             mask (torch.Tensor): A mask or index tensor denoting which nodes
                 were used for training.
-            edge_index (torch.Tensor or SparseTensor): The edge connectivity.
+            edge_index (torch.Tensor): The edge connectivity.
             edge_weight (torch.Tensor, optional): The edge weights.
                 (default: :obj:`None`)
         """
@@ -134,7 +134,7 @@ class CorrectAndSmooth(torch.nn.Module):
                 :math:`\mathbf{Y}` of training nodes.
             mask (torch.Tensor): A mask or index tensor denoting which nodes
                 were used for training.
-            edge_index (torch.Tensor or SparseTensor): The edge connectivity.
+            edge_index (torch.Tensor): The edge connectivity.
             edge_weight (torch.Tensor, optional): The edge weights.
                 (default: :obj:`None`)
         """

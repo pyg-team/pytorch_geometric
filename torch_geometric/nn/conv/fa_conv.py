@@ -160,7 +160,7 @@ class FAConv(MessagePassing):
         Args:
             x (torch.Tensor): The node features.
             x_0 (torch.Tensor): The initial input node features.
-            edge_index (torch.Tensor or SparseTensor): The edge indices.
+            edge_index (torch.Tensor): The edge indices.
             edge_weight (torch.Tensor, optional): The edge weights.
                 (default: :obj:`None`)
             return_attention_weights (bool, optional):

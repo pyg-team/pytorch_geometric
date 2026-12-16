@@ -1,12 +1,12 @@
 import torch
 from torch import Tensor
 
-from torch_geometric.typing import Adj, SparseTensor
 from torch_geometric.utils import coalesce, degree
 from torch_geometric.utils._to_dense_adj import to_dense_adj
+from torch_geometric.utils.sparse import is_torch_sparse_tensor, to_edge_index
 
 
-def assortativity(edge_index: Adj) -> float:
+def assortativity(edge_index: Tensor) -> float:
     r"""The degree assortativity coefficient from the
     `"Mixing patterns in networks"
     <https://arxiv.org/abs/cond-mat/0209450>`_ paper.
@@ -15,7 +15,8 @@ def assortativity(edge_index: Adj) -> float:
     It is computed from Pearson correlation coefficient of the node degrees.
 
     Args:
-        edge_index (Tensor or SparseTensor): The graph connectivity.
+        edge_index (Tensor): Edge indices or a sparse adjacency matrix with
+            source nodes as rows and destination nodes as columns.
 
     Returns:
         The value of the degree assortativity coefficient for the input
@@ -27,12 +28,9 @@ def assortativity(edge_index: Adj) -> float:
         >>> assortativity(edge_index)
         -0.666667640209198
     """
-    if isinstance(edge_index, SparseTensor):
-        adj: SparseTensor = edge_index
-        row, col, _ = adj.coo()
-    else:
-        assert isinstance(edge_index, Tensor)
-        row, col = edge_index
+    if is_torch_sparse_tensor(edge_index):
+        edge_index, _ = to_edge_index(edge_index)
+    row, col = edge_index
 
     device = row.device
     out_deg = degree(row, dtype=torch.long)

@@ -266,7 +266,7 @@ class DNAConv(MessagePassing):
         Args:
             x (torch.Tensor): The input node features of shape
                 :obj:`[num_nodes, num_layers, channels]`.
-            edge_index (torch.Tensor or SparseTensor): The edge indices.
+            edge_index (torch.Tensor): The edge indices.
             edge_weight (torch.Tensor, optional): The edge weights.
                 (default: :obj:`None`)
         """

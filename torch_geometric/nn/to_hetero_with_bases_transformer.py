@@ -9,7 +9,8 @@ from torch.nn import Module, Parameter
 from torch_geometric.nn.conv import MessagePassing
 from torch_geometric.nn.dense import Linear
 from torch_geometric.nn.fx import Transformer
-from torch_geometric.typing import EdgeType, Metadata, NodeType, SparseTensor
+from torch_geometric.typing import EdgeType, Metadata, NodeType
+from torch_geometric.utils import is_torch_sparse_tensor, to_edge_index
 from torch_geometric.utils.hetero import get_unused_node_types
 
 try:
@@ -409,7 +410,7 @@ class LinearAlign(torch.nn.Module):
 
 
 def get_node_offset_dict(
-    input_dict: Dict[NodeType, Union[Tensor, SparseTensor]],
+    input_dict: Dict[NodeType, Tensor],
     type2id: Dict[NodeType, int],
 ) -> Dict[NodeType, int]:
     cumsum = 0
@@ -420,21 +421,25 @@ def get_node_offset_dict(
     return out
 
 
+def _num_edges(value: Tensor) -> int:
+    if is_torch_sparse_tensor(value):
+        return value._nnz()
+    if value.dim() == 1:  # edge_weight
+        return value.size(0)
+    if value.dtype == torch.long and value.size(0) == 2:  # edge_index
+        return value.size(-1)
+    return value.size(-2)  # edge_attr
+
+
 def get_edge_offset_dict(
-    input_dict: Dict[EdgeType, Union[Tensor, SparseTensor]],
+    input_dict: Dict[EdgeType, Tensor],
     type2id: Dict[EdgeType, int],
 ) -> Dict[EdgeType, int]:
     cumsum = 0
     out: Dict[EdgeType, int] = {}
     for key in type2id.keys():
         out[key] = cumsum
-        value = input_dict[key]
-        if isinstance(value, SparseTensor):
-            cumsum += value.nnz()
-        elif value.dtype == torch.long and value.size(0) == 2:
-            cumsum += value.size(-1)
-        else:
-            cumsum += value.size(-2)
+        cumsum += _num_edges(input_dict[key])
     return out
 
 
@@ -445,22 +450,16 @@ def get_edge_offset_dict(
 
 
 def get_edge_type(
-    input_dict: Dict[EdgeType, Union[Tensor, SparseTensor]],
+    input_dict: Dict[EdgeType, Tensor],
     type2id: Dict[EdgeType, int],
 ) -> Tensor:
 
-    inputs = [input_dict[key] for key in type2id.keys()]
     outs = []
-
-    for i, value in enumerate(inputs):
-        if value.size(0) == 2 and value.dtype == torch.long:  # edge_index
-            out = value.new_full((value.size(-1), ), i, dtype=torch.long)
-        elif isinstance(value, SparseTensor):
-            out = torch.full((value.nnz(), ), i, dtype=torch.long,
-                             device=value.device())
-        else:
-            out = value.new_full((value.size(-2), ), i, dtype=torch.long)
-        outs.append(out)
+    for key, i in type2id.items():
+        value = input_dict[key]
+        outs.append(
+            torch.full((_num_edges(value), ), i, dtype=torch.long,
+                       device=value.device))
 
     return outs[0] if len(outs) == 1 else torch.cat(outs, dim=0)
 
@@ -479,19 +478,22 @@ def group_node_placeholder(input_dict: Dict[NodeType, Tensor],
 
 
 def group_edge_placeholder(
-    input_dict: Dict[EdgeType, Union[Tensor, SparseTensor]],
+    input_dict: Dict[EdgeType, Tensor],
     type2id: Dict[EdgeType, int],
     offset_dict: Dict[NodeType, int] = None,
-) -> Union[Tensor, SparseTensor]:
+) -> Tensor:
 
     inputs = [input_dict[key] for key in type2id.keys()]
 
     if len(inputs) == 1:
         return inputs[0]
+    if inputs[0].dim() == 1:  # edge_weight
+        return torch.cat(inputs, dim=0)
 
-    # In case of grouping a graph connectivity tensor `edge_index` or `adj_t`,
-    # we need to increment its indices:
-    elif inputs[0].size(0) == 2 and inputs[0].dtype == torch.long:
+    # Group adj_t as edge_index to preserve the order of edges and their
+    # associated edge types and features across relations.
+    is_index = inputs[0].size(0) == 2 and inputs[0].dtype == torch.long
+    if is_index or is_torch_sparse_tensor(inputs[0]):
         if offset_dict is None:
             raise AttributeError(
                 "Can not infer node-level offsets. Please ensure that there "
@@ -500,36 +502,23 @@ def group_edge_placeholder(
 
         outputs = []
         for value, (src_type, _, dst_type) in zip(inputs, type2id):
-            value = value.clone()
+            if is_torch_sparse_tensor(value):
+                index, weight = to_edge_index(value)
+                if (value.requires_grad or weight.dim() != 1
+                        or not torch.all(weight == 1)):
+                    raise ValueError(
+                        "Only unweighted sparse adjacency matrices can be "
+                        "grouped. Pass edge weights or features separately.")
+                value = index.flip(0)
+            else:
+                value = value.clone()
             value[0, :] += offset_dict[src_type]
             value[1, :] += offset_dict[dst_type]
             outputs.append(value)
 
         return torch.cat(outputs, dim=-1)
 
-    elif isinstance(inputs[0], SparseTensor):
-        if offset_dict is None:
-            raise AttributeError(
-                "Can not infer node-level offsets. Please ensure that there "
-                "exists a node-level argument before the 'SparseTensor' "
-                "argument in your forward header.")
-
-        # For grouping a list of SparseTensors, we convert them into a
-        # unified `edge_index` representation in order to avoid conflicts
-        # induced by re-shuffling the data.
-        rows, cols = [], []
-        for value, (src_type, _, dst_type) in zip(inputs, type2id):
-            col, row, value = value.coo()
-            assert value is None
-            rows.append(row + offset_dict[src_type])
-            cols.append(col + offset_dict[dst_type])
-
-        row = torch.cat(rows, dim=0)
-        col = torch.cat(cols, dim=0)
-        return torch.stack([row, col], dim=0)
-
-    else:
-        return torch.cat(inputs, dim=-2)
+    return torch.cat(inputs, dim=-2)
 
 
 ###############################################################################

@@ -6,7 +6,6 @@ import torch
 from torch import Tensor
 from torch.nn import Linear, ReLU, Sequential
 
-import torch_geometric.typing
 from torch_geometric.nn import (
     GINEConv,
     MessagePassing,
@@ -14,7 +13,12 @@ from torch_geometric.nn import (
     SAGEConv,
     to_hetero_with_bases,
 )
-from torch_geometric.typing import SparseTensor
+from torch_geometric.nn.to_hetero_with_bases_transformer import (
+    get_edge_offset_dict,
+    get_edge_type,
+    group_edge_placeholder,
+)
+from torch_geometric.utils import to_torch_sparse_tensor
 
 
 class Net1(torch.nn.Module):
@@ -260,12 +264,6 @@ def test_to_hetero_with_bases_and_rgcn_equal_output():
         edge_index[:, edge_type == 2] - torch.tensor([[6], [0]]),
     }
 
-    if torch_geometric.typing.WITH_TORCH_SPARSE:
-        adj_t_dict = {
-            key: SparseTensor.from_edge_index(edge_index).t()
-            for key, edge_index in edge_index_dict.items()
-        }
-
     metadata = (list(x_dict.keys()), list(edge_index_dict.keys()))
     model = to_hetero_with_bases(RGCN(16, 32), metadata, num_bases=num_bases,
                                  debug=False)
@@ -282,10 +280,39 @@ def test_to_hetero_with_bases_and_rgcn_equal_output():
     out2 = torch.cat([out2['paper'], out2['author']], dim=0)
     assert torch.allclose(out1, out2, atol=1e-6)
 
-    if torch_geometric.typing.WITH_TORCH_SPARSE:
+    for layout in [torch.sparse_coo, torch.sparse_csr]:
+        adj_t_dict = {
+            key:
+            to_torch_sparse_tensor(
+                index.flip(0),
+                size=(x_dict[key[2]].size(0), x_dict[key[0]].size(0)),
+                layout=layout)
+            for key, index in edge_index_dict.items()
+        }
         out3 = model(x_dict, adj_t_dict)
         out3 = torch.cat([out3['paper'], out3['author']], dim=0)
         assert torch.allclose(out1, out3, atol=1e-6)
+
+
+def test_group_sparse_edges():
+    a, b = ('a', 'to', 'b'), ('b', 'to', 'a')
+    type2id = {a: 0, b: 1}
+    offsets = {'a': 0, 'b': 3}
+    index = torch.tensor([[1, 0, 1], [2, 1, 2]])
+    adj_t = torch.sparse_coo_tensor(index, torch.ones(3, dtype=torch.long))
+    inputs = {b: torch.tensor([[1], [0]]), a: adj_t}
+    assert get_edge_offset_dict(inputs, type2id) == {a: 0, b: 3}
+    assert get_edge_type(inputs, type2id).tolist() == [0, 0, 0, 1]
+    out = group_edge_placeholder(inputs, type2id, offsets)
+    assert out.tolist() == [[2, 1, 2, 4], [4, 3, 4, 0]]
+
+    weights = {a: torch.tensor([1., 2., 3.]), b: torch.tensor([4.])}
+    out = group_edge_placeholder(weights, type2id, offsets)
+    assert out.tolist() == [1., 2., 3., 4.]
+
+    inputs[a] = torch.sparse_coo_tensor(index, weights[a])
+    with pytest.raises(ValueError, match="Pass edge weights"):
+        group_edge_placeholder(inputs, type2id, offsets)
 
 
 def test_to_hetero_with_bases_validate():

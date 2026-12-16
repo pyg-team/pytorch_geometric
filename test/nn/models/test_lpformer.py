@@ -24,6 +24,8 @@ def test_lpformer():
     assert ppr_matrix.size() == (num_nodes, num_nodes)
     assert ppr_matrix.sum().item() > 0
 
+    model.eval()
+
     # Test with dense edge_index
     out = model(test_edges, x, edge_index, ppr_matrix)
     assert out.size() == (10, )
@@ -33,3 +35,5 @@ def test_lpformer():
                                   [num_nodes, num_nodes])
     out2 = model(test_edges, x, adj, ppr_matrix)
     assert out2.size() == (10, )
+    out3 = model(test_edges, x, adj.to_sparse_csr(), ppr_matrix)
+    torch.testing.assert_close(out3, out2)
