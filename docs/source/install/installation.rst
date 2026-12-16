@@ -36,8 +36,7 @@ The optional extension requires CPython 3.11 or newer.
 Installation from Wheels
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-The planned PyTorch range for **pyg-lib 0.11** is **2.13 through 2.16**.
-Wheels for PyTorch 2.16 are pending.
+The current **pyg-lib 0.11** wheel builds target **PyTorch 2.13 through 2.15**.
 This range applies only to the optional extension.
 
 Choose a `pyg-lib wheel <https://data.pyg.org/whl>`__ matching your installed :pytorch:`PyTorch` build.

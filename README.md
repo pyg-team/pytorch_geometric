@@ -357,7 +357,7 @@ Starting with **PyG 2.9**, you no longer need `torch-scatter`, `torch-sparse`, `
 PyG ignores these [legacy extensions](https://pytorch-geometric.readthedocs.io/en/latest/install/installation.html#legacy-extensions) if they are installed.
 
 The optional extension requires CPython 3.11 or newer.
-The planned PyTorch range for **pyg-lib 0.11** is **2.13 through 2.16**. Wheels for PyTorch 2.16 are pending.
+The current pyg-lib 0.11 wheel builds target **PyTorch 2.13 through 2.15**.
 Choose the [wheel](https://data.pyg.org/whl) matching your PyTorch build, using `cpu` on macOS.
 
 | PyTorch | `${TORCH}` | `${CUDA}` on Linux and Windows |

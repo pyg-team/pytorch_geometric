@@ -48,8 +48,7 @@ class ConnectOutput:
         self.batch = batch
 
 
-if hasattr(torch.jit, 'script'):  # Removed in PyTorch 2.16.
-    ConnectOutput = torch.jit.script(ConnectOutput)
+ConnectOutput = torch.jit.script(ConnectOutput)
 
 
 class Connect(torch.nn.Module):
