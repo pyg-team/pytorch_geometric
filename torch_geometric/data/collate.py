@@ -15,7 +15,6 @@ from typing import (
 import torch
 from torch import Tensor
 
-import torch_geometric.typing
 from torch_geometric import EdgeIndex, Index
 from torch_geometric.data.data import BaseData
 from torch_geometric.data.storage import BaseStorage, NodeStorage
@@ -183,11 +182,8 @@ def _collate(
                 and not isinstance(elem, (Index, EdgeIndex))):
             # Write directly into shared memory to avoid an extra copy:
             numel = sum(value.numel() for value in values)
-            if torch_geometric.typing.WITH_PT20:
-                storage = elem.untyped_storage()._new_shared(
-                    numel * elem.element_size(), device=elem.device)
-            else:
-                storage = elem.storage()._new_shared(numel, device=elem.device)
+            storage = elem.untyped_storage()._new_shared(
+                numel * elem.element_size(), device=elem.device)
             shape = list(elem.size())
             if cat_dim is None or elem.dim() == 0:
                 shape = [len(values)] + shape

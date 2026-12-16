@@ -23,7 +23,6 @@ from tqdm import tqdm
 
 from torch_geometric.data import Data
 from torch_geometric.io import fs
-from torch_geometric.typing import WITH_PT24
 
 # Could be any hashable type
 TripletLike = Tuple[str, str, str]
@@ -66,8 +65,7 @@ class MappedFeature:
         return eq
 
 
-if WITH_PT24:
-    torch.serialization.add_safe_globals([MappedFeature])
+torch.serialization.add_safe_globals([MappedFeature])
 
 
 class LargeGraphIndexer:

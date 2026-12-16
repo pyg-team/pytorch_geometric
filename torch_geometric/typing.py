@@ -1,5 +1,4 @@
 import os
-import typing
 import warnings
 from typing import Any, Dict, List, Optional, Set, Tuple, TypeAlias, Union
 
@@ -8,38 +7,16 @@ import torch
 from packaging.version import Version
 from torch import Tensor
 
-WITH_PT20 = int(torch.__version__.split('.')[0]) >= 2
-WITH_PT21 = WITH_PT20 and int(torch.__version__.split('.')[1]) >= 1
-WITH_PT22 = WITH_PT20 and int(torch.__version__.split('.')[1]) >= 2
-WITH_PT23 = WITH_PT20 and int(torch.__version__.split('.')[1]) >= 3
-WITH_PT24 = WITH_PT20 and int(torch.__version__.split('.')[1]) >= 4
-WITH_PT25 = WITH_PT20 and int(torch.__version__.split('.')[1]) >= 5
-WITH_PT26 = WITH_PT20 and int(torch.__version__.split('.')[1]) >= 6
-WITH_PT27 = WITH_PT20 and int(torch.__version__.split('.')[1]) >= 7
-WITH_PT28 = WITH_PT20 and int(torch.__version__.split('.')[1]) >= 8
-WITH_PT29 = WITH_PT20 and int(torch.__version__.split('.')[1]) >= 9
-WITH_PT210 = WITH_PT20 and int(torch.__version__.split('.')[1]) >= 10
-WITH_PT211 = WITH_PT20 and int(torch.__version__.split('.')[1]) >= 11
-WITH_PT212 = WITH_PT20 and int(torch.__version__.split('.')[1]) >= 12
-WITH_PT113 = WITH_PT20 or int(torch.__version__.split('.')[1]) >= 13
+if Version(torch.__version__) < Version('2.13'):
+    raise ImportError(f"PyG requires PyTorch 2.13 or later "
+                      f"(found {torch.__version__})")
 
 WITH_WINDOWS = os.name == 'nt'
 NO_MKL = 'USE_MKL=OFF' in torch.__config__.show() or WITH_WINDOWS
 
 MAX_INT64 = torch.iinfo(torch.int64).max
 
-if WITH_PT20:
-    INDEX_DTYPES: Set[torch.dtype] = {
-        torch.int32,
-        torch.int64,
-    }
-elif not typing.TYPE_CHECKING:  # pragma: no cover
-    INDEX_DTYPES: Set[torch.dtype] = {
-        torch.int64,
-    }
-
-if not hasattr(torch, 'sparse_csc'):
-    torch.sparse_csc = torch.sparse_coo
+INDEX_DTYPES: Set[torch.dtype] = {torch.int32, torch.int64}
 
 # The first nightly with the 0.11.0 migration was built on 2026-12-15.
 MIN_PYG_LIB_VERSION = Version('0.11.0.dev20261215')
@@ -51,7 +28,7 @@ try:
         raise RuntimeError(f"PyG requires 'pyg-lib>=0.11.0' for extension "
                            f"support (found {pyg_lib.__version__})")
     WITH_PYG_LIB = True
-    WITH_GMM = WITH_PT20 and hasattr(pyg_lib.ops, 'grouped_matmul')
+    WITH_GMM = hasattr(pyg_lib.ops, 'grouped_matmul')
     WITH_SEGMM = hasattr(pyg_lib.ops, 'segment_matmul')
     if (WITH_SEGMM and 'PYTEST_CURRENT_TEST' in os.environ
             and torch.cuda.is_available()):
@@ -397,11 +374,10 @@ InputEdges = Union[OptTensor, EdgeType, Tuple[EdgeType, OptTensor]]
 
 # Serialization ###############################################################
 
-if WITH_PT24:
-    torch.serialization.add_safe_globals([
-        SparseTensor,
-        SparseStorage,
-        TensorFrame,
-        MockTorchCSCTensor,
-        EdgeTypeStr,
-    ])
+torch.serialization.add_safe_globals([
+    SparseTensor,
+    SparseStorage,
+    TensorFrame,
+    MockTorchCSCTensor,
+    EdgeTypeStr,
+])

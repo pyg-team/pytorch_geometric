@@ -1,11 +1,10 @@
 import inspect
 from collections.abc import Sequence
-from typing import Any, List, Optional, Type, Union
+from typing import Any, List, Optional, Self, Type, Union
 
 import numpy as np
 import torch
 from torch import Tensor
-from typing_extensions import Self
 
 from torch_geometric.data.collate import collate
 from torch_geometric.data.data import BaseData, Data

@@ -821,18 +821,6 @@ class EdgeIndex(Tensor):
         """
         value = self._get_value() if value is None else value
 
-        if not torch_geometric.typing.WITH_PT21:
-            out = torch.sparse_coo_tensor(
-                indices=self._data,
-                values=value,
-                size=self.get_sparse_size(),
-                device=self.device,
-                requires_grad=value.requires_grad,
-            )
-            if self.is_sorted_by_row:
-                out = out._coalesced_(True)
-            return out
-
         return torch.sparse_coo_tensor(
             indices=self._data,
             values=value,
@@ -1818,7 +1806,7 @@ class _TorchSPMM(torch.autograd.Function):
             assert input.is_sorted_by_col
             adj = input.to_sparse_csc(value).t()
 
-        if torch_geometric.typing.WITH_PT20 and not other.is_cuda:
+        if not other.is_cuda:
             return torch.sparse.mm(adj, other, reduce)
         else:  # pragma: no cover
             assert reduce == 'sum'
@@ -1944,17 +1932,16 @@ def _spmm(
             return _pyg_spmm(input, other, value, reduce, transpose)
         return _scatter_spmm(input, other, value, reduce, transpose)
 
-    if torch_geometric.typing.WITH_PT20:
-        if reduce == 'sum' or reduce == 'add':
-            return _TorchSPMM.apply(input, other, value, 'sum', transpose)
+    if reduce == 'sum' or reduce == 'add':
+        return _TorchSPMM.apply(input, other, value, 'sum', transpose)
 
-        if reduce == 'mean':
-            out = _TorchSPMM.apply(input, other, value, 'sum', transpose)
-            count = input.get_indptr().diff()
-            return out / count.clamp_(min=1).to(out.dtype).view(-1, 1)
+    if reduce == 'mean':
+        out = _TorchSPMM.apply(input, other, value, 'sum', transpose)
+        count = input.get_indptr().diff()
+        return out / count.clamp_(min=1).to(out.dtype).view(-1, 1)
 
-        if not other.is_cuda and not other.requires_grad:
-            return _TorchSPMM.apply(input, other, value, reduce, transpose)
+    if not other.is_cuda and not other.requires_grad:
+        return _TorchSPMM.apply(input, other, value, reduce, transpose)
 
     if use_pyg:
         return _pyg_spmm(input, other, value, reduce, transpose)

@@ -13,6 +13,7 @@ from typing import (
     List,
     NamedTuple,
     Optional,
+    Self,
     Set,
     Tuple,
     Union,
@@ -22,7 +23,6 @@ from typing import (
 import numpy as np
 import torch
 from torch import Tensor
-from typing_extensions import Self
 
 from torch_geometric import EdgeIndex
 from torch_geometric.data.view import ItemsView, KeysView, ValuesView

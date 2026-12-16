@@ -5,12 +5,7 @@ from torch import Tensor
 from torch_geometric import EdgeIndex
 from torch_geometric.nn import GCNConv, SAGEConv
 from torch_geometric.profile import benchmark
-from torch_geometric.testing import (
-    onlyFullTest,
-    onlyLinux,
-    withDevice,
-    withPackage,
-)
+from torch_geometric.testing import onlyFullTest, onlyLinux, withDevice
 from torch_geometric.utils import scatter
 
 
@@ -29,7 +24,6 @@ class MySAGEConv(torch.nn.Module):
 @withDevice
 @onlyLinux
 @onlyFullTest
-@withPackage('torch>=2.1.0')
 @pytest.mark.parametrize('Conv', [GCNConv, SAGEConv])
 def test_compile_conv(device, Conv):
     import torch._dynamo as dynamo
@@ -52,7 +46,6 @@ def test_compile_conv(device, Conv):
 @withDevice
 @onlyLinux
 @onlyFullTest
-@withPackage('torch==2.3')
 @pytest.mark.parametrize('Conv', [GCNConv, SAGEConv])
 def test_compile_conv_edge_index(device, Conv):
     import torch._dynamo as dynamo

@@ -8,7 +8,6 @@ from torch_geometric.testing import (
     onlyFullTest,
     onlyLinux,
     withDevice,
-    withPackage,
 )
 from torch_geometric.utils import scatter
 
@@ -28,7 +27,6 @@ class MySAGEConv(torch.nn.Module):
 @withDevice
 @onlyLinux
 @onlyFullTest
-@withPackage('torch>2.0.0')
 def test_dynamic_torch_compile(device):
     conv = MySAGEConv(64, 64).to(device)
     conv = torch.compile(conv, dynamic=True)

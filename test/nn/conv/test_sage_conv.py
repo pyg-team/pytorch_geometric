@@ -8,7 +8,6 @@ from torch_geometric.testing import (
     is_full_test,
     onlyLinux,
     withDevice,
-    withPackage,
 )
 from torch_geometric.typing import SparseTensor
 
@@ -126,7 +125,6 @@ def test_multi_aggr_sage_conv(aggr_kwargs):
 
 @withDevice
 @onlyLinux
-@withPackage('torch>=2.1.0')
 def test_compile_multi_aggr_sage_conv(device):
     import torch._dynamo as dynamo
 

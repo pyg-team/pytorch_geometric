@@ -7,11 +7,7 @@ import torch
 import torch_geometric
 from torch_geometric import EdgeIndex, Index
 from torch_geometric.data import Batch, Data, HeteroData
-from torch_geometric.testing import (
-    get_random_edge_index,
-    withCUDA,
-    withPackage,
-)
+from torch_geometric.testing import get_random_edge_index, withCUDA
 from torch_geometric.utils import to_edge_index, to_torch_sparse_tensor
 
 
@@ -531,7 +527,6 @@ def test_nested_follow_batch():
            [0] * 11 + [1] * 2 + [2] * 4 + [3] * 8
 
 
-@withPackage('torch>=2.0.0')
 @pytest.mark.parametrize('layout', [
     torch.sparse_coo,
     torch.sparse_csr,

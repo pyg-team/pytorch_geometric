@@ -12,6 +12,7 @@ from typing import (
     List,
     NamedTuple,
     Optional,
+    Self,
     Tuple,
     Union,
     overload,
@@ -20,7 +21,6 @@ from typing import (
 import numpy as np
 import torch
 from torch import Tensor
-from typing_extensions import Self
 
 from torch_geometric.data import EdgeAttr, FeatureStore, GraphStore, TensorAttr
 from torch_geometric.data.feature_store import _FieldStatus

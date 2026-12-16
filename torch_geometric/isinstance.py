@@ -1,11 +1,6 @@
 from typing import Any, Tuple, Type, Union
 
-import torch
-
-import torch_geometric.typing
-
-if torch_geometric.typing.WITH_PT20:
-    import torch._dynamo
+import torch._dynamo
 
 
 def is_torch_instance(obj: Any, cls: Union[Type, Tuple[Type]]) -> bool:
@@ -19,7 +14,6 @@ def is_torch_instance(obj: Any, cls: Union[Type, Tuple[Type]]) -> bool:
     # a `torch._dynamo.OptimizedModule` instance, leading to `isinstance` being
     # unable to check the model's inheritance. This function unwraps the
     # compiled model before evaluating via `isinstance`.
-    if (torch_geometric.typing.WITH_PT20
-            and isinstance(obj, torch._dynamo.OptimizedModule)):
+    if isinstance(obj, torch._dynamo.OptimizedModule):
         return isinstance(obj._orig_mod, cls)
     return isinstance(obj, cls)

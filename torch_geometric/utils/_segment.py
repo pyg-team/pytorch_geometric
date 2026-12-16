@@ -24,8 +24,8 @@ def segment(src: Tensor, ptr: Tensor, reduce: str = 'sum') -> Tensor:
     if is_compiling() or is_in_onnx_export() or reduce == 'prod':
         return _torch_segment(src, ptr, reduce)
 
-    if (ptr.dim() == 1 and torch_geometric.typing.WITH_PT20 and src.is_cuda
-            and reduce == 'mean' and src.is_floating_point()):
+    if (ptr.dim() == 1 and src.is_cuda and reduce == 'mean'
+            and src.is_floating_point()):
         return _torch_segment(src, ptr, reduce)
 
     if (torch_geometric.typing.WITH_PYG_LIB
@@ -38,8 +38,6 @@ def segment(src: Tensor, ptr: Tensor, reduce: str = 'sum') -> Tensor:
 
 
 def _torch_segment(src: Tensor, ptr: Tensor, reduce: str = 'sum') -> Tensor:
-    if not torch_geometric.typing.WITH_PT20:
-        raise ImportError("'segment' requires the 'pyg-lib' package")
     if ptr.dim() > 1:
         raise ImportError("'segment' in an arbitrary dimension "
                           "requires the 'pyg-lib' package")

@@ -1,10 +1,9 @@
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Union
+from typing import Dict, List, Optional, Self, Union
 
 import torch
 from tqdm import tqdm
-from typing_extensions import Self
 
 from torch_geometric.data import Dataset, HeteroData
 from torch_geometric.typing import EdgeType, NodeType

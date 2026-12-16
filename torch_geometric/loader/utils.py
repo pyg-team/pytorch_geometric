@@ -7,7 +7,6 @@ import numpy as np
 import torch
 from torch import Tensor
 
-import torch_geometric.typing
 from torch_geometric.data import (
     Data,
     FeatureStore,
@@ -62,12 +61,8 @@ def index_select(
             # shared memory tensor to avoid an extra copy:
             size = list(value.shape)
             size[dim] = index.numel()
-            numel = math.prod(size)
-            if torch_geometric.typing.WITH_PT20:
-                storage = value.untyped_storage()._new_shared(
-                    numel * value.element_size())
-            else:
-                storage = value.storage()._new_shared(numel)
+            nbytes = math.prod(size) * value.element_size()
+            storage = value.untyped_storage()._new_shared(nbytes)
             out = value.new(storage).view(size)
 
         return torch.index_select(value, dim, index, out=out)

@@ -4,11 +4,10 @@ import warnings
 from collections import defaultdict, namedtuple
 from collections.abc import Mapping
 from itertools import chain
-from typing import Any, Dict, List, NamedTuple, Optional, Tuple, Union
+from typing import Any, Dict, List, NamedTuple, Optional, Self, Tuple, Union
 
 import torch
 from torch import Tensor
-from typing_extensions import Self
 
 from torch_geometric import Index
 from torch_geometric.data import EdgeAttr, FeatureStore, GraphStore, TensorAttr

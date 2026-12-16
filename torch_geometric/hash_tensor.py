@@ -312,12 +312,7 @@ class HashTensor(Tensor):
         mask = index != -1
         mask = mask.view([-1] + [1] * (out.dim() - 1))
         fill_value = float('NaN') if out.is_floating_point() else -1
-        if torch_geometric.typing.WITH_PT20:
-            other: Union[int, float, Tensor] = fill_value
-        else:
-            other = torch.full_like(out, fill_value)
-
-        return out.where(mask, other)
+        return out.where(mask, fill_value)
 
     # Methods #################################################################
 

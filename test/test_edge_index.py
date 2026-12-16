@@ -277,12 +277,9 @@ def test_to_function(dtype, device, is_undirected):
 
     out = adj.to(torch.int)
     assert out.dtype == torch.int
-    if torch_geometric.typing.WITH_PT20:
-        assert isinstance(out, EdgeIndex)
-        assert out._indptr.dtype == torch.int
-        assert out._T_perm.dtype == torch.int
-    else:
-        assert not isinstance(out, EdgeIndex)
+    assert isinstance(out, EdgeIndex)
+    assert out._indptr.dtype == torch.int
+    assert out._T_perm.dtype == torch.int
 
     out = adj.to(torch.float)
     assert not isinstance(out, EdgeIndex)
@@ -294,10 +291,7 @@ def test_to_function(dtype, device, is_undirected):
 
     out = adj.int()
     assert out.dtype == torch.int
-    if torch_geometric.typing.WITH_PT20:
-        assert isinstance(out, EdgeIndex)
-    else:
-        assert not isinstance(out, EdgeIndex)
+    assert isinstance(out, EdgeIndex)
 
 
 @onlyCUDA
@@ -691,14 +685,10 @@ def test_to_sparse_coo(dtype, device):
     kwargs = dict(dtype=dtype, device=device)
     adj = EdgeIndex([[1, 0, 2, 1], [0, 1, 1, 2]], **kwargs)
 
-    if torch_geometric.typing.WITH_PT20:
-        with pytest.raises(ValueError, match="Unexpected tensor layout"):
-            adj.to_sparse(layout='int64')
+    with pytest.raises(ValueError, match="Unexpected tensor layout"):
+        adj.to_sparse(layout='int64')
 
-    if torch_geometric.typing.WITH_PT20:
-        out = adj.to_sparse(layout=torch.sparse_coo)
-    else:
-        out = adj.to_sparse()
+    out = adj.to_sparse(layout=torch.sparse_coo)
     assert isinstance(out, Tensor)
     assert out.dtype == torch.float
     assert out.device == device
@@ -736,10 +726,7 @@ def test_to_sparse_csr(dtype, device):
         EdgeIndex([[0, 1, 1, 2], [1, 0, 2, 1]], **kwargs).to_sparse_csr()
 
     adj = EdgeIndex([[0, 1, 1, 2], [1, 0, 2, 1]], sort_order='row', **kwargs)
-    if torch_geometric.typing.WITH_PT20:
-        out = adj.to_sparse(layout=torch.sparse_csr)
-    else:
-        out = adj.to_sparse_csr()
+    out = adj.to_sparse(layout=torch.sparse_csr)
     assert isinstance(out, Tensor)
     assert out.dtype == torch.float
     assert out.device == device
@@ -757,10 +744,7 @@ def test_to_sparse_csc(dtype, device):
         EdgeIndex([[0, 1, 1, 2], [1, 0, 2, 1]], **kwargs).to_sparse_csc()
 
     adj = EdgeIndex([[1, 0, 2, 1], [0, 1, 1, 2]], sort_order='col', **kwargs)
-    if torch_geometric.typing.WITH_PT20:
-        out = adj.to_sparse(layout=torch.sparse_csc)
-    else:
-        out = adj.to_sparse_csc()
+    out = adj.to_sparse(layout=torch.sparse_csc)
     assert isinstance(out, Tensor)
     assert out.dtype == torch.float
     assert out.device == device
@@ -986,8 +970,7 @@ def test_torch_spmm(device, reduce, transpose, is_undirected):
     # Basic:
     x = torch.randn(3, 2, device=device)
 
-    if ((not x.is_cuda and torch_geometric.typing.WITH_PT20)
-            or reduce in ['sum', 'add']):
+    if not x.is_cuda or reduce in ['sum', 'add']:
         out = _TorchSPMM.apply(adj, x, None, reduce, transpose)
         exp = _scatter_spmm(adj, x, None, reduce, transpose)
         assert out.allclose(exp)
@@ -999,8 +982,7 @@ def test_torch_spmm(device, reduce, transpose, is_undirected):
     x = torch.randn(3, 1, device=device)
     value = torch.rand(adj.size(1), device=device)
 
-    if ((not x.is_cuda and torch_geometric.typing.WITH_PT20)
-            or reduce in ['sum', 'add']):
+    if not x.is_cuda or reduce in ['sum', 'add']:
         out = _TorchSPMM.apply(adj, x, value, reduce, transpose)
         exp = _scatter_spmm(adj, x, value, reduce, transpose)
         assert out.allclose(exp)
@@ -1144,12 +1126,7 @@ def test_matmul(without_extensions, device):
     out = torch.matmul(adj, x)
     assert torch.allclose(out, expected)
 
-    if torch_geometric.typing.WITH_PT20:
-        out = torch.sparse.mm(adj, x, reduce='sum')
-    else:
-        with pytest.raises(TypeError, match="got an unexpected keyword"):
-            torch.sparse.mm(adj, x, reduce='sum')
-        out = torch.sparse.mm(adj, x)
+    out = torch.sparse.mm(adj, x, reduce='sum')
     assert torch.allclose(out, expected)
 
 
@@ -1380,7 +1357,6 @@ def test_torch_script():
 
 
 @onlyLinux
-@withPackage('torch>=2.3')
 @pytest.mark.skip(reason="Does not work currently")
 def test_compile_basic():
     import torch._dynamo as dynamo
@@ -1412,7 +1388,6 @@ def test_compile_basic():
 
 
 @onlyLinux
-@withPackage('torch>=2.3')
 @pytest.mark.skip(reason="Does not work currently")
 def test_compile_create_edge_index():
     import torch._dynamo as dynamo

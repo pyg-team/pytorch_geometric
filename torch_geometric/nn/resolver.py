@@ -4,7 +4,7 @@ from typing import Any, Optional, Union
 import torch
 from torch import Tensor
 from torch.optim import Optimizer
-from torch.optim.lr_scheduler import ReduceLROnPlateau
+from torch.optim.lr_scheduler import LRScheduler, ReduceLROnPlateau
 
 from torch_geometric.nn.lr_scheduler import (
     ConstantWithWarmupLR,
@@ -14,11 +14,6 @@ from torch_geometric.nn.lr_scheduler import (
     PolynomialWithWarmupLR,
 )
 from torch_geometric.resolver import normalize_string, resolver
-
-try:
-    from torch.optim.lr_scheduler import LRScheduler
-except ImportError:  # PyTorch < 2.0
-    from torch.optim.lr_scheduler import _LRScheduler as LRScheduler
 
 # Activation Resolver #########################################################
 

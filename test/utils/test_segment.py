@@ -3,7 +3,6 @@ from itertools import product
 import pytest
 import torch
 
-import torch_geometric.typing
 from torch_geometric.index import index2ptr
 from torch_geometric.profile import benchmark
 from torch_geometric.testing import withCUDA, withoutExtensions, withPackage
@@ -17,20 +16,15 @@ def test_segment(device, without_extensions, reduce):
     src = torch.randn(20, 16, device=device)
     ptr = torch.tensor([0, 0, 5, 10, 15, 20], device=device)
 
-    if (not torch_geometric.typing.WITH_PYG_LIB
-            and not torch_geometric.typing.WITH_PT20):
-        with pytest.raises(ImportError, match="requires the 'pyg-lib'"):
-            segment(src, ptr, reduce=reduce)
-    else:
-        out = segment(src, ptr, reduce=reduce)
+    out = segment(src, ptr, reduce=reduce)
 
-        expected = getattr(torch, reduce)(src.view(4, 5, -1), dim=1)
-        expected = expected[0] if isinstance(expected, tuple) else expected
+    expected = getattr(torch, reduce)(src.view(4, 5, -1), dim=1)
+    expected = expected[0] if isinstance(expected, tuple) else expected
 
-        identity = 1 if reduce == 'prod' else 0
-        assert (out[:1] == identity).all()
-        # Parallel sums and means can round differently near zero.
-        torch.testing.assert_close(out[1:], expected, atol=1e-6, rtol=1e-5)
+    identity = 1 if reduce == 'prod' else 0
+    assert (out[:1] == identity).all()
+    # Parallel sums and means can round differently near zero.
+    torch.testing.assert_close(out[1:], expected, atol=1e-6, rtol=1e-5)
 
 
 @withCUDA
