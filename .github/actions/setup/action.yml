@@ -70,11 +70,13 @@ runs:
       shell: bash
 
     - name: Install torchvision
-      if: ${{ inputs.full_install == 'true' && inputs.torch-version != 'nightly' && inputs.torch-version != '2.15.0' }}
+      if: ${{ inputs.full_install == 'true' && inputs.torch-version != 'nightly' }}
       env:
         UV_INDEX_STRATEGY: unsafe-best-match
       run: |
-        if [ ${{ inputs.torch-version }} == '2.14.0' ]; then
+        if [ ${{ inputs.torch-version }} == '2.15.0' ]; then
+          TORCHVISION_VERSION=0.29.2
+        elif [ ${{ inputs.torch-version }} == '2.14.0' ]; then
           TORCHVISION_VERSION=0.29.0
         elif [ ${{ inputs.torch-version }} == '2.13.0' ]; then
           TORCHVISION_VERSION=0.28.0
