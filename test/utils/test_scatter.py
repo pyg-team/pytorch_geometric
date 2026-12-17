@@ -60,16 +60,18 @@ def test_scatter_backward(reduce, device):
     src = torch.randn(8, 100, 16, device=device, requires_grad=True)
     index = torch.randint(0, 8, (100, ), device=device)
 
-    if device.type == 'mps' and reduce in ['min', 'max']:
-        with pytest.raises(NotImplementedError, match="for the MPS device"):
-            scatter(src, index, dim=1, reduce=reduce)
-        return
-
     out = scatter(src, index, dim=1, reduce=reduce)
 
     assert src.grad is None
     out.mean().backward()
     assert src.grad is not None
+
+    if device.type == 'mps':
+        src_cpu = src.detach().cpu().requires_grad_()
+        out_cpu = scatter(src_cpu, index.cpu(), dim=1, reduce=reduce)
+        out_cpu.mean().backward()
+        assert torch.allclose(out.cpu(), out_cpu, atol=1e-6)
+        assert torch.allclose(src.grad.cpu(), src_cpu.grad, atol=1e-6)
 
 
 @withDevice
