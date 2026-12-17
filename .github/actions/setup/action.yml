@@ -6,7 +6,7 @@ inputs:
     default: '3.11'
   torch-version:
     required: false
-    default: '2.15.0'
+    default: '2.16.0'
   cuda-version:
     required: false
     default: cpu
@@ -88,6 +88,7 @@ runs:
           2.13.0) TORCHVISION_VERSION=0.28.0 ;;
           2.14.0) TORCHVISION_VERSION=0.29.0 ;;
           2.15.0) TORCHVISION_VERSION=0.29.2 ;;
+          2.16.0) TORCHVISION_VERSION=0.29.2 ;;
         esac
         uv pip install torchvision==${TORCHVISION_VERSION} --extra-index-url https://download.pytorch.org/whl/${{ inputs.cuda-version }}
       shell: bash

@@ -354,11 +354,12 @@ Install [`pyg-lib>=0.11.0`](https://github.com/pyg-team/pyg-lib) for compiled gr
 Starting with **PyG 2.9**, you no longer need `torch-scatter`, `torch-sparse`, `torch-cluster`, or `torch-spline-conv`.
 PyG ignores these [legacy extensions](https://pytorch-geometric.readthedocs.io/en/latest/install/installation.html#legacy-extensions) if they are installed.
 
-The current pyg-lib 0.11 wheel builds target **PyTorch 2.13 through 2.15**.
+The current pyg-lib 0.11 wheel builds target **PyTorch 2.13 through 2.16**.
 Choose the [wheel](https://data.pyg.org/whl) matching your PyTorch build, using `cpu` on macOS.
 
 | PyTorch | `${TORCH}` | `${CUDA}` on Linux and Windows |
 | ------- | ---------- | ------------------------------ |
+| 2.16.\* | `2.16.0`   | `cpu`, `cu132`, `cu134`, `cu135` |
 | 2.15.\* | `2.15.0`   | `cpu`, `cu132`, `cu134`        |
 | 2.14.\* | `2.14.0`   | `cpu`, `cu130`, `cu132`        |
 | 2.13.\* | `2.13.0`   | `cpu`, `cu130`, `cu132`        |

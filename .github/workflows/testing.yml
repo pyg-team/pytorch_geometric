@@ -66,7 +66,7 @@ jobs:
       test-matrix: |
         {
           "os": ["ubuntu-22.04"],
-          "torch-version": ["2.13.0", "2.14.0", "2.15.0"],
+          "torch-version": ["2.13.0", "2.14.0", "2.15.0", "2.16.0"],
           "cuda-version": ["cpu"],
           "pyg-lib": [true, false]
         }
@@ -79,14 +79,15 @@ jobs:
       test-matrix: |
         {
           "os": ["ubuntu-22.04", "macos-14", "windows-2022"],
-          "torch-version": ["2.13.0", "2.14.0", "2.15.0", "nightly"],
+          "torch-version": ["2.13.0", "2.14.0", "2.15.0", "2.16.0", "nightly"],
           "cuda-version": ["cpu"],
           "pyg-lib": [false],
           "full_test": ["1"],
           "include": [
             { "os": "ubuntu-22.04", "torch-version": "2.13.0", "cuda-version": "cpu", "pyg-lib": true, "full_test": "1" },
             { "os": "ubuntu-22.04", "torch-version": "2.14.0", "cuda-version": "cpu", "pyg-lib": true, "full_test": "1" },
-            { "os": "ubuntu-22.04", "torch-version": "2.15.0", "cuda-version": "cpu", "pyg-lib": true, "full_test": "1" }
+            { "os": "ubuntu-22.04", "torch-version": "2.15.0", "cuda-version": "cpu", "pyg-lib": true, "full_test": "1" },
+            { "os": "ubuntu-22.04", "torch-version": "2.16.0", "cuda-version": "cpu", "pyg-lib": true, "full_test": "1" }
           ]
         }
 

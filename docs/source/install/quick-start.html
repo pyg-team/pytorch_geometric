@@ -73,6 +73,7 @@
 
 <script>
   var torchList = [
+    ['torch-2.16.0', 'PyTorch 2.16.*'],
     ['torch-2.15.0', 'PyTorch 2.15.*'],
     ['torch-2.14.0', 'PyTorch 2.14.*'],
     ['torch-2.13.0', 'PyTorch 2.13.*'],
@@ -88,6 +89,7 @@
     ['cu130', '13.0'],
     ['cu132', '13.2'],
     ['cu134', '13.4'],
+    ['cu135', '13.5'],
     ['cpu', 'CPU'],
   ];
 
@@ -104,9 +106,11 @@
 
     if (os == "mac" && cuda != "cpu") {
       command += "# Select CPU for macOS.";
-    } else if (torch == "torch-2.15.0" && cuda == "cu130") {
+    } else if (torch == "torch-2.16.0" && cuda == "cu130") {
+      command += "# Select CUDA 13.2, CUDA 13.4, CUDA 13.5 or CPU for PyTorch 2.16.";
+    } else if (torch == "torch-2.15.0" && (cuda == "cu130" || cuda == "cu135")) {
       command += "# Select CUDA 13.2, CUDA 13.4 or CPU for PyTorch 2.15.";
-    } else if (torch != "torch-2.15.0" && cuda == "cu134") {
+    } else if ((torch == "torch-2.14.0" || torch == "torch-2.13.0") && (cuda == "cu134" || cuda == "cu135")) {
       command += "# Select CUDA 13.0, CUDA 13.2 or CPU for PyTorch 2.13 and 2.14.";
     } else {
       command += `# Optional C++ and CUDA operators\npip install "pyg-lib>=0.11.0" -f https://data.pyg.org/whl/${torch}+${cuda}.html`;

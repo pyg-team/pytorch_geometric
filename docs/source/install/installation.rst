@@ -35,7 +35,7 @@ Install ``pyg-lib>=0.11.0`` for compiled graph sampling, clustering, sparse redu
 Installation from Wheels
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-The current **pyg-lib 0.11** wheel builds target **PyTorch 2.13 through 2.15**.
+The current **pyg-lib 0.11** wheel builds target **PyTorch 2.13 through 2.16**.
 
 Choose a `pyg-lib wheel <https://data.pyg.org/whl>`__ matching your installed :pytorch:`PyTorch` build.
 Check the PyTorch and CUDA versions together.
@@ -54,6 +54,9 @@ Otherwise select the CUDA tag matching the PyTorch build on Linux or Windows.
    * - PyTorch
      - ``${TORCH}``
      - ``${CUDA}``
+   * - 2.16.*
+     - ``2.16.0``
+     - ``cpu``, ``cu132``, ``cu134``, ``cu135``
    * - 2.15.*
      - ``2.15.0``
      - ``cpu``, ``cu132``, ``cu134``
