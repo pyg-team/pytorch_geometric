@@ -1,4 +1,5 @@
 import functools
+import inspect
 import logging
 import os.path as osp
 from typing import Callable
@@ -9,6 +10,21 @@ import torch
 import torch_geometric.typing
 from torch_geometric.data import Dataset
 from torch_geometric.io import fs
+
+
+def pytest_collection_modifyitems(items):
+    if hasattr(getattr(torch, 'jit', None), 'script'):
+        return
+
+    skip = pytest.mark.skip(reason='TorchScript is unavailable')
+    for item in items:
+        try:
+            source = inspect.getsource(item.obj)
+        except (OSError, TypeError):
+            continue
+
+        if 'torch.jit.script' in source:
+            item.add_marker(skip)
 
 
 def load_dataset(root: str, name: str, *args, **kwargs) -> Dataset:

@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Keep PyG importable when PyTorch does not provide `torch.jit.script`; TorchScript-specific tests are skipped in that environment ([#10968](https://github.com/pyg-team/pytorch_geometric/pull/10968))
 - Added `pyg-lib` support for scatter and segment reductions, `EdgeIndex` sparse-dense multiplication, and graph sampling without `torch-scatter` or `torch-sparse` ([#10968](https://github.com/pyg-team/pytorch_geometric/pull/10968))
 - Added a `--num_workers` option to `examples/llm/glem.py` ([#10805](https://github.com/pyg-team/pytorch_geometric/pull/10805))
 - Improved error handling in `txt2kg` multi-process execution. ([#10771](https://github.com/pyg-team/pytorch_geometric/pull/10771))
