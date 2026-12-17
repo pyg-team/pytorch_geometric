@@ -357,12 +357,12 @@ PyG ignores these [legacy extensions](https://pytorch-geometric.readthedocs.io/e
 The current pyg-lib 0.11 wheel builds target **PyTorch 2.13 through 2.16**.
 Choose the [wheel](https://data.pyg.org/whl) matching your PyTorch build, using `cpu` on macOS.
 
-| PyTorch | `${TORCH}` | `${CUDA}` on Linux and Windows |
-| ------- | ---------- | ------------------------------ |
+| PyTorch | `${TORCH}` | `${CUDA}` on Linux and Windows   |
+| ------- | ---------- | -------------------------------- |
 | 2.16.\* | `2.16.0`   | `cpu`, `cu132`, `cu134`, `cu135` |
-| 2.15.\* | `2.15.0`   | `cpu`, `cu132`, `cu134`        |
-| 2.14.\* | `2.14.0`   | `cpu`, `cu130`, `cu132`        |
-| 2.13.\* | `2.13.0`   | `cpu`, `cu130`, `cu132`        |
+| 2.15.\* | `2.15.0`   | `cpu`, `cu132`, `cu134`          |
+| 2.14.\* | `2.14.0`   | `cpu`, `cu130`, `cu132`          |
+| 2.13.\* | `2.13.0`   | `cpu`, `cu130`, `cu132`          |
 
 Replace `${TORCH}` and `${CUDA}` with values from the same row.
 
