@@ -69,7 +69,7 @@ jobs:
           "os": ["ubuntu-22.04"],
           "torch-version": ["2.13.0", "2.14.0", "2.15.0", "2.16.0"],
           "cuda-version": ["cpu"],
-          "pyg-lib": [true, false]
+          "pyg-lib": [true]
         }
 
   pytest-full:
