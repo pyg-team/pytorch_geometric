@@ -3,7 +3,7 @@ name: Setup
 inputs:
   python-version:
     required: false
-    default: '3.10'
+    default: '3.11'
   torch-version:
     required: false
     default: '2.12.0'
