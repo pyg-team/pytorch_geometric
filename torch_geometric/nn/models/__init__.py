@@ -30,6 +30,7 @@ from .pmlp import PMLP
 from .neural_fingerprint import NeuralFingerprint
 from .visnet import ViSNet
 from .lpformer import LPFormer
+from .ncn import CommonNeighborAdj, NCNLinkPredictor, common_neighbor_adj
 from .sgformer import SGFormer
 
 from .polynormer import Polynormer
@@ -38,7 +39,7 @@ from torch_geometric.explain.algorithm.captum import (to_captum_input,
                                                       captum_output_to_dicts)
 from .attract_repel import ARLinkPredictor
 
-__all__ = classes = [
+__all__ = [
     'MLP',
     'GCN',
     'GraphSAGE',
@@ -83,7 +84,12 @@ __all__ = classes = [
     'NeuralFingerprint',
     'ViSNet',
     'LPFormer',
+    'NCNLinkPredictor',
+    'CommonNeighborAdj',
+    'common_neighbor_adj',
     'SGFormer',
     'Polynormer',
     'ARLinkPredictor',
 ]
+# ``classes`` feeds ``autoclass``. Keep functions out of that list.
+classes = [name for name in __all__ if name != 'common_neighbor_adj']
