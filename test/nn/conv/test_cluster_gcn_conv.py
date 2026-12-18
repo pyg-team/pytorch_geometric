@@ -31,12 +31,14 @@ def test_cluster_gcn_conv():
             assert torch.allclose(jit(x, adj2.t()), out, atol=1e-5)
 
 
-@pytest.mark.parametrize('edge_index', [
-    # Self-loops on some nodes only:
-    torch.tensor([[1, 2, 0, 3, 0], [0, 2, 1, 1, 0]]),
-    # Self-loops on all nodes, not in node order:
-    torch.tensor([[2, 1, 0, 3, 1, 0], [2, 0, 0, 3, 1, 1]]),
-])
+@pytest.mark.parametrize(
+    'edge_index',
+    [
+        # Self-loops on some nodes only:
+        torch.tensor([[1, 2, 0, 3, 0], [0, 2, 1, 1, 0]]),
+        # Self-loops on all nodes, not in node order:
+        torch.tensor([[2, 1, 0, 3, 1, 0], [2, 0, 0, 3, 1, 1]]),
+    ])
 def test_cluster_gcn_conv_without_adding_self_loops(edge_index):
     x = torch.randn(4, 16)
     conv = ClusterGCNConv(16, 32, diag_lambda=0.5, add_self_loops=False)
