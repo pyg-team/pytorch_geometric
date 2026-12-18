@@ -29,8 +29,9 @@ Optional C++ and CUDA Extensions
 Install ``pyg-lib>=0.11.0`` for compiled graph sampling, clustering, sparse reductions, sparse matrix multiplication, and :class:`~torch_geometric.nn.conv.SplineConv`.
 
 .. note::
-   Starting with **PyG 2.9 and pyg-lib 0.11.0**, you no longer need any of the four `legacy extensions`_.
-   PyG ignores them if they are installed, so you can keep them for other projects.
+   **Upgrading to PyG 2.9?** PyG has deprecated support for ``torch-scatter``, ``torch-sparse``, ``torch-cluster``, and ``torch-spline-conv``.
+   These `legacy extensions`_ are no longer needed for PyG, and PyG ignores them if installed.
+   You can keep them installed for other projects.
 
 Installation from Wheels
 ~~~~~~~~~~~~~~~~~~~~~~~~
