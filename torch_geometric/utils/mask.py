@@ -4,6 +4,7 @@ import torch
 from torch import Tensor
 
 from torch_geometric.typing import TensorFrame
+from torch_geometric.utils.functions import to_int
 
 
 def mask_select(src: Tensor, dim: int, mask: Tensor) -> Tensor:
@@ -55,7 +56,7 @@ def index_to_mask(index: Tensor, size: Optional[int] = None) -> Tensor:
         tensor([False,  True, False,  True, False,  True, False])
     """
     index = index.view(-1)
-    size = int(index.max()) + 1 if size is None else size
+    size = to_int(index.max()) + 1 if size is None else size
     mask = index.new_zeros(size, dtype=torch.bool)
     mask[index] = True
     return mask

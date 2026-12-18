@@ -6,6 +6,7 @@ from torch import Tensor
 from torch_geometric.nn.inits import ones, zeros
 from torch_geometric.typing import OptTensor
 from torch_geometric.utils import scatter
+from torch_geometric.utils.functions import to_int
 
 
 class GraphNorm(torch.nn.Module):
@@ -67,7 +68,7 @@ class GraphNorm(torch.nn.Module):
             batch_size = 1
 
         if batch_size is None:
-            batch_size = int(batch.max()) + 1
+            batch_size = to_int(batch.max()) + 1
 
         mean = scatter(x, batch, 0, batch_size, reduce='mean')
         out = x - mean.index_select(0, batch) * self.mean_scale

@@ -7,6 +7,7 @@ from torch.nn.modules.instancenorm import _InstanceNorm
 
 from torch_geometric.typing import OptTensor
 from torch_geometric.utils import degree, scatter
+from torch_geometric.utils.functions import to_int
 
 
 class InstanceNorm(_InstanceNorm):
@@ -76,7 +77,7 @@ class InstanceNorm(_InstanceNorm):
             return out.squeeze(0).t()
 
         if batch_size is None:
-            batch_size = int(batch.max()) + 1
+            batch_size = to_int(batch.max()) + 1
 
         mean = var = unbiased_var = x  # Dummies.
 
