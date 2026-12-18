@@ -2,8 +2,9 @@ from typing import Optional
 
 import pytest
 import torch
-import torch_geometric.typing
 from torch import Tensor, nn
+
+import torch_geometric.typing
 from torch_geometric.nn import Linear, SAGEConv, summary, to_hetero
 from torch_geometric.nn.models import GCN
 from torch_geometric.testing import withPackage

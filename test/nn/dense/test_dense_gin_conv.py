@@ -2,6 +2,7 @@ import torch
 from torch.nn import Linear as Lin
 from torch.nn import ReLU
 from torch.nn import Sequential as Seq
+
 from torch_geometric.nn import DenseGINConv, GINConv
 
 
@@ -42,7 +43,6 @@ def test_dense_gin_conv():
 
     dense_out = dense_conv(x, adj, mask)
     assert dense_out.size() == (2, 3, channels)
-
 
     assert dense_out[1, 2].abs().sum().item() == 0
     dense_out = dense_out.view(6, channels)[:-1]

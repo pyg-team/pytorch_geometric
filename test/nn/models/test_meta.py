@@ -5,6 +5,7 @@ from torch import Tensor
 from torch.nn import Linear as Lin
 from torch.nn import ReLU
 from torch.nn import Sequential as Seq
+
 from torch_geometric.nn import MetaLayer
 from torch_geometric.utils import scatter
 

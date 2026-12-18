@@ -1,4 +1,5 @@
 import torch
+
 from torch_geometric.utils import (
     contains_isolated_nodes,
     remove_isolated_nodes,
@@ -10,7 +11,6 @@ def test_contains_isolated_nodes():
     assert not contains_isolated_nodes(edge_index)
     assert contains_isolated_nodes(edge_index, num_nodes=3)
 
-
     edge_index = torch.tensor([[0, 1, 2, 0], [1, 0, 2, 0]])
     assert contains_isolated_nodes(edge_index)
 
@@ -21,7 +21,6 @@ def test_remove_isolated_nodes():
     out, _, mask = remove_isolated_nodes(edge_index)
     assert out.tolist() == [[0, 1, 0], [1, 0, 0]]
     assert mask.tolist() == [1, 1]
-
 
     out, _, mask = remove_isolated_nodes(edge_index, num_nodes=3)
     assert out.tolist() == [[0, 1, 0], [1, 0, 0]]

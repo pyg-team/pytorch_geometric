@@ -1,8 +1,9 @@
 from typing import Tuple
 
 import torch
-import torch_geometric.typing
 from torch import Tensor
+
+import torch_geometric.typing
 from torch_geometric.nn import FAConv
 from torch_geometric.testing import is_full_test
 from torch_geometric.typing import SparseTensor
@@ -26,7 +27,6 @@ def test_fa_conv():
         assert torch.allclose(conv(x, x_0, adj2.t()), out, atol=1e-6)
         assert conv._cached_adj_t is not None
         assert torch.allclose(conv(x, x_0, adj2.t()), out, atol=1e-6)
-
 
     conv.reset_parameters()
     assert conv._cached_edge_index is None

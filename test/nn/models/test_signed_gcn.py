@@ -1,4 +1,5 @@
 import torch
+
 from torch_geometric.nn import SignedGCN
 from torch_geometric.testing import has_package
 

@@ -1,4 +1,5 @@
 import torch
+
 from torch_geometric.nn.aggr.utils import (
     InducedSetAttentionBlock,
     MultiheadAttentionBlock,

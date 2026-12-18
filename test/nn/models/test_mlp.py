@@ -1,5 +1,6 @@
 import pytest
 import torch
+
 from torch_geometric.nn import MLP
 
 
@@ -19,7 +20,6 @@ def test_mlp(norm, act_first, plain_last):
     assert str(mlp) == 'MLP(16, 32, 32, 64)'
     out = mlp(x)
     assert out.size() == (4, 64)
-
 
     torch.manual_seed(12345)
     mlp = MLP(

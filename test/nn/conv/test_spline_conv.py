@@ -1,6 +1,7 @@
 import warnings
 
 import torch
+
 import torch_geometric.typing
 from torch_geometric.nn import SplineConv
 from torch_geometric.testing import withPackage
@@ -25,7 +26,6 @@ def test_spline_conv():
     if torch_geometric.typing.WITH_TORCH_SPARSE:
         adj = SparseTensor.from_edge_index(edge_index, value, (4, 4))
         assert torch.allclose(conv(x1, adj.t()), out, atol=1e-6)
-
 
     # Test bipartite message passing:
     conv = SplineConv((8, 16), 32, dim=3, kernel_size=5)

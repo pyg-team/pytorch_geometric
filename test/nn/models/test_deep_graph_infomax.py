@@ -1,4 +1,5 @@
 import torch
+
 from torch_geometric.nn import GCN, DeepGraphInfomax
 from torch_geometric.testing import has_package, withDevice
 
@@ -25,7 +26,6 @@ def test_infomax(device):
 
     loss = model.loss(pos_z, neg_z, summary)
     assert float(loss) >= 0
-
 
     if has_package('sklearn'):
         acc = model.test(

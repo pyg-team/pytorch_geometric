@@ -1,6 +1,7 @@
 import pytest
 import torch
 import torch.nn.functional as F
+
 from torch_geometric.nn import DimeNet, DimeNetPlusPlus
 from torch_geometric.nn.models.dimenet import (
     BesselBasisLayer,

@@ -1,5 +1,6 @@
 import pytest
 import torch
+
 import torch_geometric.typing
 from torch_geometric.nn import CGConv
 from torch_geometric.typing import SparseTensor
@@ -21,7 +22,6 @@ def test_cg_conv(batch_norm):
     if torch_geometric.typing.WITH_TORCH_SPARSE:
         adj2 = SparseTensor.from_edge_index(edge_index, sparse_sizes=(4, 4))
         assert torch.allclose(conv(x1, adj2.t()), out)
-
 
     # Test bipartite message passing:
     adj1 = to_torch_csc_tensor(edge_index, size=(4, 2))
@@ -51,7 +51,6 @@ def test_cg_conv_with_edge_features():
     if torch_geometric.typing.WITH_TORCH_SPARSE:
         adj = SparseTensor.from_edge_index(edge_index, value, (4, 4))
         assert torch.allclose(conv(x1, adj.t()), out)
-
 
     # Test bipartite message passing:
     conv = CGConv((8, 16), dim=3)

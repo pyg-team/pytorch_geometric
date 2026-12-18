@@ -2,6 +2,7 @@ from itertools import product
 
 import pytest
 import torch
+
 from torch_geometric.nn.pool.select import SelectOutput, SelectTopK
 from torch_geometric.nn.pool.select.topk import topk
 from torch_geometric.profile import benchmark

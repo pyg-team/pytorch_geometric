@@ -1,6 +1,7 @@
 import torch
-import torch_geometric.typing
 from torch.nn import Linear, ReLU, Sequential
+
+import torch_geometric.typing
 from torch_geometric.nn import PointTransformerConv
 from torch_geometric.typing import SparseTensor
 from torch_geometric.utils import to_torch_csc_tensor
@@ -24,7 +25,6 @@ def test_point_transformer_conv():
     if torch_geometric.typing.WITH_TORCH_SPARSE:
         adj2 = SparseTensor.from_edge_index(edge_index, sparse_sizes=(4, 4))
         assert torch.allclose(conv(x1, pos1, adj2.t()), out, atol=1e-6)
-
 
     pos_nn = Sequential(Linear(3, 16), ReLU(), Linear(16, 32))
     attn_nn = Sequential(Linear(32, 32), ReLU(), Linear(32, 32))

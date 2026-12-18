@@ -1,4 +1,5 @@
 import torch
+
 from torch_geometric.nn import DiffGroupNorm
 from torch_geometric.testing import withDevice
 
@@ -11,7 +12,6 @@ def test_diff_group_norm(device):
     assert str(norm) == 'DiffGroupNorm(16, groups=4)'
 
     assert torch.allclose(norm(x), x)
-
 
     norm = DiffGroupNorm(16, groups=4, lamda=0.01, device=device)
     assert str(norm) == 'DiffGroupNorm(16, groups=4)'

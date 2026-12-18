@@ -1,5 +1,6 @@
 import pytest
 import torch
+
 from torch_geometric.nn.aggr.fused import FusedAggregation
 from torch_geometric.nn.resolver import aggregation_resolver
 from torch_geometric.profile import benchmark
@@ -30,7 +31,6 @@ def test_fused_aggregation(aggrs):
 
     expected = torch.cat([aggr(y, index) for aggr in aggrs], dim=-1)
     assert torch.allclose(out, expected, atol=1e-5)
-
 
     out.mean().backward()
     assert x.grad is not None

@@ -1,5 +1,6 @@
 import pytest
 import torch
+
 import torch_geometric.typing
 from torch_geometric.nn import ARMAConv
 from torch_geometric.typing import SparseTensor

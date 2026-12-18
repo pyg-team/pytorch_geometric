@@ -6,12 +6,12 @@ from torch import Tensor
 from torch_geometric.nn.conv import MessagePassing
 from torch_geometric.nn.conv.gcn_conv import gcn_norm
 from torch_geometric.nn.dense.linear import Linear
+from torch_geometric.typing import PairTensor  # noqa
 from torch_geometric.typing import (
     Adj,
     NoneType,
     OptPairTensor,
     OptTensor,
-    PairTensor,  # noqa
     SparseTensor,
 )
 from torch_geometric.utils import is_torch_sparse_tensor

@@ -1,5 +1,6 @@
 import pytest
 import torch
+
 import torch_geometric.typing
 from torch_geometric.nn import FastRGCNConv, RGCNConv
 from torch_geometric.testing import withCUDA, withDevice
@@ -78,7 +79,6 @@ def test_rgcn_conv_basic(cls, conf, device):
         if torch_geometric.typing.WITH_TORCH_SPARSE:
             assert torch.allclose(conv(None, adj.t()), out2, atol=1e-3)
             assert torch.allclose(conv(idx1, adj.t()), out2, atol=1e-3)
-
 
     # Test bipartite message passing:
     conv = cls((4, 16), 32, 2, num_bases, num_blocks, aggr='sum').to(device)

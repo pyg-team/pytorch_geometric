@@ -1,5 +1,6 @@
 import pytest
 import torch
+
 from torch_geometric.nn import DenseGraphConv, GraphConv
 from torch_geometric.utils import to_dense_adj
 

@@ -2,8 +2,9 @@ from typing import Optional, Tuple
 
 import pytest
 import torch
-import torch_geometric.typing
 from torch import Tensor
+
+import torch_geometric.typing
 from torch_geometric.nn import TransformerConv
 from torch_geometric.testing import is_full_test
 from torch_geometric.typing import SparseTensor
@@ -33,7 +34,6 @@ def test_transformer_conv(edge_dim, concat):
         adj2 = SparseTensor.from_edge_index(edge_index, edge_attr,
                                             sparse_sizes=(4, 4))
         assert torch.allclose(conv(x1, adj2.t()), out, atol=1e-6)
-
 
     # Test `return_attention_weights`.
     result = conv(x1, edge_index, edge_attr, return_attention_weights=True)

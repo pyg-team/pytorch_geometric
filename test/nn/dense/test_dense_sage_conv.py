@@ -1,4 +1,5 @@
 import torch
+
 from torch_geometric.nn import DenseSAGEConv, SAGEConv
 
 
@@ -36,7 +37,6 @@ def test_dense_sage_conv():
 
     dense_out = dense_conv(x, adj, mask)
     assert dense_out.size() == (2, 3, channels)
-
 
     assert dense_out[1, 2].abs().sum().item() == 0
     dense_out = dense_out.view(6, channels)[:-1]

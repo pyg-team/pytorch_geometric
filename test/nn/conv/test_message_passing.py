@@ -4,9 +4,10 @@ from typing import Optional, Tuple, Union
 
 import pytest
 import torch
-import torch_geometric.typing
 from torch import Tensor
 from torch.nn import Linear
+
+import torch_geometric.typing
 from torch_geometric import EdgeIndex
 from torch_geometric.nn import MessagePassing, aggr
 from torch_geometric.typing import (
@@ -569,7 +570,6 @@ def test_explain_message():
     conv._edge_mask = torch.tensor([1.0, 1.0, 1.0, 1.0])
     conv._apply_sigmoid = False
     out1 = conv(x, edge_index)
-
 
     conv.explain = False
     assert conv.propagate.__module__.endswith('MyExplainConv_propagate')

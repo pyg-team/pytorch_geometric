@@ -1,5 +1,6 @@
 import pytest
 import torch
+
 from torch_geometric.nn import DenseGATConv, GATConv
 
 
@@ -38,7 +39,6 @@ def test_dense_gat_conv(heads, concat):
     mask = torch.tensor([[1, 1, 1], [1, 1, 0]], dtype=torch.bool)
 
     dense_out = dense_conv(x, adj, mask)
-
 
     assert dense_out[1, 2].abs().sum() == 0
     dense_out = dense_out.view(6, dense_out.size(-1))[:-1]

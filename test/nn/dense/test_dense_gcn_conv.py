@@ -1,4 +1,5 @@
 import torch
+
 from torch_geometric.nn import DenseGCNConv, GCNConv
 
 
@@ -36,7 +37,6 @@ def test_dense_gcn_conv():
 
     dense_out = dense_conv(x, adj, mask)
     assert dense_out.size() == (2, 3, channels)
-
 
     assert dense_out[1, 2].abs().sum() == 0
     dense_out = dense_out.view(6, channels)[:-1]

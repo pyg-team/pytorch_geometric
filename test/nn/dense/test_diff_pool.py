@@ -1,6 +1,7 @@
 from itertools import product
 
 import torch
+
 from torch_geometric.nn import dense_diff_pool
 from torch_geometric.profile import benchmark
 

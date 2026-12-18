@@ -1,4 +1,5 @@
 import torch
+
 from torch_geometric.nn import MeanSubtractionNorm
 
 
@@ -8,7 +9,6 @@ def test_mean_subtraction_norm():
 
     norm = MeanSubtractionNorm()
     assert str(norm) == 'MeanSubtractionNorm()'
-
 
     out = norm(x)
     assert out.size() == (6, 16)

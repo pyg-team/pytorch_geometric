@@ -1,4 +1,5 @@
 import torch
+
 import torch_geometric.typing
 from torch_geometric import EdgeIndex
 from torch_geometric.nn import GraphConv
@@ -45,7 +46,6 @@ def test_graph_conv():
     if torch_geometric.typing.WITH_TORCH_SPARSE:
         adj4 = SparseTensor.from_edge_index(edge_index, value, (4, 4))
         assert torch.allclose(conv(x1, adj4.t()), out2, atol=1e-6)
-
 
     # Test bipartite message passing:
     adj1 = to_torch_csc_tensor(edge_index, size=(4, 2))

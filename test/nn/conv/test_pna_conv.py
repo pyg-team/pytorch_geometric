@@ -1,5 +1,6 @@
 import pytest
 import torch
+
 import torch_geometric.typing
 from torch_geometric.data import Data
 from torch_geometric.loader import DataLoader, NeighborLoader

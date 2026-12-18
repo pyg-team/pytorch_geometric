@@ -1,4 +1,5 @@
 import torch
+
 from torch_geometric.nn import MessageNorm
 from torch_geometric.testing import withDevice
 
@@ -11,7 +12,6 @@ def test_message_norm(device):
     msg = torch.randn(100, 16, device=device)
     out = norm(x, msg)
     assert out.size() == (100, 16)
-
 
     norm = MessageNorm(learn_scale=False, device=device)
     assert str(norm) == 'MessageNorm(learn_scale=False)'

@@ -1,4 +1,5 @@
 import torch
+
 import torch_geometric.typing
 from torch_geometric.nn import RECT_L
 from torch_geometric.typing import SparseTensor

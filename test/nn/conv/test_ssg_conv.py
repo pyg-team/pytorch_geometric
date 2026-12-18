@@ -1,4 +1,5 @@
 import torch
+
 import torch_geometric.typing
 from torch_geometric.nn import SSGConv
 from torch_geometric.typing import SparseTensor
@@ -28,7 +29,6 @@ def test_ssg_conv():
         adj4 = SparseTensor.from_edge_index(edge_index, value, (4, 4))
         assert torch.allclose(conv(x, adj3.t()), out1, atol=1e-6)
         assert torch.allclose(conv(x, adj4.t()), out2, atol=1e-6)
-
 
     conv.cached = True
     conv(x, edge_index)

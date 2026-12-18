@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pytest
 import torch
+
 from torch_geometric import is_in_onnx_export, safe_onnx_export
 
 # Global mock to prevent ANY real ONNX calls in tests

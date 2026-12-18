@@ -1,5 +1,6 @@
 import pytest
 import torch
+
 from torch_geometric.nn import HeteroLayerNorm, LayerNorm
 from torch_geometric.testing import withDevice
 
@@ -13,7 +14,6 @@ def test_layer_norm(device, affine, mode):
 
     norm = LayerNorm(16, affine=affine, mode=mode, device=device)
     assert str(norm) == f'LayerNorm(16, affine={affine}, mode={mode})'
-
 
     out1 = norm(x)
     assert out1.size() == (100, 16)

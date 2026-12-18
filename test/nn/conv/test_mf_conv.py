@@ -1,4 +1,5 @@
 import torch
+
 import torch_geometric.typing
 from torch_geometric.nn import MFConv
 from torch_geometric.typing import SparseTensor
@@ -18,7 +19,6 @@ def test_mf_conv():
     if torch_geometric.typing.WITH_TORCH_SPARSE:
         adj = SparseTensor.from_edge_index(edge_index, sparse_sizes=(4, 4))
         assert torch.allclose(conv(x1, adj.t()), out)
-
 
     # Test bipartite message passing:
     conv = MFConv((8, 16), 32)

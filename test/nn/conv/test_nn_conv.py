@@ -1,8 +1,9 @@
 import torch
-import torch_geometric.typing
 from torch.nn import Linear as Lin
 from torch.nn import ReLU
 from torch.nn import Sequential as Seq
+
+import torch_geometric.typing
 from torch_geometric.nn import NNConv
 from torch_geometric.testing import withCUDA
 from torch_geometric.typing import SparseTensor
@@ -34,7 +35,6 @@ def test_nn_conv(device):
     if torch_geometric.typing.WITH_TORCH_SPARSE:
         adj2 = SparseTensor.from_edge_index(edge_index, value, (4, 4))
         assert torch.allclose(conv(x1, adj2.t()), out)
-
 
     # Test bipartite message passing:
     adj1 = to_torch_coo_tensor(edge_index, value, size=(4, 2))

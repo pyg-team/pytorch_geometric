@@ -3,6 +3,7 @@ import warnings
 
 import pytest
 import torch
+
 import torch_geometric.typing
 from torch_geometric import EdgeIndex
 from torch_geometric.profile import benchmark

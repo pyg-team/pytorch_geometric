@@ -1,5 +1,6 @@
 import pytest
 import torch
+
 from torch_geometric.nn import MLPAggregation, SAGEConv
 from torch_geometric.testing import (
     assert_module,
@@ -19,7 +20,6 @@ def test_sage_conv(project, aggr):
     assert str(conv) == f'SAGEConv(8, 32, aggr={aggr})'
 
     assert_module(conv, x, edge_index, expected_size=(4, 32))
-
 
     # Test bipartite message passing:
     x1 = torch.randn(4, 8)

@@ -1,11 +1,8 @@
 import pytest
 import torch
+
 from torch_geometric.nn import Node2Vec
-from torch_geometric.testing import (
-    has_package,
-    withDevice,
-    withPackage,
-)
+from torch_geometric.testing import has_package, withDevice, withPackage
 
 
 @withDevice

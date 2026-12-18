@@ -1,4 +1,5 @@
 import torch
+
 import torch_geometric.typing
 from torch_geometric.nn import WLConvContinuous
 from torch_geometric.testing import is_full_test
@@ -18,7 +19,6 @@ def test_wl_conv():
     if torch_geometric.typing.WITH_TORCH_SPARSE:
         adj = SparseTensor.from_edge_index(edge_index, sparse_sizes=(3, 3))
         assert torch.allclose(conv(x, adj.t()), out)
-
 
     # Test bipartite message passing:
     x1 = torch.randn(4, 8)

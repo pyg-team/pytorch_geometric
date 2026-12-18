@@ -1,5 +1,6 @@
 import pytest
 import torch
+
 import torch_geometric.typing
 from torch_geometric.nn import DNAConv
 from torch_geometric.typing import SparseTensor
@@ -17,12 +18,10 @@ def test_dna_conv(channels, num_layers):
     out = conv(x, edge_index)
     assert out.size() == (4, channels)
 
-
     conv = DNAConv(channels, heads=1, groups=1, dropout=0.0)
     assert str(conv) == 'DNAConv(32, heads=1, groups=1)'
     out = conv(x, edge_index)
     assert out.size() == (4, channels)
-
 
     conv = DNAConv(channels, heads=1, groups=1, dropout=0.0, cached=True)
     out = conv(x, edge_index)
@@ -54,7 +53,6 @@ def test_dna_conv_sparse_tensor(channels, num_layers):
         adj4 = SparseTensor.from_edge_index(edge_index, value, (4, 4))
         assert torch.allclose(conv(x, adj3.t()), out1, atol=1e-6)
         assert torch.allclose(conv(x, adj4.t()), out2, atol=1e-6)
-
 
     conv = DNAConv(channels, heads=1, groups=1, dropout=0.0, cached=True)
 

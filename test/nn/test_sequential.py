@@ -3,6 +3,7 @@ from collections import OrderedDict
 import torch
 import torch.fx
 from torch.nn import Dropout, Linear, ReLU
+
 from torch_geometric.nn import (
     GCNConv,
     JumpingKnowledge,

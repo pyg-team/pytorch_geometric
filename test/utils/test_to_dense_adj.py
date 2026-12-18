@@ -1,4 +1,5 @@
 import torch
+
 from torch_geometric.utils import to_dense_adj
 
 
@@ -13,7 +14,6 @@ def test_to_dense_adj():
     assert adj.size() == (2, 3, 3)
     assert adj[0].tolist() == [[1, 1, 0], [1, 0, 0], [0, 0, 0]]
     assert adj[1].tolist() == [[0, 1, 0], [0, 0, 1], [1, 0, 0]]
-
 
     adj = to_dense_adj(edge_index, batch, max_num_nodes=2)
     assert adj.size() == (2, 2, 2)

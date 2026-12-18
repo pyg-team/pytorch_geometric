@@ -1,4 +1,5 @@
 import torch
+
 from torch_geometric.nn import GraphNorm
 from torch_geometric.testing import withDevice
 
@@ -11,7 +12,6 @@ def test_graph_norm(device):
 
     norm = GraphNorm(16, device=device)
     assert str(norm) == 'GraphNorm(16)'
-
 
     out = norm(x)
     assert out.size() == (200, 16)

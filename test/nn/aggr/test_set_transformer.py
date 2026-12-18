@@ -1,6 +1,7 @@
 import warnings
 
 import torch
+
 import torch_geometric.typing
 from torch_geometric.nn.aggr import SetTransformerAggregation
 

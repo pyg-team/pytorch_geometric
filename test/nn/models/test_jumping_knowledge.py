@@ -1,4 +1,5 @@
 import torch
+
 from torch_geometric.nn import HeteroJumpingKnowledge, JumpingKnowledge
 
 
@@ -12,13 +13,11 @@ def test_jumping_knowledge():
     out = model(xs)
     assert out.size() == (num_nodes, channels * num_layers)
 
-
     model = JumpingKnowledge('max')
     assert str(model) == 'JumpingKnowledge(max)'
 
     out = model(xs)
     assert out.size() == (num_nodes, channels)
-
 
     model = JumpingKnowledge('lstm', channels, num_layers)
     assert str(model) == (f'JumpingKnowledge(lstm, channels='
@@ -45,14 +44,12 @@ def test_hetero_jumping_knowledge():
     for out in out_dict.values():
         assert out.size() == (num_nodes, channels * num_layers)
 
-
     model = HeteroJumpingKnowledge(types, mode='max')
     assert str(model) == 'HeteroJumpingKnowledge(num_types=2, mode=max)'
 
     out_dict = model(xs_dict)
     for out in out_dict.values():
         assert out.size() == (num_nodes, channels)
-
 
     model = HeteroJumpingKnowledge(types, mode='lstm', channels=channels,
                                    num_layers=num_layers)

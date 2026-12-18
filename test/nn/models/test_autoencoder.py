@@ -1,5 +1,6 @@
 import torch
 from torch import Tensor as T
+
 from torch_geometric.data import Data
 from torch_geometric.nn import ARGA, ARGVA, GAE, VGAE
 from torch_geometric.testing import has_package
@@ -25,7 +26,6 @@ def test_gae():
     edge_index = torch.tensor([[0, 1], [1, 2]])
     value = model.decode(z, edge_index)
     assert torch.allclose(value, torch.tensor([-1.0, 4.0]).sigmoid())
-
 
     edge_index = torch.tensor([[0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
                                [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]])

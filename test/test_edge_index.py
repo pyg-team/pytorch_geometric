@@ -5,8 +5,9 @@ from typing import List
 import numpy as np
 import pytest
 import torch
-import torch_geometric
 from torch import Tensor, tensor
+
+import torch_geometric
 from torch_geometric import EdgeIndex, Index
 from torch_geometric.edge_index import (
     ReduceType,

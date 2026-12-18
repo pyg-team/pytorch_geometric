@@ -1,5 +1,5 @@
-
 import torch
+
 import torch_geometric.typing
 from torch_geometric.utils import sort_edge_index
 

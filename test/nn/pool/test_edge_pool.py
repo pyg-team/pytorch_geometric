@@ -1,4 +1,5 @@
 import torch
+
 from torch_geometric.nn import EdgePooling
 from torch_geometric.utils import scatter
 
@@ -55,14 +56,12 @@ def test_edge_pooling():
     assert new_edge_index.tolist() == [[0, 1, 1, 2, 2, 3], [0, 1, 2, 1, 2, 2]]
     assert new_batch.tolist() == [1, 0, 0, 0]
 
-
     # Test unpooling:
     out = op.unpool(new_x, unpool_info)
     assert out[0].size() == x.size()
     assert out[0].tolist() == [[1], [1], [5], [5], [9], [9], [-1]]
     assert torch.equal(out[1], edge_index)
     assert torch.equal(out[2], batch)
-
 
     # Test edge cases.
     x = torch.tensor([[0.0], [1.0], [2.0], [3.0], [4.0], [5.0]])

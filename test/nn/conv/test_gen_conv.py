@@ -1,5 +1,6 @@
 import pytest
 import torch
+
 import torch_geometric.typing
 from torch_geometric.nn import GENConv
 from torch_geometric.testing import is_full_test
@@ -38,7 +39,6 @@ def test_gen_conv(aggr):
         adj4 = SparseTensor.from_edge_index(edge_index, value, (4, 4))
         assert torch.allclose(conv(x1, adj3.t()), out1, atol=1e-4)
         assert torch.allclose(conv(x1, adj4.t()), out2, atol=1e-4)
-
 
     # Test bipartite message passing:
     adj1 = to_torch_coo_tensor(edge_index, size=(4, 2))

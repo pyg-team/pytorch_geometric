@@ -2,6 +2,7 @@ from itertools import product
 
 import pytest
 import torch
+
 import torch_geometric.typing
 from torch_geometric.profile import benchmark
 from torch_geometric.testing import withCUDA, withDevice, withPackage
@@ -41,7 +42,6 @@ def test_scatter(reduce, device):
     out2 = torch_scatter.scatter(src, index, dim=0, reduce=reduce)
     assert out1.device == device
     assert torch.allclose(out1, out2, atol=1e-6)
-
 
     src = torch.randn(8, 100, 16, device=device)
     out1 = scatter(src, index, dim=1, reduce=reduce)
