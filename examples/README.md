@@ -25,6 +25,7 @@ For examples on [Open Graph Benchmark](https://ogb.stanford.edu/) datasets, see 
 - [`ogbn_train_perforatedai.py`](https://github.com/PerforatedAI/PerforatedAI-Examples/tree/master/otherExamples/torch_geometric/OGBNProducts) shows how to optimize the `ogbn_train.py` workflow using [Perforated AI](https://github.com/PerforatedAI/PerforatedAI-API). Perforated AI provides a PyTorch add-on which increases network accuracy by empowering each artificial neuron with artificial dendrites.
 
 For an example on [Relational Deep Learning](https://arxiv.org/abs/2312.04615) with the [RelBench datasets](https://relbench.stanford.edu/), see [`rdl.py`](./rdl.py).
+For the [RelGNN](https://arxiv.org/abs/2502.06784) model on RelBench, see [`contrib/relgnn_relbench.py`](./contrib/relgnn_relbench.py).
 
 For an example on using [GraphLand datasets](https://arxiv.org/abs/2409.14500) for node property prediction, see [`graphland.py`](./graphland.py).
 
