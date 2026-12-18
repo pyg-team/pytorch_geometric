@@ -20,6 +20,7 @@ from ._subgraph import (get_num_hops, subgraph, k_hop_subgraph,
                         bipartite_subgraph)
 from .dropout import dropout_adj, dropout_node, dropout_edge, dropout_path
 from ._homophily import homophily
+from ._rewire import rewire_edges
 from ._assortativity import assortativity
 from ._normalize_edge_index import normalize_edge_index
 from .laplacian import get_laplacian
@@ -91,6 +92,7 @@ __all__ = [
     'dropout_path',
     'dropout_adj',
     'homophily',
+    'rewire_edges',
     'assortativity',
     'normalize_edge_index',
     'get_laplacian',
