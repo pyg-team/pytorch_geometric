@@ -2,12 +2,11 @@ from typing import Optional, Tuple
 
 import pytest
 import torch
-from torch import Tensor
-
 import torch_geometric.typing
+from torch import Tensor
 from torch_geometric.nn import TransformerConv
 from torch_geometric.testing import is_full_test
-from torch_geometric.typing import Adj, SparseTensor
+from torch_geometric.typing import SparseTensor
 from torch_geometric.utils import to_torch_csc_tensor
 
 
@@ -35,26 +34,6 @@ def test_transformer_conv(edge_dim, concat):
                                             sparse_sizes=(4, 4))
         assert torch.allclose(conv(x1, adj2.t()), out, atol=1e-6)
 
-    if is_full_test():
-
-        class MyModule(torch.nn.Module):
-            def __init__(self):
-                super().__init__()
-                self.conv = conv
-
-            def forward(
-                self,
-                x: Tensor,
-                edge_index: Adj,
-                edge_attr: Optional[Tensor] = None,
-            ) -> Tensor:
-                return self.conv(x, edge_index, edge_attr)
-
-        jit = torch.jit.script(MyModule())
-        assert torch.allclose(jit(x1, edge_index, edge_attr), out)
-
-        if torch_geometric.typing.WITH_TORCH_SPARSE:
-            assert torch.allclose(jit(x1, adj2.t()), out, atol=1e-6)
 
     # Test `return_attention_weights`.
     result = conv(x1, edge_index, edge_attr, return_attention_weights=True)
@@ -86,7 +65,7 @@ def test_transformer_conv(edge_dim, concat):
                 return self.conv(x, edge_index, edge_attr,
                                  return_attention_weights=True)
 
-        jit = torch.jit.script(MyModule())
+        jit = MyModule()
         result = jit(x1, edge_index, edge_attr)
         assert torch.allclose(result[0], out)
         assert result[1][0].size() == (2, 4)
@@ -109,7 +88,7 @@ def test_transformer_conv(edge_dim, concat):
                     return self.conv(x, edge_index,
                                      return_attention_weights=True)
 
-            jit = torch.jit.script(MyModule())
+            jit = MyModule()
             result = jit(x1, adj2.t())
             assert torch.allclose(result[0], out, atol=1e-6)
             assert result[1].sizes() == [4, 4, 2] and result[1].nnz() == 4
@@ -131,24 +110,3 @@ def test_transformer_conv(edge_dim, concat):
         adj2 = SparseTensor.from_edge_index(edge_index, edge_attr,
                                             sparse_sizes=(4, 2))
         assert torch.allclose(conv((x1, x2), adj2.t()), out, atol=1e-6)
-
-    if is_full_test():
-
-        class MyModule(torch.nn.Module):
-            def __init__(self):
-                super().__init__()
-                self.conv = conv
-
-            def forward(
-                self,
-                x: Tuple[Tensor, Tensor],
-                edge_index: Adj,
-                edge_attr: Optional[Tensor] = None,
-            ) -> Tensor:
-                return self.conv(x, edge_index, edge_attr)
-
-        jit = torch.jit.script(MyModule())
-        assert torch.allclose(jit((x1, x2), edge_index, edge_attr), out)
-
-        if torch_geometric.typing.WITH_TORCH_SPARSE:
-            assert torch.allclose(jit((x1, x2), adj2.t()), out, atol=1e-6)

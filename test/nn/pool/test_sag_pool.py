@@ -1,5 +1,4 @@
 import torch
-
 from torch_geometric.nn import (
     GATConv,
     GCNConv,
@@ -7,7 +6,6 @@ from torch_geometric.nn import (
     SAGEConv,
     SAGPooling,
 )
-from torch_geometric.testing import is_full_test
 
 
 def test_sag_pooling():
@@ -38,13 +36,3 @@ def test_sag_pooling():
         out3 = pool3(x, edge_index)
         assert out3[0].size() == (2, in_channels)
         assert out3[1].size() == (2, 2)
-
-        if is_full_test():
-            jit1 = torch.jit.script(pool1)
-            assert torch.allclose(jit1(x, edge_index)[0], out1[0])
-
-            jit2 = torch.jit.script(pool2)
-            assert torch.allclose(jit2(x, edge_index)[0], out2[0])
-
-            jit3 = torch.jit.script(pool3)
-            assert torch.allclose(jit3(x, edge_index)[0], out3[0])

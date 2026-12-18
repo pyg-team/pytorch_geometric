@@ -1,5 +1,4 @@
 import torch
-
 import torch_geometric.typing
 from torch_geometric.nn import FeaStConv
 from torch_geometric.testing import is_full_test
@@ -24,12 +23,6 @@ def test_feast_conv():
         adj2 = SparseTensor.from_edge_index(edge_index, sparse_sizes=(4, 4))
         assert torch.allclose(conv(x1, adj2.t()), out, atol=1e-6)
 
-    if is_full_test():
-        jit = torch.jit.script(conv)
-        assert torch.allclose(jit(x1, edge_index), out, atol=1e-6)
-
-        if torch_geometric.typing.WITH_TORCH_SPARSE:
-            assert torch.allclose(jit(x1, adj2.t()), out, atol=1e-6)
 
     # Test bipartite message passing:
     adj1 = to_torch_csc_tensor(edge_index, size=(4, 2))

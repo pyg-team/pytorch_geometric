@@ -1,6 +1,5 @@
 import pytest
 import torch
-
 import torch_geometric.typing
 from torch_geometric.nn import MultiAggregation
 
@@ -45,6 +44,3 @@ def test_multi_aggr(multi_aggr_tuple):
             aggr(x, ptr=ptr)
     else:
         assert torch.allclose(out, aggr(x, ptr=ptr))
-
-    jit = torch.jit.script(aggr)
-    assert torch.allclose(out, jit(x, index))

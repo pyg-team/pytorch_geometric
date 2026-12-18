@@ -1,9 +1,7 @@
-import io
 
 import torch
-
 from torch_geometric.nn import ASAPooling, GCNConv, GraphConv
-from torch_geometric.testing import is_full_test, onlyFullTest, onlyLinux
+from torch_geometric.testing import onlyLinux
 
 
 @onlyLinux  # TODO  (matthias) Investigate CSR @ CSR support on Windows.
@@ -22,8 +20,6 @@ def test_asap():
         assert out[0].size() == (num_nodes // 2, in_channels)
         assert out[1].size() == (2, 2)
 
-        if is_full_test():
-            torch.jit.script(pool)
 
         pool = ASAPooling(in_channels, ratio=0.5, GNN=GNN, add_self_loops=True)
         assert str(pool) == ('ASAPooling(16, ratio=0.5)')
@@ -36,9 +32,3 @@ def test_asap():
         out = pool(x, edge_index)
         assert out[0].size() == (2, in_channels)
         assert out[1].size() == (2, 2)
-
-
-@onlyFullTest
-def test_asap_jit_save():
-    pool = ASAPooling(in_channels=16)
-    torch.jit.save(torch.jit.script(pool), io.BytesIO())

@@ -1,6 +1,5 @@
 import pytest
 import torch
-
 import torch_geometric.typing
 from torch_geometric.profile import benchmark
 from torch_geometric.utils import softmax
@@ -22,9 +21,6 @@ def test_softmax():
     out = softmax(src, index)
     assert out.tolist() == [[0.5], [0.5], [1], [1]]
     assert softmax(src, ptr=ptr).tolist() == out.tolist()
-
-    jit = torch.jit.script(softmax)
-    assert torch.allclose(jit(src, index), out)
 
 
 def test_softmax_backward():

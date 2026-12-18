@@ -1,10 +1,9 @@
 import pytest
 import torch
-
 from torch_geometric.data import Batch, Data
 from torch_geometric.nn import SchNet
 from torch_geometric.nn.models.schnet import RadiusInteractionGraph
-from torch_geometric.testing import is_full_test, withPackage
+from torch_geometric.testing import withPackage
 
 
 def generate_data():
@@ -42,11 +41,6 @@ def test_schnet(use_interaction_graph, use_atomref):
     with torch.no_grad():
         out = model(data.z, data.pos)
         assert out.size() == (1, 1)
-
-        if is_full_test():
-            jit = torch.jit.export(model)
-            out = jit(data.z, data.pos)
-            assert out.size() == (1, 1)
 
 
 @withPackage('pyg_lib')

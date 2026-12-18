@@ -1,5 +1,4 @@
 import torch
-
 from torch_geometric.utils import index_to_mask, mask_select, mask_to_index
 
 
@@ -10,9 +9,6 @@ def test_mask_select():
     out = mask_select(src, 0, mask)
     assert out.size() == (3, 8)
     assert torch.equal(src[torch.tensor([1, 3, 5])], out)
-
-    jit = torch.jit.script(mask_select)
-    assert torch.equal(jit(src, 0, mask), out)
 
 
 def test_index_to_mask():

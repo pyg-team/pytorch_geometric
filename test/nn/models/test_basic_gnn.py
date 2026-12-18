@@ -6,7 +6,6 @@ import warnings
 import pytest
 import torch
 import torch.nn.functional as F
-
 from torch_geometric.data import Data
 from torch_geometric.loader import NeighborLoader
 from torch_geometric.nn import SAGEConv
@@ -135,16 +134,6 @@ def test_edge_cnn(out_dim, dropout, act, norm, jk):
     assert model(x, edge_index).size() == (3, out_channels)
 
 
-def test_jit():
-    x = torch.randn(3, 8)
-    edge_index = torch.tensor([[0, 1, 1, 2], [1, 0, 2, 1]])
-
-    model = GCN(8, 16, num_layers=2)
-    model = torch.jit.script(model)
-
-    assert model(x, edge_index).size() == (3, 16)
-
-
 @pytest.mark.parametrize('out_dim', out_dims)
 @pytest.mark.parametrize('jk', jks)
 def test_one_layer_gnn(out_dim, jk):
@@ -253,7 +242,6 @@ def test_packaging():
 def test_onnx(tmp_path: str) -> None:
     import onnx
     import onnxruntime as ort
-
     from torch_geometric import safe_onnx_export
 
     warnings.filterwarnings('ignore', '.*tensor to a Python boolean.*')

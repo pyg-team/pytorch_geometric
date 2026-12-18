@@ -3,7 +3,6 @@ from typing import Tuple
 import pytest
 import torch
 from torch import Tensor
-
 from torch_geometric.experimental import set_experimental_mode
 from torch_geometric.testing import onlyFullTest
 from torch_geometric.utils import to_dense_batch
@@ -114,9 +113,8 @@ def test_to_dense_batch_overflow():
 
 
 @onlyFullTest
-def test_to_dense_batch_jit():
-    @torch.jit.script
-    def to_dense_batch_jit(
+def test_to_dense_batch_tensor_fill():
+    def to_dense_batch_tensor_fill(
         x: Tensor,
         batch: Tensor,
         fill_value: Tensor,
@@ -126,6 +124,6 @@ def test_to_dense_batch_jit():
     x = torch.randn(6, 2)
     batch = torch.tensor([0, 0, 1, 2, 2, 2])
 
-    out, mask = to_dense_batch_jit(x, batch, fill_value=torch.tensor(0.0))
+    out, mask = to_dense_batch_tensor_fill(x, batch, fill_value=torch.tensor(0.0))
     assert out.size() == (3, 3, 2)
     assert mask.size() == (3, 3)

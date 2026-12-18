@@ -1,5 +1,4 @@
 import torch
-
 from torch_geometric.datasets.icews import EventDataset
 from torch_geometric.loader import DataLoader
 from torch_geometric.nn import RENet
@@ -45,8 +44,6 @@ def test_re_net(tmp_path):
     model = RENet(dataset.num_nodes, dataset.num_rels, hidden_channels=16,
                   seq_len=4)
 
-    if is_full_test():
-        jit = torch.jit.export(model)
 
     logits = torch.randn(6, 6)
     y = torch.tensor([0, 1, 2, 3, 4, 5])

@@ -684,7 +684,7 @@ def _new_index_select(
     # We convert any index tensor in the first dimension into a tensor. This
     # means that downstream handling (i.e. in `aten.index_select.default`)
     # needs to take this pre-conversion into account.
-    if (not torch.jit.is_scripting() and isinstance(input, HashTensor)
+    if (isinstance(input, HashTensor)
             and isinstance(dim, int) and (dim == 0 or dim == -input.dim())):
         index = as_key_tensor(index, device=input.device)
 
@@ -741,7 +741,7 @@ def _new_select(
     # We convert any index in the first dimension into an integer. This means
     # that downstream handling (i.e. in `aten.select.int`) needs to take this
     # pre-conversion into account.
-    if (not torch.jit.is_scripting() and isinstance(input, HashTensor)
+    if (isinstance(input, HashTensor)
             and isinstance(dim, int) and (dim == 0 or dim == -input.dim())):
         index = int(as_key_tensor([index]))
 

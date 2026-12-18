@@ -1,6 +1,11 @@
 TorchScript Support
 ===================
 
+.. warning::
+
+    PyG 2.9 drops support for ``torch.jit.script`` because PyTorch 2.16 removed it.
+    This guide is retained for users of PyG 2.8 and earlier.
+
 TorchScript is a way to create serializable and optimizable models from :pytorch:`PyTorch` code.
 Any TorchScript program can be saved from a :python:`Python` process and loaded in a process where there is no :python:`Python` dependency.
 If you are unfamilar with TorchScript, we recommend to read the official "`Introduction to TorchScript <https://pytorch.org/tutorials/beginner/Intro_to_TorchScript_tutorial.html>`_" tutorial first.
@@ -42,7 +47,7 @@ The instantiated model can now be directly passed into :meth:`torch.jit.script`:
     model = torch.jit.script(model)
 
 That is all you need to know on how to convert your :pyg:`PyG` models to TorchScript programs.
-You can have a further look at our JIT examples that show-case how to obtain TorchScript programs for `node <https://github.com/pyg-team/pytorch_geometric/blob/master/examples/jit/gat.py>`_ and `graph classification <https://github.com/pyg-team/pytorch_geometric/blob/master/examples/jit/gin.py>`_ models.
+You can have a further look at our JIT examples that show-case how to obtain TorchScript programs for `node <https://github.com/pyg-team/pytorch_geometric/blob/2.8.0/examples/jit/gat.py>`_ and `graph classification <https://github.com/pyg-team/pytorch_geometric/blob/2.8.0/examples/jit/gin.py>`_ models.
 
 Creating Jittable GNN Operators
 --------------------------------

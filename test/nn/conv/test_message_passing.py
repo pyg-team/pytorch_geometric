@@ -4,10 +4,9 @@ from typing import Optional, Tuple, Union
 
 import pytest
 import torch
+import torch_geometric.typing
 from torch import Tensor
 from torch.nn import Linear
-
-import torch_geometric.typing
 from torch_geometric import EdgeIndex
 from torch_geometric.nn import MessagePassing, aggr
 from torch_geometric.typing import (
@@ -175,9 +174,6 @@ def test_my_commented_conv():
     conv = MyCommentedConv()
     conv(x, edge_index)
 
-    jit = torch.jit.script(conv)
-    jit(x, edge_index)
-
 
 class MyKwargsConv(MessagePassing):
     def __init__(self) -> None:
@@ -193,9 +189,6 @@ def test_my_kwargs_conv():
 
     conv = MyKwargsConv()
     conv(x, edge_index)
-
-    jit = torch.jit.script(conv)
-    jit(x, edge_index)
 
 
 def test_my_conv_out_of_bounds():
@@ -213,7 +206,7 @@ def test_my_conv_out_of_bounds():
         conv(x, edge_index, value)
 
 
-def test_my_conv_jit():
+def test_my_conv_with_explicit_size():
     x1 = torch.randn(4, 8)
     x2 = torch.randn(2, 16)
     edge_index = torch.tensor([[0, 1, 2, 3], [0, 0, 1, 1]])
@@ -222,45 +215,33 @@ def test_my_conv_jit():
     conv = MyConv(8, 32)
     out = conv(x1, edge_index, value)
 
-    jit = torch.jit.script(conv)
-    assert torch.allclose(jit(x1, edge_index, value), out, atol=1e-6)
-    assert torch.allclose(jit(x1, edge_index, value, (4, 4)), out, atol=1e-6)
+    assert torch.allclose(conv(x1, edge_index, value), out, atol=1e-6)
+    assert torch.allclose(conv(x1, edge_index, value, (4, 4)), out, atol=1e-6)
 
     if torch_geometric.typing.WITH_TORCH_SPARSE:
         adj = SparseTensor.from_edge_index(edge_index, value, (4, 4))
 
-        assert torch.allclose(jit(x1, adj.t()), out, atol=1e-6)
-        jit.fuse = False
-        assert torch.allclose(jit(x1, adj.t()), out, atol=1e-6)
-        jit.fuse = True
+        assert torch.allclose(conv(x1, adj.t()), out, atol=1e-6)
+        conv.fuse = False
+        assert torch.allclose(conv(x1, adj.t()), out, atol=1e-6)
+        conv.fuse = True
 
     conv = MyConv((8, 16), 32)
     out1 = conv((x1, x2), edge_index, value)
     out2 = conv((x1, None), edge_index, value, (4, 2))
 
-    jit = torch.jit.script(conv)
-    assert torch.allclose(jit((x1, x2), edge_index, value), out1)
-    assert torch.allclose(jit((x1, x2), edge_index, value, (4, 2)), out1)
-    assert torch.allclose(jit((x1, None), edge_index, value, (4, 2)), out2)
+    assert torch.allclose(conv((x1, x2), edge_index, value), out1)
+    assert torch.allclose(conv((x1, x2), edge_index, value, (4, 2)), out1)
 
     if torch_geometric.typing.WITH_TORCH_SPARSE:
         adj = SparseTensor.from_edge_index(edge_index, value, (4, 2))
 
-        assert torch.allclose(jit((x1, x2), adj.t()), out1, atol=1e-6)
-        assert torch.allclose(jit((x1, None), adj.t()), out2, atol=1e-6)
-        jit.fuse = False
-        assert torch.allclose(jit((x1, x2), adj.t()), out1, atol=1e-6)
-        assert torch.allclose(jit((x1, None), adj.t()), out2, atol=1e-6)
-        jit.fuse = True
-
-
-def test_my_conv_jit_save(tmp_path):
-    path = osp.join(tmp_path, 'model.pt')
-
-    conv = MyConv(8, 32)
-    conv = torch.jit.script(conv)
-    torch.jit.save(conv, path)
-    conv = torch.jit.load(path)
+        assert torch.allclose(conv((x1, x2), adj.t()), out1, atol=1e-6)
+        assert torch.allclose(conv((x1, None), adj.t()), out2, atol=1e-6)
+        conv.fuse = False
+        assert torch.allclose(conv((x1, x2), adj.t()), out1, atol=1e-6)
+        assert torch.allclose(conv((x1, None), adj.t()), out2, atol=1e-6)
+        conv.fuse = True
 
 
 @pytest.mark.parametrize('aggr', ['add', 'sum', 'mean', 'min', 'max', 'mul'])
@@ -335,21 +316,6 @@ def test_my_multiple_aggr_conv(multi_aggr_tuple):
         assert torch.allclose(conv(x, adj2.t()), out)
 
 
-def test_my_multiple_aggr_conv_jit():
-    x = torch.randn(4, 16)
-    edge_index = torch.tensor([[0, 1, 2, 3], [0, 0, 1, 1]])
-
-    conv = MyMultipleAggrConv()
-    out = conv(x, edge_index)
-
-    jit = torch.jit.script(conv)
-    assert torch.allclose(jit(x, edge_index), out)
-
-    if torch_geometric.typing.WITH_TORCH_SPARSE:
-        adj = SparseTensor.from_edge_index(edge_index, sparse_sizes=(4, 4))
-        assert torch.allclose(jit(x, adj.t()), out)
-
-
 def test_copy():
     conv = MyConv(8, 32)
     conv2 = copy.copy(conv)
@@ -404,21 +370,6 @@ def test_my_edge_conv():
     if torch_geometric.typing.WITH_TORCH_SPARSE:
         adj2 = SparseTensor.from_edge_index(edge_index, sparse_sizes=(4, 4))
         assert torch.allclose(conv(x, adj2.t()), out)
-
-
-def test_my_edge_conv_jit():
-    x = torch.randn(4, 16)
-    edge_index = torch.tensor([[0, 1, 2, 3], [0, 0, 1, 1]])
-
-    conv = MyEdgeConv()
-    out = conv(x, edge_index)
-
-    jit = torch.jit.script(conv)
-    assert torch.allclose(jit(x, edge_index), out)
-
-    if torch_geometric.typing.WITH_TORCH_SPARSE:
-        adj = SparseTensor.from_edge_index(edge_index, sparse_sizes=(4, 4))
-        assert torch.allclose(jit(x, adj.t()), out)
 
 
 num_pre_hook_calls = 0
@@ -561,10 +512,6 @@ def test_my_default_arg_conv():
         adj2 = SparseTensor.from_edge_index(edge_index, sparse_sizes=(4, 4))
         assert conv(x, adj2.t()).view(-1).tolist() == [0, 0, 0, 0]
 
-    jit = torch.jit.script(conv)
-    assert jit(x, edge_index).view(-1).tolist() == [0, 0, 0, 0]
-    assert jit(x, adj1.t()).view(-1).tolist() == [0, 0, 0, 0]
-
 
 class MyMultipleOutputConv(MessagePassing):
     def __init__(self):
@@ -596,22 +543,6 @@ def test_tuple_output():
     assert isinstance(out1, tuple) and len(out1) == 2
 
 
-def test_tuple_output_jit():
-    conv = MyMultipleOutputConv()
-
-    x = torch.randn(4, 8)
-    edge_index = torch.tensor([[0, 1, 2, 3], [0, 0, 1, 1]])
-
-    out1 = conv(x, edge_index)
-    assert isinstance(out1, tuple) and len(out1) == 2
-
-    jit = torch.jit.script(conv)
-    out2 = jit(x, edge_index)
-    assert isinstance(out2, tuple) and len(out2) == 2
-    assert torch.allclose(out1[0], out2[0])
-    assert torch.allclose(out1[1], out2[1])
-
-
 class MyExplainConv(MessagePassing):
     def __init__(self):
         super().__init__(aggr='add')
@@ -639,9 +570,6 @@ def test_explain_message():
     conv._apply_sigmoid = False
     out1 = conv(x, edge_index)
 
-    # TorchScript should still work since it relies on class methods
-    # (but without explainability).
-    torch.jit.script(conv)
 
     conv.explain = False
     assert conv.propagate.__module__.endswith('MyExplainConv_propagate')
@@ -702,6 +630,8 @@ def test_message_passing_int32_edge_index():
     assert conv(x, edge_index, edge_weight).size() == (4, 32)
 
 
+@pytest.mark.skipif(not hasattr(torch.jit, 'trace'),
+                    reason='PyTorch does not provide torch.jit.trace')
 @pytest.mark.parametrize('num_nodes', [4, 8, 2, 0])
 def test_traceable_my_conv_with_self_loops(num_nodes):
     # `torch.jit.trace` a `MessagePassing` layer that adds self loops and test
@@ -711,7 +641,6 @@ def test_traceable_my_conv_with_self_loops(num_nodes):
 
     conv = MyConvWithSelfLoops()
     traced_conv = torch.jit.trace(conv, ((x, edge_index)))
-    scripted_conv = torch.jit.script(conv)
 
     x = torch.randn(num_nodes, 16)
     if num_nodes > 0:
@@ -724,10 +653,8 @@ def test_traceable_my_conv_with_self_loops(num_nodes):
 
     out = conv(x, edge_index)
     traced_out = traced_conv(x, edge_index)
-    scripted_out = scripted_conv(x, edge_index)
 
     assert torch.allclose(out, traced_out)
-    assert torch.allclose(out, scripted_out)
 
 
 def test_pickle(tmp_path):
@@ -738,7 +665,7 @@ def test_pickle(tmp_path):
     MyConv.propagate = MyConv._orig_propagate
 
     model = torch.load(path, weights_only=False)
-    torch.jit.script(model)
+    assert isinstance(model, MyConv)
 
 
 class MyOptionalEdgeAttrConv(MessagePassing):

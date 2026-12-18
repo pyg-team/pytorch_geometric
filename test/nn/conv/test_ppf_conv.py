@@ -1,10 +1,9 @@
 import torch
 import torch.nn.functional as F
+import torch_geometric.typing
 from torch.nn import Linear as Lin
 from torch.nn import ReLU
 from torch.nn import Sequential as Seq
-
-import torch_geometric.typing
 from torch_geometric.nn import PPFConv
 from torch_geometric.testing import is_full_test
 from torch_geometric.typing import SparseTensor
@@ -40,12 +39,6 @@ def test_ppf_conv():
         adj2 = SparseTensor.from_edge_index(edge_index, sparse_sizes=(4, 4))
         assert torch.allclose(conv(x1, pos1, n1, adj2.t()), out, atol=1e-3)
 
-    if is_full_test():
-        jit = torch.jit.script(conv)
-        assert torch.allclose(jit(x1, pos1, n1, edge_index), out, atol=1e-3)
-
-        if torch_geometric.typing.WITH_TORCH_SPARSE:
-            assert torch.allclose(jit(x1, pos1, n1, adj2.t()), out, atol=1e-3)
 
     # Test bipartite message passing:
     adj1 = to_torch_csc_tensor(edge_index, size=(4, 2))

@@ -1,9 +1,8 @@
 import torch
+import torch_geometric.typing
 from torch.nn import Linear as Lin
 from torch.nn import ReLU
 from torch.nn import Sequential as Seq
-
-import torch_geometric.typing
 from torch_geometric.nn import GINConv, GINEConv
 from torch_geometric.testing import is_full_test
 from torch_geometric.typing import SparseTensor
@@ -33,13 +32,6 @@ def test_gin_conv():
         adj2 = SparseTensor.from_edge_index(edge_index, sparse_sizes=(4, 4))
         assert torch.allclose(conv(x1, adj2.t()), out, atol=1e-6)
 
-    if is_full_test():
-        jit = torch.jit.script(conv)
-        assert torch.allclose(jit(x1, edge_index), out, atol=1e-6)
-        assert torch.allclose(jit(x1, edge_index, size=(4, 4)), out, atol=1e-6)
-
-        if torch_geometric.typing.WITH_TORCH_SPARSE:
-            assert torch.allclose(jit(x1, adj2.t()), out, atol=1e-6)
 
     # Test bipartite message passing:
     adj1 = to_torch_csc_tensor(edge_index, size=(4, 2))
@@ -90,13 +82,6 @@ def test_gine_conv():
         adj = SparseTensor.from_edge_index(edge_index, value, (4, 4))
         assert torch.allclose(conv(x1, adj.t()), out)
 
-    if is_full_test():
-        jit = torch.jit.script(conv)
-        assert torch.allclose(jit(x1, edge_index, value), out)
-        assert torch.allclose(jit(x1, edge_index, value, size=(4, 4)), out)
-
-        if torch_geometric.typing.WITH_TORCH_SPARSE:
-            assert torch.allclose(jit(x1, adj.t()), out)
 
     # Test bipartite message passing:
     out1 = conv((x1, x2), edge_index, value)

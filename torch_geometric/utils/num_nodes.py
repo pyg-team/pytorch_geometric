@@ -15,7 +15,7 @@ def maybe_num_nodes(
 ) -> int:
     if num_nodes is not None:
         return num_nodes
-    elif not torch.jit.is_scripting() and isinstance(edge_index, EdgeIndex):
+    elif isinstance(edge_index, EdgeIndex):
         return max(edge_index.get_sparse_size())
     elif isinstance(edge_index, Tensor):
         if torch_geometric.utils.is_torch_sparse_tensor(edge_index):

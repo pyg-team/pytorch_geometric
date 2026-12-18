@@ -1,7 +1,6 @@
 import pytest
 import torch
 import torch.nn.functional as F
-
 from torch_geometric.nn import DimeNet, DimeNetPlusPlus
 from torch_geometric.nn.models.dimenet import (
     BesselBasisLayer,
@@ -51,9 +50,6 @@ def test_dimenet(Model):
     with torch.no_grad():
         out = model(z, pos)
         assert out.size() == (1, )
-
-        jit = torch.jit.export(model)
-        assert torch.allclose(jit(z, pos), out)
 
     if is_full_test():
         optimizer = torch.optim.Adam(model.parameters(), lr=0.1)
