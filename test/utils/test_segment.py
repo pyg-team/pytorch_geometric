@@ -33,6 +33,19 @@ def test_segment(device, without_extensions, reduce):
 
 @withCUDA
 @withoutExtensions
+def test_segment_prod(device, without_extensions):
+    src = torch.tensor([2.0, 3.0, -4.0], device=device, requires_grad=True)
+    ptr = torch.tensor([0, 2, 2, 3], device=device)
+
+    out = segment(src, ptr, reduce='prod')
+    torch.testing.assert_close(out, src.new_tensor([6.0, 1.0, -4.0]))
+
+    out.sum().backward()
+    torch.testing.assert_close(src.grad, src.new_tensor([3.0, 2.0, 1.0]))
+
+
+@withCUDA
+@withoutExtensions
 def test_segment_logsumexp(device, without_extensions) -> None:
     src = torch.randn(5, 4, device=device)
 

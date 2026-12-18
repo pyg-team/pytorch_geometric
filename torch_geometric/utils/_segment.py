@@ -21,10 +21,11 @@ def segment(src: Tensor, ptr: Tensor, reduce: str = 'sum') -> Tensor:
             refers to the boundaries of segments such that :obj:`ptr[0] = 0`
             and :obj:`ptr[-1] = src.size(0)`.
         reduce (str, optional): The reduce operation (:obj:`"sum"`,
-            :obj:`"mean"`, :obj:`"min"` or :obj:`"max"`).
+            :obj:`"mean"`, :obj:`"min"`, :obj:`"max"` or :obj:`"prod"`).
             (default: :obj:`"sum"`)
     """
-    if not torch_geometric.typing.WITH_TORCH_SCATTER or is_compiling():
+    if (reduce == 'prod' or not torch_geometric.typing.WITH_TORCH_SCATTER
+            or is_compiling()):
         return _torch_segment(src, ptr, reduce)
 
     if (ptr.dim() == 1 and torch_geometric.typing.WITH_PT20 and src.is_cuda
