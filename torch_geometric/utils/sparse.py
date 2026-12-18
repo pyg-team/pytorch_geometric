@@ -7,7 +7,7 @@ from torch import Tensor
 import torch_geometric.typing
 from torch_geometric.index import index2ptr, ptr2index
 from torch_geometric.typing import SparseTensor
-from torch_geometric.utils import coalesce, cumsum
+from torch_geometric.utils import coalesce
 
 
 def dense_to_sparse(
@@ -87,26 +87,29 @@ def dense_to_sparse(
         edge_index = adj.nonzero().t()
         edge_attr = adj[edge_index[0], edge_index[1]]
         return edge_index, edge_attr
+    elif mask is not None:
+        # Both endpoints must refer to valid nodes, even for non-trailing
+        # padding. Number the retained nodes in batch order.
+        mask = mask.to(adj.device)
+        valid = adj != 0
+        valid &= mask.unsqueeze(-1)
+        valid &= mask.unsqueeze(-2)
+        batch, row, col = valid.nonzero().unbind(1)
+        node_id = mask.flatten().cumsum(0).view_as(mask) - 1
+        edge_index = torch.stack([node_id[batch, row], node_id[batch, col]])
+        return edge_index, adj[batch, row, col]
     else:
         flatten_adj = adj.view(-1, adj.size(-1))
-        if mask is not None:
-            flatten_adj = flatten_adj[mask.view(-1)]
         edge_index = flatten_adj.nonzero().t()
         edge_attr = flatten_adj[edge_index[0], edge_index[1]]
 
-        if mask is None:
-            offset = torch.arange(
-                start=0,
-                end=adj.size(0) * adj.size(2),
-                step=adj.size(2),
-                device=adj.device,
-            )
-            offset = offset.repeat_interleave(adj.size(1))
-        else:
-            count = mask.sum(dim=-1)
-            offset = cumsum(count)[:-1]
-            offset = offset.repeat_interleave(count)
-
+        offset = torch.arange(
+            start=0,
+            end=adj.size(0) * adj.size(2),
+            step=adj.size(2),
+            device=adj.device,
+        )
+        offset = offset.repeat_interleave(adj.size(1))
         edge_index[1] += offset[edge_index[0]]
 
         return edge_index, edge_attr

@@ -81,6 +81,19 @@ def test_dense_to_sparse():
         assert edge_attr.tolist() == [3, 1, 2, 1, 2, 3, 5]
 
 
+def test_dense_to_sparse_node_mask():
+    adj = torch.tensor([
+        [[0, 1, 2], [3, 0, 0], [4, 0, 0]],
+        [[0, 0, 0], [0, 7, 0], [0, 0, 0]],
+    ])
+    mask = torch.tensor([[True, False, True], [False, True, False]])
+
+    edge_index, edge_attr = dense_to_sparse(adj, mask)
+
+    assert edge_index.tolist() == [[0, 1, 2], [1, 0, 2]]
+    assert edge_attr.tolist() == [2, 4, 7]
+
+
 def test_dense_to_sparse_bipartite():
     edge_index, edge_attr = dense_to_sparse(torch.rand(2, 10, 5))
     assert edge_index[0].max() == 19
