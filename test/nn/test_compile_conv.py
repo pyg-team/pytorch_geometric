@@ -46,6 +46,10 @@ def test_compile_conv(device, Conv):
 @withDevice
 @onlyLinux
 @onlyFullTest
+@pytest.mark.skipif(
+    torch.__version__.startswith('2.16.'),
+    reason='PyTorch 2.16 Inductor cannot compile EdgeIndex GNN inputs',
+)
 @pytest.mark.parametrize('Conv', [GCNConv, SAGEConv])
 def test_compile_conv_edge_index(device, Conv):
     import torch._dynamo as dynamo
