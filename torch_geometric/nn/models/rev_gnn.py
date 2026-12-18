@@ -13,7 +13,7 @@ class InvertibleFunction(torch.autograd.Function):
     r"""An invertible autograd function. This allows for automatic
     backpropagation in a reversible fashion so that the memory of intermediate
     results can be freed during the forward pass and be constructed on-the-fly
-    during the bachward pass.
+    during the backward pass.
 
     Args:
         ctx (torch.autograd.function.InvertibleFunctionBackward):
@@ -53,7 +53,7 @@ class InvertibleFunction(torch.autograd.Function):
         if not isinstance(outputs, tuple):
             outputs = (outputs, )
 
-        # Detaches outputs in-place, allows discarding the intermedate result:
+        # Detaches outputs in-place, allows discarding the intermediate result:
         detached_outputs = tuple(element.detach_() for element in outputs)
 
         # Clear memory of node features:
