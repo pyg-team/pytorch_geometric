@@ -33,7 +33,8 @@ jobs:
           if [ "${{ github.event_name }}" = "push" ]; then
             BASE=${{ github.event.before }}
           else
-            BASE=${{ github.event.pull_request.base.sha }}
+            git fetch --no-tags origin "${{ github.event.pull_request.base.ref }}"
+            BASE=FETCH_HEAD
           fi
 
           PATHS=(
