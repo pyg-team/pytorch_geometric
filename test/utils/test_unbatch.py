@@ -23,3 +23,12 @@ def test_unbatch_edge_index():
     edge_indices = unbatch_edge_index(edge_index, batch)
     assert edge_indices[0].tolist() == [[0, 1, 1, 2, 2, 3], [1, 0, 2, 1, 3, 2]]
     assert edge_indices[1].tolist() == [[0, 1, 1, 2], [1, 0, 2, 1]]
+
+
+def test_unbatch_edge_index_trailing_edgeless_graph():
+    batch = torch.tensor([0, 0, 1])
+    edge_index = torch.tensor([[0], [1]])
+
+    first, second = unbatch_edge_index(edge_index, batch)
+    assert torch.equal(first, edge_index)
+    assert second.size() == (2, 0)
