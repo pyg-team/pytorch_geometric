@@ -121,24 +121,22 @@ class APPNP(MessagePassing):
                     if is_torch_sparse_tensor(orig_edge_index):
                         _, edge_weight = to_edge_index(orig_edge_index)
                         edge_weight = F.dropout(edge_weight, p=self.dropout)
-                        edge_index = set_sparse_value(
-                            orig_edge_index, edge_weight)
+                        edge_index = set_sparse_value(orig_edge_index,
+                                                      edge_weight)
                     else:
                         if orig_edge_weight is None:
                             orig_edge_weight = torch.ones(
                                 orig_edge_index.size(1), dtype=x.dtype,
                                 device=x.device)
-                        edge_weight = F.dropout(
-                            orig_edge_weight, p=self.dropout)
+                        edge_weight = F.dropout(orig_edge_weight,
+                                                p=self.dropout)
                 else:
                     value = orig_edge_index.storage.value()
                     if value is None:
-                        value = torch.ones(
-                            orig_edge_index.nnz(), dtype=x.dtype,
-                            device=x.device)
+                        value = torch.ones(orig_edge_index.nnz(),
+                                           dtype=x.dtype, device=x.device)
                     value = F.dropout(value, p=self.dropout)
-                    edge_index = orig_edge_index.set_value(
-                        value, layout='coo')
+                    edge_index = orig_edge_index.set_value(value, layout='coo')
 
             # propagate_type: (x: Tensor, edge_weight: OptTensor)
             x = self.propagate(edge_index, x=x, edge_weight=edge_weight)
