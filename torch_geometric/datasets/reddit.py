@@ -48,7 +48,7 @@ class Reddit(InMemoryDataset):
           - 41
     """
 
-    url = 'https://data.dgl.ai/dataset/reddit.zip'
+    url = 'https://dgl-data.s3-us-west-2.amazonaws.com/dataset/reddit.zip'
 
     def __init__(
         self,
