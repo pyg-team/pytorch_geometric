@@ -11,6 +11,7 @@ from torch_geometric.utils import (
 )
 from torch_geometric.utils._negative_sampling import (
     edge_index_to_vector,
+    sample,
     vector_to_edge_index,
 )
 
@@ -92,6 +93,50 @@ def test_negative_sampling():
     assert neg_edge_index.size(1) == edge_index.size(1) - 1
     assert is_undirected(neg_edge_index)
     assert is_negative(edge_index, neg_edge_index, (4, 4), bipartite=False)
+
+
+def test_negative_sampling_zero_samples_and_empty_graphs():
+    assert sample(10, 0).dtype == torch.long
+    assert sample(10, 0).numel() == 0
+
+    empty = torch.empty((2, 0), dtype=torch.long)
+    single_edge = torch.tensor([[0], [1]], dtype=torch.long)
+    for method in ['sparse', 'dense']:
+        out = negative_sampling(empty, num_nodes=4, method=method)
+        assert out.dtype == torch.long
+        assert out.size() == (2, 0)
+
+        out = negative_sampling(single_edge, num_nodes=4, num_neg_samples=0,
+                                method=method)
+        assert out.dtype == torch.long
+        assert out.size() == (2, 0)
+
+        out = negative_sampling(single_edge, num_nodes=4,
+                                force_undirected=True, method=method)
+        assert out.dtype == torch.long
+        assert out.size() == (2, 0)
+
+        # Batch where graph 0 has no edges and graph 1 has edges:
+        edge_index = torch.tensor([[3, 4], [4, 5]], dtype=torch.long)
+        batch = torch.tensor([0, 0, 0, 1, 1, 1], dtype=torch.long)
+        out = batched_negative_sampling(edge_index, batch, method=method)
+        assert out.dtype == torch.long
+        assert out.size() == (2, 2)
+        assert is_negative(edge_index, out, (6, 6), bipartite=False)
+
+        # Batch where float ratio rounds to 0 negative samples on a graph:
+        edge_index_mixed = torch.tensor(
+            [[0, 1, 3, 4, 3, 5, 4, 5], [1, 2, 4, 5, 5, 3, 3, 4]],
+            dtype=torch.long)
+        out = batched_negative_sampling(edge_index_mixed, batch,
+                                        num_neg_samples=0.2, method=method)
+        assert out.dtype == torch.long
+        assert is_negative(edge_index_mixed, out, (6, 6), bipartite=False)
+
+        # Batch where all graphs are edgeless:
+        out = batched_negative_sampling(empty, batch, method=method)
+        assert out.dtype == torch.long
+        assert out.size() == (2, 0)
 
 
 def test_bipartite_negative_sampling():
