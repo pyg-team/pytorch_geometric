@@ -41,7 +41,7 @@ def test_basic(dtype, device):
         key = torch.tensor([True, False], device=device)
 
     tensor = HashTensor(key)
-    if tensor.is_cuda:
+    if tensor.device.type != 'cpu':
         assert str(tensor) == (f"HashTensor({tensor.as_tensor().tolist()}, "
                                f"device='{tensor.device}')")
     else:
@@ -221,7 +221,7 @@ def test_to_function(device):
 
     out = tensor.to('cpu')
     assert isinstance(out, HashTensor)
-    if key.is_cuda:
+    if key.device.type != 'cpu':
         assert id(out) != id(tensor)
     else:
         assert id(out) == id(tensor)

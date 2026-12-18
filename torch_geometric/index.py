@@ -400,7 +400,9 @@ class Index(Tensor):
             suffixes.append(f'dim_size={self.dim_size}')
         if (self.device.type != torch._C._get_default_device()
                 or (self.device.type == 'cuda'
-                    and torch.cuda.current_device() != self.device.index)
+                    and torch.cuda.current_device() != self.device.index) or
+            (self.device.type == 'tpu' and hasattr(torch, 'accelerator')
+             and torch.accelerator.current_device_index() != self.device.index)
                 or (self.device.type == 'mps')):
             suffixes.append(f"device='{self.device}'")
         if self.dtype != torch.int64:

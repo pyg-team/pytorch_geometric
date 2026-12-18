@@ -121,6 +121,15 @@ def onlyXPU(func: Callable) -> Callable:
     )(func)
 
 
+def onlyTPU(func: Callable) -> Callable:
+    r"""A decorator to skip tests if TPU is not found."""
+    import pytest
+    return pytest.mark.skipif(
+        not torch_geometric.is_tpu_available(),
+        reason="TPU not available",
+    )(func)
+
+
 def onlyOnline(func: Callable) -> Callable:
     r"""A decorator to skip tests if there exists no connection to the
     internet.
@@ -229,6 +238,8 @@ def withDevice(func: Callable) -> Callable:
 
     if torch_geometric.is_xpu_available():
         devices.append(pytest.param(torch.device('xpu:0'), id='xpu'))
+    if torch_geometric.is_tpu_available():
+        devices.append(pytest.param(torch.device('tpu:0'), id='tpu'))
 
     # Additional devices can be registered through environment variables:
     device = os.getenv('TORCH_DEVICE')

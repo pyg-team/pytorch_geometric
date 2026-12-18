@@ -60,7 +60,8 @@ def assert_module(
             :meth:`module.forward`.
     """
     if test_sparse_layouts is None:
-        test_sparse_layouts = SPARSE_LAYOUTS
+        test_sparse_layouts = (SPARSE_LAYOUTS if edge_index.device.type
+                               in ('cpu', 'cuda') else [])
 
     if sparse_size is None:
         if 'size' in kwargs:
