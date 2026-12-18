@@ -49,6 +49,7 @@ jobs:
           TOKENIZERS_PARALLELISM: "false"
           OMP_NUM_THREADS: "1"
           MKL_NUM_THREADS: "1"
+          TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD: "1"
 
       - name: Upload coverage
         uses: codecov/codecov-action@v7
