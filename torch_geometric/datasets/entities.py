@@ -13,6 +13,7 @@ from torch_geometric.data import (
     download_url,
     extract_tar,
 )
+from torch_geometric.io import fs
 from torch_geometric.utils import index_sort
 
 
@@ -124,6 +125,17 @@ class Entities(InMemoryDataset):
         return 'hetero_data.pt' if self.hetero else 'data.pt'
 
     def download(self) -> None:
+        if self.name == 'aifb':
+            # Download the original graph and splits from the RGCN authors.
+            fs.cp(
+                'https://www.dropbox.com/s/fkvgvkygo2gf28k/'
+                'aifb_stripped.nt.gz?dl=1', self.raw_paths[0])
+            url = ('https://raw.githubusercontent.com/tkipf/relational-gcn/'
+                   '4bec1341dd46b72bf482f7ed26c2dca4533577f6/rgcn/data/aifb')
+            for name, path in zip(self.raw_file_names[1:], self.raw_paths[1:]):
+                fs.cp(f'{url}/{name}', path)
+            return
+
         path = download_url(self.url.format(self.name), self.root)
         extract_tar(path, self.raw_dir)
         os.unlink(path)
@@ -152,11 +164,11 @@ class Entities(InMemoryDataset):
         R = 2 * len(relations)
 
         relations_dict = {rel: i for i, rel in enumerate(relations)}
-        nodes_dict = {str(node): i for i, node in enumerate(nodes)}
+        nodes_dict = {node: i for i, node in enumerate(nodes)}
 
         edges = []
         for s, p, o in g.triples((None, None, None)):
-            src, dst = nodes_dict[str(s)], nodes_dict[str(o)]
+            src, dst = nodes_dict[s], nodes_dict[o]
             rel = relations_dict[p]
             edges.append([src, dst, 2 * rel])
             edges.append([dst, src, 2 * rel + 1])
@@ -188,7 +200,7 @@ class Entities(InMemoryDataset):
         train_indices, train_labels = [], []
         for nod, lab in zip(train_labels_df[nodes_header].values,
                             train_labels_df[label_header].values):
-            train_indices.append(nodes_dict[nod])
+            train_indices.append(nodes_dict[rdf.URIRef(nod)])
             train_labels.append(labels_dict[lab])
 
         train_idx = torch.tensor(train_indices, dtype=torch.long)
@@ -198,7 +210,7 @@ class Entities(InMemoryDataset):
         test_indices, test_labels = [], []
         for nod, lab in zip(test_labels_df[nodes_header].values,
                             test_labels_df[label_header].values):
-            test_indices.append(nodes_dict[nod])
+            test_indices.append(nodes_dict[rdf.URIRef(nod)])
             test_labels.append(labels_dict[lab])
 
         test_idx = torch.tensor(test_indices, dtype=torch.long)
