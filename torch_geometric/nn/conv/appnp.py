@@ -1,5 +1,6 @@
 from typing import Optional
 
+import torch
 import torch.nn.functional as F
 from torch import Tensor
 
@@ -109,21 +110,33 @@ class APPNP(MessagePassing):
                     edge_index = cache
 
         h = x
+        # Keep the original (normalized) adjacency around so that edge
+        # dropout is applied independently at every propagation step
+        # instead of cumulatively on the already dropped weights:
+        orig_edge_index = edge_index
+        orig_edge_weight = edge_weight
         for _ in range(self.K):
             if self.dropout > 0 and self.training:
-                if isinstance(edge_index, Tensor):
-                    if is_torch_sparse_tensor(edge_index):
-                        _, edge_weight = to_edge_index(edge_index)
+                if isinstance(orig_edge_index, Tensor):
+                    if is_torch_sparse_tensor(orig_edge_index):
+                        _, edge_weight = to_edge_index(orig_edge_index)
                         edge_weight = F.dropout(edge_weight, p=self.dropout)
-                        edge_index = set_sparse_value(edge_index, edge_weight)
+                        edge_index = set_sparse_value(orig_edge_index,
+                                                      edge_weight)
                     else:
-                        assert edge_weight is not None
-                        edge_weight = F.dropout(edge_weight, p=self.dropout)
+                        if orig_edge_weight is None:
+                            orig_edge_weight = torch.ones(
+                                orig_edge_index.size(1), dtype=x.dtype,
+                                device=x.device)
+                        edge_weight = F.dropout(orig_edge_weight,
+                                                p=self.dropout)
                 else:
-                    value = edge_index.storage.value()
-                    assert value is not None
+                    value = orig_edge_index.storage.value()
+                    if value is None:
+                        value = torch.ones(orig_edge_index.nnz(),
+                                           dtype=x.dtype, device=x.device)
                     value = F.dropout(value, p=self.dropout)
-                    edge_index = edge_index.set_value(value, layout='coo')
+                    edge_index = orig_edge_index.set_value(value, layout='coo')
 
             # propagate_type: (x: Tensor, edge_weight: OptTensor)
             x = self.propagate(edge_index, x=x, edge_weight=edge_weight)

@@ -1,5 +1,6 @@
 import torch
 
+import torch_geometric.nn.conv.appnp as appnp_module
 import torch_geometric.typing
 from torch_geometric.nn import APPNP
 from torch_geometric.testing import is_full_test
@@ -55,3 +56,45 @@ def test_appnp_dropout():
     if torch_geometric.typing.WITH_TORCH_SPARSE:
         adj2 = SparseTensor.from_edge_index(edge_index, sparse_sizes=(4, 4))
         assert torch.allclose(0.1 * x, conv(x, adj2.t()), rtol=1e-5, atol=1e-6)
+
+
+def test_appnp_dropout_not_cumulative(monkeypatch):
+    # Regression test: edge dropout must be applied to the original
+    # normalized edge weights at every propagation step, not cumulatively
+    # to the weights dropped in the previous step.
+    seen = []
+    orig_dropout = appnp_module.F.dropout
+
+    def recording_dropout(input, p=0.5, training=True, inplace=False):
+        seen.append(input.clone())
+        return input * 0.5
+
+    monkeypatch.setattr(appnp_module.F, 'dropout', recording_dropout)
+
+    x = torch.randn(4, 16)
+    edge_index = torch.tensor([[0, 0, 0, 1, 2, 3], [1, 2, 3, 0, 0, 0]])
+    conv = APPNP(K=3, alpha=0.1, dropout=0.5)
+    conv.train()
+    conv(x, edge_index)
+
+    assert len(seen) == 3
+    for weights in seen[1:]:
+        assert torch.equal(weights, seen[0])
+
+    # Same check for the `torch_sparse` adjacency branch:
+    seen.clear()
+    adj1 = to_torch_csc_tensor(edge_index, size=(4, 4))
+    conv(x, adj1.t())
+    assert len(seen) == 3
+    for weights in seen[1:]:
+        assert torch.equal(weights, seen[0])
+
+    if torch_geometric.typing.WITH_TORCH_SPARSE:
+        seen.clear()
+        adj = SparseTensor.from_edge_index(edge_index, sparse_sizes=(4, 4))
+        conv(x, adj.t())
+        assert len(seen) == 3
+        for weights in seen[1:]:
+            assert torch.equal(weights, seen[0])
+
+    monkeypatch.setattr(appnp_module.F, 'dropout', orig_dropout)
