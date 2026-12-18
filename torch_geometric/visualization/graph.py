@@ -360,8 +360,7 @@ def _visualize_hetero_graph_via_networkx(
     node_sizes = []
     node_alphas = []
 
-    # Use matplotlib tab20 colormap for consistent coloring
-    tab10_cmap = plt.cm.tab10  # type: ignore[attr-defined]
+    tab10_cmap = plt.get_cmap('tab10')
     node_type_colors: Dict[str, Any] = {}  # Store color for each node type
     for node in g.nodes():
         node_type = g.nodes[node]['type']
