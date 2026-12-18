@@ -31,3 +31,13 @@ def test_line_graph():
     ]
     assert data.x.tolist() == [2, 2, 2, 2, 2, 2]
     assert data.num_nodes == data.edge_index.max().item() + 1
+
+    # Non-backtracking.
+    transform = LineGraph(force_directed=True, non_backtracking=True)
+    edge_index = torch.tensor([[0, 1, 1, 2], [1, 0, 2, 1]])
+    edge_attr = torch.tensor([1.0, 2.0, 3.0, 4.0])
+    data = Data(edge_index=edge_index, edge_attr=edge_attr, num_nodes=3)
+    data = transform(data)
+    assert data.edge_index.tolist() == [[0, 3], [2, 1]]
+    assert data.x.tolist() == [1.0, 2.0, 3.0, 4.0]
+    assert data.num_nodes == 4

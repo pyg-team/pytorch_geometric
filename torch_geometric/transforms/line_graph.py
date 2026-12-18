@@ -31,9 +31,15 @@ class LineGraph(BaseTransform):
     Args:
         force_directed (bool, optional): If set to :obj:`True`, the graph will
             be always treated as a directed graph. (default: :obj:`False`)
+        non_backtracking (bool, optional): If set to :obj:`True` on a directed
+            graph, excludes transitions from edge :obj:`(u, v)` to
+            :obj:`(v, u)` that immediately backtrack to the source node.
+            (default: :obj:`False`)
     """
-    def __init__(self, force_directed: bool = False) -> None:
+    def __init__(self, force_directed: bool = False,
+                 non_backtracking: bool = False) -> None:
         self.force_directed = force_directed
+        self.non_backtracking = non_backtracking
 
     def forward(self, data: Data) -> Data:
         assert data.edge_index is not None
@@ -54,6 +60,10 @@ class LineGraph(BaseTransform):
             rows = [row.new_full((c.numel(), ), j) for j, c in enumerate(cols)]
 
             row, col = torch.cat(rows, dim=0), torch.cat(cols, dim=0)
+
+            if self.non_backtracking:
+                mask = edge_index[1, col] != edge_index[0, row]
+                row, col = row[mask], col[mask]
 
             data.edge_index = torch.stack([row, col], dim=0)
             data.x = data.edge_attr
