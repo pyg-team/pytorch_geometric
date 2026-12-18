@@ -62,6 +62,21 @@ class RandomNodeSplit(BaseTransform):
         key: Optional[str] = "y",
     ) -> None:
         assert split in ['train_rest', 'test_rest', 'random']
+        if num_splits < 1:
+            raise ValueError(f"'num_splits' must be a positive integer "
+                             f"(got {num_splits})")
+        if num_train_per_class < 0:
+            raise ValueError(f"'num_train_per_class' must be non-negative "
+                             f"(got {num_train_per_class})")
+        for name, value in [('num_val', num_val), ('num_test', num_test)]:
+            if isinstance(value, float):
+                if not 0.0 <= value <= 1.0:
+                    raise ValueError(
+                        f"'{name}' as a ratio must lie in the interval "
+                        f"[0, 1] (got {value})")
+            elif value < 0:
+                raise ValueError(
+                    f"'{name}' must be non-negative (got {value})")
         self.split = split
         self.num_splits = num_splits
         self.num_train_per_class = num_train_per_class
