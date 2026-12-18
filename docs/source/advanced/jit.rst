@@ -5,9 +5,6 @@ TorchScript is a way to create serializable and optimizable models from :pytorch
 Any TorchScript program can be saved from a :python:`Python` process and loaded in a process where there is no :python:`Python` dependency.
 If you are unfamilar with TorchScript, we recommend to read the official "`Introduction to TorchScript <https://pytorch.org/tutorials/beginner/Intro_to_TorchScript_tutorial.html>`_" tutorial first.
 
-.. note::
-    PyTorch 2.16 and later do not provide :meth:`torch.jit.script`. The examples on this page apply to PyTorch versions that include TorchScript.
-
 Converting GNN Models
 ---------------------
 

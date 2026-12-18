@@ -4,8 +4,8 @@ Installation
 .. warning::
 
    PyG 2.9 requires Python 3.11 or later and PyTorch 2.13 or later.
-   PyG support for ``torch-scatter``, ``torch-sparse``, ``torch-cluster``, and ``torch-spline-conv`` is deprecated.
-   PyG 2.9 ignores these packages if installed. For optional compiled operators, install ``pyg-lib>=0.11.0`` using the command in `Quick Start`_.
+   PyG support for ``torch-scatter``, ``torch-sparse``, ``torch-cluster``, and ``torch-spline-conv`` is deprecated in favor of ``pyg-lib>=0.11.0``.
+   PyG 2.9 ignores these packages if installed. See `Quick Start`_ for the current ``pyg-lib`` install command.
 
 .. note::
    We do not recommend installation as a root user on your system :python:`Python`.

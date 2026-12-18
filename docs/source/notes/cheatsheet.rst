@@ -3,7 +3,11 @@
 GNN Cheatsheet
 ==============
 
-* **sparse** indicates support for a transposed PyTorch sparse adjacency matrix, *e.g.*, :obj:`GCNConv(...).forward(x, adj_t)`. See the `sparse aggregation tutorial <../advanced/sparse_tensor.html>`__.
+.. warning::
+
+    PyG support for ``torch_sparse.SparseTensor`` is deprecated.
+
+* :class:`~torch_sparse.SparseTensor`: If checked (✓), supports message passing based on :class:`torch_sparse.SparseTensor`, *e.g.*, :obj:`GCNConv(...).forward(x, adj_t)`. See `here <../advanced/sparse_tensor.html>`__ for the accompanying tutorial.
 
 * :obj:`edge_weight`: If checked (✓), supports message passing with one-dimensional edge weight information, *e.g.*, :obj:`GraphConv(...).forward(x, edge_index, edge_weight)`.
 
@@ -23,7 +27,7 @@ Graph Neural Network Operators
     :header-rows: 1
 
     * - Name
-      - sparse
+      - :class:`~torch_sparse.SparseTensor`
       - :obj:`edge_weight`
       - :obj:`edge_attr`
       - bipartite
@@ -51,7 +55,7 @@ Heterogeneous Graph Neural Network Operators
     :header-rows: 1
 
     * - Name
-      - sparse
+      - :class:`~torch_sparse.SparseTensor`
       - :obj:`edge_weight`
       - :obj:`edge_attr`
       - bipartite
@@ -77,7 +81,7 @@ Hypergraph Neural Network Operators
     :header-rows: 1
 
     * - Name
-      - sparse
+      - :class:`~torch_sparse.SparseTensor`
       - :obj:`edge_weight`
       - :obj:`edge_attr`
       - bipartite
