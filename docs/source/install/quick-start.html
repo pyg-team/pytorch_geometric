@@ -60,12 +60,14 @@
   <div class="title-column">
     <div>PyTorch</div>
     <div>Your OS</div>
+    <div>Package</div>
     <div>CUDA</div>
     <div>Run:</div>
   </div>
   <div class="content-column">
     <div class="row" id="torch"></div>
     <div class="row" id="os"></div>
+    <div class="row" id="package"></div>
     <div class="row" id="cuda"></div>
     <div class="row" id="command"><pre></pre></div>
   </div>
@@ -85,6 +87,11 @@
     ['windows', 'Windows'],
   ];
 
+  var packageList = [
+    ['pip', 'Pip'],
+    ['conda', 'Conda'],
+  ];
+
   var cudaList = [
     ['cu130', '13.0'],
     ['cu132', '13.2'],
@@ -95,28 +102,38 @@
 
   torchList.forEach(x => $("#torch").append(`<div id="${x[0]}">${x[1]}</div>`));
   osList.forEach(x => $("#os").append(`<div id="${x[0]}">${x[1]}</div>`));
+  packageList.forEach(x => $("#package").append(`<div id="${x[0]}">${x[1]}</div>`));
   cudaList.forEach(x => $("#cuda").append(`<div id="${x[0]}">${x[1]}</div>`));
 
   function updateCommand() {
     var torch = $("#command").attr("torch");
     var os = $("#command").attr("os");
+    var package = $("#command").attr("package");
     var cuda = $("#command").attr("cuda");
 
-    var command = "pip install torch_geometric\n\n";
-
     if (os == "mac" && cuda != "cpu") {
-      command += "# Select CPU for macOS.";
-    } else if (torch == "torch-2.16.0" && cuda == "cu130") {
-      command += "# Select CUDA 13.2, CUDA 13.4, CUDA 13.5 or CPU for PyTorch 2.16.";
-    } else if (torch == "torch-2.15.0" && (cuda == "cu130" || cuda == "cu135")) {
-      command += "# Select CUDA 13.2, CUDA 13.4 or CPU for PyTorch 2.15.";
-    } else if ((torch == "torch-2.14.0" || torch == "torch-2.13.0") && (cuda == "cu134" || cuda == "cu135")) {
-      command += "# Select CUDA 13.0, CUDA 13.2 or CPU for PyTorch 2.13 and 2.14.";
-    } else {
-      command += `# Optional C++ and CUDA operators\npip install "pyg-lib>=0.11.0" -f https://data.pyg.org/whl/${torch}+${cuda}.html`;
+      $("#command pre").text('# macOS binaries do not support CUDA');
     }
 
-    $("#command pre").text(command);
+    else if ((torch == "torch-2.16.0" || torch == "torch-2.15.0") && cuda == "cu130") {
+      $("#command pre").text('# CUDA 13.0 is available for PyTorch 2.13 and 2.14.');
+    }
+
+    else if ((torch == "torch-2.14.0" || torch == "torch-2.13.0") && (cuda == "cu134" || cuda == "cu135")) {
+      $("#command pre").text('# Select CUDA 13.0, CUDA 13.2 or CPU for PyTorch 2.13 and 2.14.');
+    }
+
+    else if (torch == "torch-2.15.0" && cuda == "cu135") {
+      $("#command pre").text('# CUDA 13.5 is available for PyTorch 2.16.');
+    }
+
+    else if (package == "conda") {
+      $("#command pre").text('# Conda packages are no longer available since PyTorch >2.5.0. Please use pip instead.');
+    }
+
+    else {
+      $("#command pre").text(`pip install torch_geometric\n\n# Optional dependencies:\npip install "pyg-lib>=0.11.0" -f https://data.pyg.org/whl/${$("#command").attr("torch")}+${$("#command").attr("cuda")}.html`);
+    }
   }
 
   $(".quick-start .content-column .row div").click(function() {
@@ -128,6 +145,7 @@
 
   $("#torch").children().get(0).click();
   $("#linux").click();
+  $("#pip").click();
   $("#cpu").click();
 
 </script>
