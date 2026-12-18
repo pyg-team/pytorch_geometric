@@ -28,6 +28,17 @@ def test_layer_norm(device, affine, mode):
 
 
 @withDevice
+def test_graph_layer_norm_small_variance(device):
+    x = torch.tensor([[-0.001, 0.001], [0.001, -0.001]], device=device)
+    batch = torch.zeros(2, dtype=torch.long, device=device)
+    norm = LayerNorm(2, affine=False, device=device)
+
+    expected = (x - x.mean()) / (x.var(unbiased=False) + norm.eps).sqrt()
+    torch.testing.assert_close(norm(x), expected)
+    torch.testing.assert_close(norm(x, batch), expected)
+
+
+@withDevice
 @pytest.mark.parametrize('affine', [False, True])
 def test_hetero_layer_norm(device, affine):
     x = torch.randn((100, 16), device=device)
