@@ -68,7 +68,7 @@ runs:
     - name: Install faiss-cpu
       if: ${{ inputs.full_install == 'true' && inputs.cuda-version == 'cpu' && runner.os == 'Linux' }}
       run: |
-        uv pip install faiss-cpu==1.7.2
+        uv pip install faiss-cpu==1.7.4
       shell: bash
 
     - name: Install faiss-gpu
