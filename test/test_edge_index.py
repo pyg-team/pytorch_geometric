@@ -401,6 +401,20 @@ def test_sort_by(dtype, device, is_undirected):
     assert out._T_index[0] is None and out._T_index[1] is None
 
 
+@pytest.mark.parametrize('sort_order', ['row', 'col'])
+@pytest.mark.parametrize('no_transpose', [False, True])
+def test_sort_by_with_cached_pointers(sort_order, no_transpose):
+    adj = EdgeIndex([[0, 0, 1], [0, 2, 1]], sparse_size=(2, 3))
+    adj = adj.sort_by(sort_order).values.fill_cache_(no_transpose=no_transpose)
+
+    out = adj.sort_by('col' if sort_order == 'row' else 'row').values
+
+    (rowptr, _), _ = out.get_csr()
+    (colptr, _), _ = out.get_csc()
+    assert rowptr.tolist() == [0, 2, 3]
+    assert colptr.tolist() == [0, 1, 2, 3]
+
+
 @withCUDA
 @pytest.mark.parametrize('dtype', DTYPES)
 @pytest.mark.parametrize('is_undirected', IS_UNDIRECTED)
