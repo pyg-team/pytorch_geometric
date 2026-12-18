@@ -1,7 +1,7 @@
 GNN Cheatsheet
 ==============
 
-* **sparse** indicates support for a transposed PyTorch sparse adjacency matrix, *e.g.*, :obj:`GCNConv(...).forward(x, adj_t)`. See the `sparse aggregation tutorial <../advanced/sparse_tensor.html>`__.
+* **sparse**: If checked (✓), supports message passing based on a transposed native PyTorch sparse adjacency matrix, *e.g.*, :obj:`GCNConv(...).forward(x, adj_t)`. See the `sparse aggregation tutorial <../advanced/sparse_tensor.html>`__.
 
 * :obj:`edge_weight`: If checked (✓), supports message passing with one-dimensional edge weight information, *e.g.*, :obj:`GraphConv(...).forward(x, edge_index, edge_weight)`.
 
@@ -12,6 +12,11 @@ GNN Cheatsheet
 * **static**: If checked (✓), supports message passing in static graphs, *e.g.*, :obj:`GCNConv(...).forward(x, edge_index)` with :obj:`x` having shape :obj:`[batch_size, num_nodes, in_channels]`.
 
 * **lazy**: If checked (✓), supports lazy initialization of message passing layers, *e.g.*, :obj:`SAGEConv(in_channels=-1, out_channels=64)`.
+
+.. note::
+
+    Earlier versions of this cheatsheet used ``torch_sparse.SparseTensor`` for the sparse column.
+    Support for that legacy type is deprecated and was removed in PyG 2.9.
 
 Graph Neural Network Operators
 ------------------------------
