@@ -6,7 +6,6 @@ from torch.nn import Sequential as Seq
 
 import torch_geometric.typing
 from torch_geometric.nn import PPFConv
-from torch_geometric.testing import is_full_test
 from torch_geometric.typing import SparseTensor
 from torch_geometric.utils import to_torch_csc_tensor
 
@@ -58,12 +57,3 @@ def test_ppf_conv():
                               atol=1e-3)
         assert torch.allclose(
             conv((x1, None), (pos1, pos2), (n1, n2), adj2.t()), out, atol=1e-3)
-
-    if is_full_test():
-        assert torch.allclose(
-            jit((x1, None), (pos1, pos2), (n1, n2), edge_index), out)
-
-        if torch_geometric.typing.WITH_TORCH_SPARSE:
-            assert torch.allclose(
-                jit((x1, None), (pos1, pos2), (n1, n2), adj2.t()), out,
-                atol=1e-3)

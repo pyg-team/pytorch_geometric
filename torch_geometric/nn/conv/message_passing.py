@@ -911,7 +911,7 @@ class MessagePassing(torch.nn.Module):
         self._edge_update_forward_hooks[handle.id] = hook
         return handle
 
-    # Message Passing Templates #####################################################
+    # Message Passing Templates
 
     def _set_jittable_templates(self, raise_on_error: bool = False) -> None:
         root_dir = osp.dirname(osp.realpath(__file__))

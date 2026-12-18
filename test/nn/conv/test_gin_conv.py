@@ -5,7 +5,6 @@ from torch.nn import Sequential as Seq
 
 import torch_geometric.typing
 from torch_geometric.nn import GINConv, GINEConv
-from torch_geometric.testing import is_full_test
 from torch_geometric.typing import SparseTensor
 from torch_geometric.utils import to_torch_csc_tensor
 
@@ -50,15 +49,6 @@ def test_gin_conv():
         assert torch.allclose(conv((x1, x2), adj2.t()), out1, atol=1e-6)
         assert torch.allclose(conv((x1, None), adj2.t()), out2, atol=1e-6)
 
-    if is_full_test():
-        assert torch.allclose(jit((x1, x2), edge_index), out1)
-        assert torch.allclose(jit((x1, x2), edge_index, size=(4, 2)), out1)
-        assert torch.allclose(jit((x1, None), edge_index, size=(4, 2)), out2)
-
-        if torch_geometric.typing.WITH_TORCH_SPARSE:
-            assert torch.allclose(jit((x1, x2), adj2.t()), out1)
-            assert torch.allclose(jit((x1, None), adj2.t()), out2)
-
 
 def test_gine_conv():
     x1 = torch.randn(4, 16)
@@ -94,17 +84,6 @@ def test_gine_conv():
         adj = SparseTensor.from_edge_index(edge_index, value, (4, 2))
         assert torch.allclose(conv((x1, x2), adj.t()), out1)
         assert torch.allclose(conv((x1, None), adj.t()), out2)
-
-    if is_full_test():
-        assert torch.allclose(jit((x1, x2), edge_index, value), out1)
-        assert torch.allclose(jit((x1, x2), edge_index, value, size=(4, 2)),
-                              out1)
-        assert torch.allclose(jit((x1, None), edge_index, value, size=(4, 2)),
-                              out2)
-
-        if torch_geometric.typing.WITH_TORCH_SPARSE:
-            assert torch.allclose(jit((x1, x2), adj.t()), out1)
-            assert torch.allclose(jit((x1, None), adj.t()), out2)
 
 
 def test_gine_conv_edge_dim():

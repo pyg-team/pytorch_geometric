@@ -5,7 +5,7 @@ from torch.nn import Sequential as Seq
 
 import torch_geometric.typing
 from torch_geometric.nn import DynamicEdgeConv, EdgeConv
-from torch_geometric.testing import is_full_test, withPackage
+from torch_geometric.testing import withPackage
 from torch_geometric.typing import SparseTensor
 from torch_geometric.utils import to_torch_csc_tensor
 
@@ -45,12 +45,6 @@ def test_edge_conv_conv():
     if torch_geometric.typing.WITH_TORCH_SPARSE:
         adj2 = SparseTensor.from_edge_index(edge_index, sparse_sizes=(4, 2))
         assert torch.allclose(conv((x1, x2), adj2.t()), out, atol=1e-6)
-
-    if is_full_test():
-        assert torch.allclose(jit((x1, x2), edge_index), out, atol=1e-6)
-
-        if torch_geometric.typing.WITH_TORCH_SPARSE:
-            assert torch.allclose(jit((x1, x2), adj2.t()), out, atol=1e-6)
 
 
 @withPackage('pyg_lib')

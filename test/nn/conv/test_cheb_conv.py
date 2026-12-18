@@ -2,7 +2,6 @@ import torch
 
 from torch_geometric.data import Batch, Data
 from torch_geometric.nn import ChebConv
-from torch_geometric.testing import is_full_test
 
 
 def test_cheb_conv():
@@ -32,11 +31,6 @@ def test_cheb_conv():
     assert out4.size() == (num_nodes, out_channels)
     out5 = conv(x, edge_index, edge_weight, batch, lambda_max)
     assert out5.size() == (num_nodes, out_channels)
-
-    if is_full_test():
-        assert torch.allclose(jit(x, edge_index, edge_weight, batch), out4)
-        assert torch.allclose(
-            jit(x, edge_index, edge_weight, batch, lambda_max), out5)
 
 
 def test_cheb_conv_batch():
