@@ -62,7 +62,8 @@ class SelectOutput:
         self.weight = weight
 
 
-SelectOutput = torch.jit.script(SelectOutput)
+if hasattr(torch.jit, 'script'):
+    SelectOutput = torch.jit.script(SelectOutput)
 
 
 class Select(torch.nn.Module):
