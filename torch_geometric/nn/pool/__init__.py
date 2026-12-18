@@ -256,6 +256,15 @@ def radius(
         is biased towards certain quadrants.
         Consider setting :obj:`max_num_neighbors` to :obj:`None` or moving
         inputs to GPU before proceeding.
+
+    .. note::
+
+        On CPU, :meth:`radius` uses a KD-tree to find neighbors efficiently.
+        On GPU, it instead computes all pairwise distances in a brute-force
+        manner, which scales quadratically with the number of points
+        (:math:`\mathcal{O}(N \cdot M)` for :math:`N` points in :obj:`x`
+        and :math:`M` points in :obj:`y`). Keep this in mind for large
+        point clouds on GPU.
     """
     if not torch_geometric.typing.WITH_RADIUS:
         raise ImportError("'radius' requires 'pyg-lib>=0.6.0'")
@@ -315,6 +324,14 @@ def radius_graph(
         :obj:`max_num_neighbors` is biased towards certain quadrants.
         Consider setting :obj:`max_num_neighbors` to :obj:`None` or moving
         inputs to GPU before proceeding.
+
+    .. note::
+
+        On CPU, :meth:`radius_graph` uses a KD-tree to find neighbors
+        efficiently. On GPU, it instead computes all pairwise distances in
+        a brute-force manner, which scales quadratically with the number
+        of points (:math:`\mathcal{O}(N^2)` for :math:`N` points). Keep
+        this in mind for large point clouds on GPU.
     """
     if not torch_geometric.typing.WITH_RADIUS:
         raise ImportError("'radius_graph' requires 'pyg-lib>=0.6.0'")
