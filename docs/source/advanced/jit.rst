@@ -3,7 +3,7 @@ TorchScript Support
 
 .. warning::
 
-    PyG 2.9 drops support for ``torch.jit.script`` because PyTorch 2.16 removed it.
+    PyG 2.9 drops support for ``torch.jit.script`` in line with its removal in PyTorch 2.16.
     This guide is retained for users of PyG 2.8 and earlier.
 
 TorchScript is a way to create serializable and optimizable models from :pytorch:`PyTorch` code.

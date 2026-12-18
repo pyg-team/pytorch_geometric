@@ -18,7 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
-- Dropped support for `torch.jit.script`, which PyTorch 2.16 removed
+- Dropped support for `torch.jit.script` in line with its removal in PyTorch 2.16
 - Dropped support for Python 3.10
 
 ### Fixed
