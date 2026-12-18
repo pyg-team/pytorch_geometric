@@ -70,6 +70,7 @@ try:
     WITH_RADIUS = hasattr(pyg_lib.ops, 'radius')
     WITH_NEAREST = hasattr(pyg_lib.ops, 'nearest')
     WITH_SOFTMAX = hasattr(pyg_lib.ops, 'softmax_csr')
+    WITH_SEGMENT_CSR = hasattr(pyg_lib.ops, 'segment_csr')
     WITH_INDEX_SORT = hasattr(pyg_lib.ops, 'index_sort')
     WITH_METIS = hasattr(pyg_lib, 'partition')
     WITH_EDGE_TIME_NEIGHBOR_SAMPLE = ('edge_time' in inspect.signature(
@@ -104,6 +105,7 @@ except Exception as e:
     WITH_RADIUS = False
     WITH_NEAREST = False
     WITH_SOFTMAX = False
+    WITH_SEGMENT_CSR = False
     WITH_INDEX_SORT = False
     WITH_METIS = False
     WITH_EDGE_TIME_NEIGHBOR_SAMPLE = False

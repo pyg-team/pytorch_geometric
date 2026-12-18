@@ -32,6 +32,19 @@ def test_segment(device, without_extensions, reduce):
 
 
 @withCUDA
+@pytest.mark.skipif(not torch_geometric.typing.WITH_SEGMENT_CSR,
+                    reason='pyg-lib CSR segment operator is unavailable')
+def test_pyg_segment_csr(device):
+    src = torch.tensor([[2.0, 3.0, -4.0]], device=device, requires_grad=True)
+    ptr = torch.tensor([[0, 2, 2, 3]], dtype=torch.int32, device=device)
+
+    out = segment(src, ptr, reduce='sum')
+    torch.testing.assert_close(out, src.new_tensor([[5.0, 0.0, -4.0]]))
+    out.sum().backward()
+    torch.testing.assert_close(src.grad, torch.ones_like(src))
+
+
+@withCUDA
 @withoutExtensions
 def test_segment_logsumexp(device, without_extensions) -> None:
     src = torch.randn(5, 4, device=device)

@@ -2,9 +2,9 @@ import torch
 from torch import Tensor
 
 import torch_geometric.typing
-from torch_geometric import is_compiling
+from torch_geometric import is_compiling, is_in_onnx_export
 from torch_geometric.index import ptr2index
-from torch_geometric.typing import torch_scatter
+from torch_geometric.typing import pyg_lib, torch_scatter
 from torch_geometric.utils import scatter
 
 
@@ -24,14 +24,22 @@ def segment(src: Tensor, ptr: Tensor, reduce: str = 'sum') -> Tensor:
             :obj:`"mean"`, :obj:`"min"` or :obj:`"max"`).
             (default: :obj:`"sum"`)
     """
-    if not torch_geometric.typing.WITH_TORCH_SCATTER or is_compiling():
+    if is_compiling():
         return _torch_segment(src, ptr, reduce)
 
     if (ptr.dim() == 1 and torch_geometric.typing.WITH_PT20 and src.is_cuda
             and reduce == 'mean'):
         return _torch_segment(src, ptr, reduce)
 
-    return torch_scatter.segment_csr(src, ptr, reduce=reduce)
+    if (torch_geometric.typing.WITH_SEGMENT_CSR and not is_in_onnx_export()
+            and src.device.type in ['cpu', 'cuda']
+            and reduce in ['sum', 'mean', 'min', 'max']):
+        return pyg_lib.ops.segment_csr(src, ptr.long(), reduce=reduce)
+
+    if torch_geometric.typing.WITH_TORCH_SCATTER:
+        return torch_scatter.segment_csr(src, ptr, reduce=reduce)
+
+    return _torch_segment(src, ptr, reduce)
 
 
 def _torch_segment(src: Tensor, ptr: Tensor, reduce: str = 'sum') -> Tensor:
