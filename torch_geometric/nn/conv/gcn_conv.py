@@ -1,4 +1,4 @@
-from typing import Optional, overload
+from typing import Optional
 
 import torch
 from torch import Tensor
@@ -26,23 +26,7 @@ from torch_geometric.utils.num_nodes import maybe_num_nodes
 from torch_geometric.utils.sparse import set_sparse_value
 
 
-@overload
-def gcn_norm(  # noqa: F811
-        edge_index, edge_weight, num_nodes, improved, add_self_loops, flow,
-        dtype):
-    # type: (Tensor, OptTensor, Optional[int], bool, bool, str, Optional[int]) -> OptPairTensor  # noqa
-    pass
-
-
-@overload
-def gcn_norm(  # noqa: F811
-        edge_index, edge_weight, num_nodes, improved, add_self_loops, flow,
-        dtype):
-    # type: (SparseTensor, OptTensor, Optional[int], bool, bool, str, Optional[int]) -> SparseTensor  # noqa
-    pass
-
-
-def gcn_norm(  # noqa: F811
+def gcn_norm(
     edge_index: Adj,
     edge_weight: OptTensor = None,
     num_nodes: Optional[int] = None,
