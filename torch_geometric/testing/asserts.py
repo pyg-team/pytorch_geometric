@@ -5,11 +5,10 @@ from typing import Any, List, Optional, Tuple, Union
 import torch
 from torch import Tensor
 
-from torch_geometric.typing import WITH_TORCH_SPARSE, SparseTensor
 from torch_geometric.utils import to_torch_coo_tensor, to_torch_csc_tensor
 
 SPARSE_LAYOUTS: List[Union[str, torch.layout]] = [
-    'torch_sparse', torch.sparse_csc, torch.sparse_coo
+    torch.sparse_csc, torch.sparse_coo
 ]
 
 
@@ -47,8 +46,8 @@ def assert_module(
         test_node_permutation (bool, optional): If set to :obj:`False`, will
             not test the module for node permutation invariance.
         test_sparse_layouts (List[str or int], optional): The sparse layouts to
-            test for module invariance. (default: :obj:`["torch_sparse",
-            torch.sparse_csc, torch.sparse_coo]`)
+            test for module invariance. (default: :obj:`[torch.sparse_csc,
+            torch.sparse_coo]`)
         sparse_size (Tuple[int, int], optional): The size of the sparse
             adjacency matrix. If not given, will try to automatically infer it.
             (default: :obj:`None`)
@@ -92,17 +91,7 @@ def assert_module(
 
     for layout in (test_sparse_layouts or []):
         # TODO Add support for values.
-        if layout == 'torch_sparse':
-            if not WITH_TORCH_SPARSE:
-                continue
-
-            adj = SparseTensor.from_edge_index(
-                edge_index,
-                sparse_sizes=sparse_size,
-            )
-            adj_t = adj.t()
-
-        elif layout == torch.sparse_csc:
+        if layout == torch.sparse_csc:
             adj = to_torch_csc_tensor(edge_index, size=sparse_size)
             adj_t = adj.t()
 

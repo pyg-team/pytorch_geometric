@@ -214,10 +214,8 @@ class MessagePassing(torch.nn.Module):
             if self.flow == 'target_to_source':
                 raise ValueError(
                     'Flow direction "target_to_source" is invalid for '
-                    'message propagation via `torch_sparse.SparseTensor` '
-                    'or `torch.sparse.Tensor`. If you really want to make '
-                    'use of a reverse message passing flow, pass in the '
-                    'transposed sparse tensor to the message passing module, '
+                    'message propagation via `torch.sparse.Tensor`. '
+                    'To reverse the flow, pass the transposed sparse tensor, '
                     'e.g., `adj_t.t()`.')
 
             if isinstance(edge_index, SparseTensor):
@@ -243,8 +241,8 @@ class MessagePassing(torch.nn.Module):
 
         raise ValueError(
             '`MessagePassing.propagate` only supports integer tensors of '
-            'shape `[2, num_messages]`, `torch_sparse.SparseTensor` or '
-            '`torch.sparse.Tensor` for argument `edge_index`.')
+            'shape `[2, num_messages]` or a sparse PyTorch tensor '
+            'for argument `edge_index`.')
 
     def _set_size(
         self,
@@ -329,8 +327,8 @@ class MessagePassing(torch.nn.Module):
 
         raise ValueError(
             '`MessagePassing.propagate` only supports integer tensors of '
-            'shape `[2, num_messages]`, `torch_sparse.SparseTensor` '
-            'or `torch.sparse.Tensor` for argument `edge_index`.')
+            'shape `[2, num_messages]` or a sparse PyTorch tensor '
+            'for argument `edge_index`.')
 
     def _collect(
         self,
@@ -427,32 +425,16 @@ class MessagePassing(torch.nn.Module):
         r"""The initial call to start propagating messages.
 
         Args:
-            edge_index (torch.Tensor or SparseTensor): A :class:`torch.Tensor`,
-                a :class:`torch_sparse.SparseTensor` or a
-                :class:`torch.sparse.Tensor` that defines the underlying
-                graph connectivity/message passing flow.
-                :obj:`edge_index` holds the indices of a general (sparse)
-                assignment matrix of shape :obj:`[N, M]`.
-                If :obj:`edge_index` is a :obj:`torch.Tensor`, its :obj:`dtype`
-                should be :obj:`torch.long` and its shape needs to be defined
-                as :obj:`[2, num_messages]` where messages from nodes in
-                :obj:`edge_index[0]` are sent to nodes in :obj:`edge_index[1]`
-                (in case :obj:`flow="source_to_target"`).
-                If :obj:`edge_index` is a :class:`torch_sparse.SparseTensor` or
-                a :class:`torch.sparse.Tensor`, its sparse indices
-                :obj:`(row, col)` should relate to :obj:`row = edge_index[1]`
-                and :obj:`col = edge_index[0]`.
-                The major difference between both formats is that we need to
-                input the *transposed* sparse adjacency matrix into
-                :meth:`propagate`.
-            size ((int, int), optional): The size :obj:`(N, M)` of the
-                assignment matrix in case :obj:`edge_index` is a
-                :class:`torch.Tensor`.
-                If set to :obj:`None`, the size will be automatically inferred
-                and assumed to be quadratic.
-                This argument is ignored in case :obj:`edge_index` is a
-                :class:`torch_sparse.SparseTensor` or
-                a :class:`torch.sparse.Tensor`. (default: :obj:`None`)
+            edge_index (torch.Tensor): The graph connectivity, given as an
+                integer tensor of shape :obj:`[2, num_messages]` or a
+                *transposed* sparse adjacency matrix.
+                With :obj:`flow="source_to_target"`, messages are sent from
+                :obj:`edge_index[0]` to :obj:`edge_index[1]`.
+                For a sparse matrix, rows index target nodes and columns
+                index source nodes.
+            size ((int, int), optional): The number of source and target
+                nodes. Inferred by default and ignored for sparse matrices.
+                (default: :obj:`None`)
             **kwargs: Any additional data which is needed to construct and
                 aggregate messages, and to update node embeddings.
         """
@@ -600,9 +582,9 @@ class MessagePassing(torch.nn.Module):
         single function.
         If applicable, this saves both time and memory since messages do not
         explicitly need to be materialized.
-        This function will only gets called in case it is implemented and
-        propagation takes place based on a :obj:`torch_sparse.SparseTensor`
-        or a :obj:`torch.sparse.Tensor`.
+        This method is called when the layer supports fused aggregation
+        and receives a sparse adjacency matrix or a supported
+        :class:`~torch_geometric.EdgeIndex`.
         """
         raise NotImplementedError
 
@@ -627,19 +609,11 @@ class MessagePassing(torch.nn.Module):
         graph.
 
         Args:
-            edge_index (torch.Tensor or SparseTensor): A :obj:`torch.Tensor`, a
-                :class:`torch_sparse.SparseTensor` or a
-                :class:`torch.sparse.Tensor` that defines the underlying graph
-                connectivity/message passing flow.
-                See :meth:`propagate` for more information.
-            size ((int, int), optional): The size :obj:`(N, M)` of the
-                assignment matrix in case :obj:`edge_index` is a
-                :class:`torch.Tensor`.
-                If set to :obj:`None`, the size will be automatically inferred
-                and assumed to be quadratic.
-                This argument is ignored in case :obj:`edge_index` is a
-                :class:`torch_sparse.SparseTensor` or
-                a :class:`torch.sparse.Tensor`. (default: :obj:`None`)
+            edge_index (torch.Tensor): The edge indices or transposed sparse
+                adjacency matrix. See :meth:`propagate` for details.
+            size ((int, int), optional): The number of source and target
+                nodes. Inferred by default and ignored for sparse matrices.
+                (default: :obj:`None`)
             **kwargs: Any additional data which is needed to compute or update
                 features for each edge in the graph.
         """

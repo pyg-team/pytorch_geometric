@@ -6,7 +6,7 @@ from torch.nn import Parameter
 
 from torch_geometric.nn.pool.connect import FilterEdges
 from torch_geometric.nn.pool.select import SelectTopK
-from torch_geometric.typing import OptTensor, SparseTensor
+from torch_geometric.typing import OptTensor
 from torch_geometric.utils import scatter
 
 
@@ -70,14 +70,15 @@ class PANPooling(torch.nn.Module):
     def forward(
         self,
         x: Tensor,
-        M: SparseTensor,
+        M: Tensor,
         batch: OptTensor = None,
     ) -> Tuple[Tensor, Tensor, Tensor, OptTensor, Tensor, Tensor]:
         r"""Forward pass.
 
         Args:
             x (torch.Tensor): The node feature matrix.
-            M (SparseTensor): The MET matrix :math:`\mathbf{M}`.
+            M (torch.Tensor): The sparse MET matrix :math:`\mathbf{M}`
+                returned by :class:`~torch_geometric.nn.conv.PANConv`.
             batch (torch.Tensor, optional): The batch vector
                 :math:`\mathbf{b} \in {\{ 0, \ldots, B-1\}}^N`, which assigns
                 each node to a specific example. (default: :obj:`None`)
@@ -85,11 +86,13 @@ class PANPooling(torch.nn.Module):
         if batch is None:
             batch = x.new_zeros(x.size(0), dtype=torch.long)
 
-        row, col, edge_weight = M.coo()
-        assert edge_weight is not None
+        M = M.coalesce()
+        edge_index = M.indices().flip([0])
+        edge_weight = M.values()
 
         score1 = (x * self.p).sum(dim=-1)
-        score2 = scatter(edge_weight, col, 0, dim_size=x.size(0), reduce='sum')
+        score2 = scatter(edge_weight, edge_index[0], dim_size=x.size(0),
+                         reduce='sum')
         score = self.beta[0] * score1 + self.beta[1] * score2
 
         select_out = self.select(score, batch)
@@ -101,7 +104,6 @@ class PANPooling(torch.nn.Module):
         x = x[perm] * score.view(-1, 1)
         x = self.multiplier * x if self.multiplier != 1 else x
 
-        edge_index = torch.stack([col, row], dim=0)
         connect_out = self.connect(select_out, edge_index, edge_weight, batch)
         edge_weight = connect_out.edge_attr
         assert edge_weight is not None

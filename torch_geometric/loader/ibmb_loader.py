@@ -1,5 +1,7 @@
+import copy
 import logging
 import math
+from fractions import Fraction
 from typing import (
     Any,
     Callable,
@@ -16,9 +18,20 @@ import torch
 from torch import Tensor
 from tqdm import tqdm
 
+from torch_geometric import EdgeIndex
 from torch_geometric.data import Data
-from torch_geometric.typing import SparseTensor
-from torch_geometric.utils import get_ppr, is_undirected, subgraph
+from torch_geometric.index import index2ptr
+from torch_geometric.typing import WITH_METIS, pyg_lib
+from torch_geometric.utils import (
+    coalesce,
+    degree,
+    get_ppr,
+    is_undirected,
+    remove_self_loops,
+    subgraph,
+    to_torch_coo_tensor,
+)
+from torch_geometric.utils.functions import cumsum
 
 try:
     import numba
@@ -64,36 +77,56 @@ class _IBMBBaseLoader(torch.utils.data.DataLoader):
 ###############################################################################
 
 
+def _prepare_data(data: Data) -> Data:
+    if isinstance(data.edge_index, EdgeIndex):
+        data = copy.copy(data)
+        data.edge_index = data.edge_index.as_tensor()
+    assert is_undirected(
+        data.edge_index,
+        num_nodes=data.num_nodes), ("Assume the graph to be undirected")
+    return data
+
+
 def get_partitions(
-    edge_index: Union[Tensor, SparseTensor],
+    edge_index: Tensor,
     num_partitions: int,
     indices: Tensor,
     num_nodes: int,
     output_weight: Optional[float] = None,
 ) -> List[Tensor]:
-    assert isinstance(
-        edge_index,
-        (torch.LongTensor,
-         SparseTensor)), f'Unsupported edge_index type {type(edge_index)}'
-    if isinstance(edge_index, torch.LongTensor):
-        edge_index = SparseTensor.from_edge_index(
-            edge_index, sparse_sizes=(num_nodes, num_nodes))
+    if num_partitions < 1:
+        raise ValueError("'num_partitions' must be positive")
+    if num_partitions == 1:
+        return [torch.arange(num_nodes)]
+    if not WITH_METIS:
+        raise ImportError(
+            "'IBMBBatchLoader' requires 'pyg-lib>=0.11.0' with METIS")
 
-    if output_weight is not None and output_weight != 1:
-        node_weight = torch.ones(num_nodes)
-        node_weight[indices] = output_weight
+    # METIS requires a simple undirected graph. Keep all edges in the
+    # normalized adjacency used for PageRank and batch construction.
+    if edge_index.layout == torch.sparse_coo:
+        edge_index = edge_index.coalesce().indices()
     else:
-        node_weight = None
+        edge_index = coalesce(edge_index.long(), num_nodes=num_nodes)
+    edge_index, _ = remove_self_loops(edge_index)
+    row, col = edge_index.cpu()
+    rowptr = index2ptr(row, size=num_nodes)
 
-    _, partptr, perm = edge_index.partition(num_parts=num_partitions,
-                                            recursive=False, weighted=False,
-                                            node_weight=node_weight)
+    node_weight = None
+    if output_weight is not None and output_weight != 1:
+        # METIS takes integer weights, so scale both groups together.
+        ratio = Fraction(float(output_weight)).limit_denominator()
+        if ratio <= 0:
+            raise ValueError("'metis_input_node_weight' must be positive")
+        node_weight = torch.full((num_nodes, ), ratio.denominator)
+        node_weight[indices.cpu()] = ratio.numerator
 
-    partitions = []
-    for i in range(len(partptr) - 1):
-        partitions.append(perm[partptr[i]:partptr[i + 1]])
+    cluster = pyg_lib.partition.metis(rowptr, col.contiguous(), num_partitions,
+                                      node_weight=node_weight)
+    cluster, perm = cluster.sort()
+    partptr = index2ptr(cluster, size=num_partitions)
 
-    return partitions
+    return list(perm.split(partptr.diff().tolist()))
 
 
 def get_pair_wise_distance(
@@ -161,15 +194,14 @@ def get_subgraph(
     out_indices: Tensor,
     graph: Data,
     return_edge_index_type: str,
-    adj: SparseTensor,
+    adj: Optional[Tensor],
     **kwargs,
 ):
     if return_edge_index_type == 'adj':
         assert adj is not None
-
-    if return_edge_index_type == 'adj':
+        adj = adj.index_select(0, out_indices).index_select(1, out_indices)
         subg = Data(x=graph.x[out_indices], y=graph.y[out_indices],
-                    edge_index=adj[out_indices, :][:, out_indices])
+                    edge_index=adj.coalesce())
     elif return_edge_index_type == 'edge_index':
         edge_index, edge_attr = subgraph(out_indices, graph.edge_index,
                                          graph.edge_attr, relabel_nodes=True,
@@ -212,7 +244,7 @@ def define_sampler(
 
 
 def create_batchwise_out_aux_pairs(
-    adj: SparseTensor,
+    adj: Tensor,
     partitions: List[Union[torch.LongTensor, np.ndarray]],
     prime_indices: Union[torch.LongTensor, np.ndarray],
     topk: int,
@@ -221,7 +253,7 @@ def create_batchwise_out_aux_pairs(
     ppr_iterations: int = 50,
 ) -> List[Tuple[np.ndarray, np.ndarray]]:
     def ppr_power_method(
-        adj: SparseTensor,
+        adj: Tensor,
         batch: List[Union[np.ndarray, torch.LongTensor]],
         topk: int,
         num_iter: int,
@@ -231,7 +263,7 @@ def create_batchwise_out_aux_pairs(
         topk_neighbors = []
         logits = torch.zeros(
             adj.size(0), len(batch),
-            device=adj.device())  # each column contains a set of output nodes
+            device=adj.device)  # each column contains a set of output nodes
         for i, tele_set in enumerate(batch):
             logits[tele_set, i] = 1. / len(tele_set)
 
@@ -242,8 +274,8 @@ def create_batchwise_out_aux_pairs(
         inds = new_logits.argsort(0)
         nonzeros = (new_logits > 0).sum(0)
         nonzeros = torch.minimum(
-            nonzeros,
-            torch.tensor([topk], dtype=torch.int64, device=adj.device()))
+            nonzeros, torch.tensor([topk], dtype=torch.int64,
+                                   device=adj.device))
         for i in range(new_logits.shape[1]):
             topk_neighbors.append(inds[-nonzeros[i]:, i].cpu().numpy())
 
@@ -396,17 +428,19 @@ def topk_ppr_matrix(
     topk: int,
     normalization='row',
 ) -> Tuple[Any, List[np.ndarray]]:
+    import scipy.sparse as sp
+
     neighbors, weights = get_ppr(edge_index, alpha, eps, output_node_indices,
                                  num_nodes)
 
-    _, neighbor_counts = neighbors[0].unique(return_counts=True)
-
-    ppr_matrix = SparseTensor(
-        row=torch.arange(
-            len(output_node_indices)).repeat_interleave(neighbor_counts),
-        col=neighbors[1], value=weights,
-        sparse_sizes=(len(output_node_indices),
-                      num_nodes)).to_scipy(layout='csr')
+    # get_ppr emits rows in seed order, including for unsorted seed IDs.
+    _, neighbor_counts = neighbors[0].unique_consecutive(return_counts=True)
+    indptr = cumsum(neighbor_counts)
+    ppr_matrix = sp.csr_matrix(
+        (weights.cpu().numpy(), neighbors[1].cpu().numpy(),
+         indptr.cpu().numpy()),
+        shape=(len(output_node_indices), num_nodes),
+    )
 
     neighbors = [
         n.cpu().numpy()
@@ -466,7 +500,7 @@ class IBMBBaseLoader(torch.utils.data.DataLoader):
         self,
         data_list: Union[List[Data], List[Tuple]],
         graph: Data,
-        adj: SparseTensor,
+        adj: Optional[Tensor],
         return_edge_index_type: str,
         **kwargs,
     ):
@@ -485,7 +519,7 @@ class IBMBBaseLoader(torch.utils.data.DataLoader):
         cls,
         graph: Data,
         batch_wise_out_aux_pairs: List[Tuple[np.ndarray, np.ndarray]],
-        adj: Optional[SparseTensor],
+        adj: Optional[Tensor],
         return_edge_index_type: str,
     ):
         subgraphs = []
@@ -515,24 +549,15 @@ class IBMBBaseLoader(torch.utils.data.DataLoader):
         normalization: str,
     ):
         assert normalization in ['sym', 'rw']
-        adj = SparseTensor.from_edge_index(
-            edge_index,
-            sparse_sizes=(num_nodes, num_nodes),
-        )
-        adj = adj.fill_value(1.)
-        degree = adj.sum(0)
-
-        degree[degree == 0.] = 1e-12
-        deg_inv = 1 / degree
-
+        edge_index = edge_index.long()
+        row, col = edge_index
+        deg_inv = degree(col, num_nodes).clamp_min_(1e-12).reciprocal_()
         if normalization == 'sym':
-            deg_inv_sqrt = deg_inv**0.5
-            adj = adj * deg_inv_sqrt.reshape(1, -1)
-            adj = adj * deg_inv_sqrt.reshape(-1, 1)
-        elif normalization == 'rw':
-            adj = adj * deg_inv.reshape(-1, 1)
-
-        return adj
+            deg_inv_sqrt = deg_inv.sqrt()
+            weight = deg_inv_sqrt[row] * deg_inv_sqrt[col]
+        else:
+            weight = deg_inv[row]
+        return to_torch_coo_tensor(edge_index, weight, size=num_nodes)
 
     def collate_fn(self, data_list: List[Union[Data, Tuple]]):
         if len(data_list) == 1 and isinstance(data_list[0], Data):
@@ -595,8 +620,8 @@ class IBMBBatchLoader(IBMBBaseLoader):
         return_edge_index_type (str, optional): A string indicating the output
             type of edge indices (one of :obj:`"edge_index"` or :obj:`"adj"`).
             If set to :obj:`"adj"`, the :obj:`edge_index` of the batch will
-            be a :class:`torch_sparse.SparseTensor`, otherwise a
-            :class:`torch.Tensor`. (default: :obj:`"edge_index"`)
+            be a normalized :obj:`torch.sparse_coo` tensor, otherwise a
+            dense index tensor. (default: :obj:`"edge_index"`)
         **kwargs (optional): Additional arguments of
             :class:`torch.utils.data.DataLoader`, such as :obj:`batch_size`,
             :obj:`shuffle`, :obj:`drop_last` or :obj:`num_workers`.
@@ -617,9 +642,7 @@ class IBMBBatchLoader(IBMBBaseLoader):
         self.subgraphs = []
         self.batch_wise_out_aux_pairs = []
 
-        assert is_undirected(
-            data.edge_index,
-            num_nodes=data.num_nodes), "Assume the graph to be undirected"
+        data = _prepare_data(data)
         assert batch_order in ['rand', 'sample', 'order'
                                ], f"Unsupported batch order: {batch_order}"
 
@@ -670,7 +693,7 @@ class IBMBBatchLoader(IBMBBaseLoader):
             **kwargs,
         )
 
-    def create_loader(self, graph: Data, adj: SparseTensor):
+    def create_loader(self, graph: Data, adj: Tensor):
         partitions = get_partitions(
             adj,
             self.num_partitions,
@@ -738,8 +761,8 @@ class IBMBNodeLoader(IBMBBaseLoader):
         return_edge_index_type (str, optional): A string indicating the output
             type of edge indices (one of :obj:`"edge_index"` or :obj:`"adj"`).
             If set to :obj:`"adj"`, the :obj:`edge_index` of the batch will
-            be a :class:`torch_sparse.SparseTensor`, otherwise a
-            :class:`torch.Tensor`. (default: :obj:`"edge_index"`)
+            be a normalized :obj:`torch.sparse_coo` tensor, otherwise a
+            dense index tensor. (default: :obj:`"edge_index"`)
         **kwargs (optional): Additional arguments of
             :class:`torch.utils.data.DataLoader`, such as :obj:`batch_size`,
             :obj:`shuffle`, :obj:`drop_last` or :obj:`num_workers`.
@@ -759,9 +782,7 @@ class IBMBNodeLoader(IBMBBaseLoader):
         self.subgraphs = []
         self.node_wise_out_aux_pairs = []
 
-        assert is_undirected(
-            data.edge_index,
-            num_nodes=data.num_nodes), "Assume the graph to be undirected"
+        data = _prepare_data(data)
         assert batch_order in ['rand', 'sample', 'order'
                                ], f"Unsupported batch order: {batch_order}"
 
@@ -809,7 +830,7 @@ class IBMBNodeLoader(IBMBBaseLoader):
             **kwargs,
         )
 
-    def create_loader(self, graph: Data, adj: SparseTensor):
+    def create_loader(self, graph: Data, adj: Optional[Tensor]):
         logging.info("Start PPR calculation")
         ppr_matrix, neighbors = topk_ppr_matrix(
             graph.edge_index, graph.num_nodes, self.alpha, self.eps,
@@ -866,7 +887,7 @@ class IBMBOrderedSampler(torch.utils.data.Sampler[int]):
     def __init__(self, data_source: Union[np.ndarray, torch.Tensor,
                                           List]) -> None:
         self.data_source = data_source
-        super().__init__(data_source)
+        super().__init__()
 
     def __iter__(self) -> Iterator[int]:
         return iter(self.data_source)
@@ -891,7 +912,7 @@ class IBMBWeightedSampler(torch.utils.data.Sampler[int]):
         self.data_source = data_source
         self.batch_kl_div = batch_kl_div
         self.last_train_batch_id = 0
-        super().__init__(data_source)
+        super().__init__()
 
     def __iter__(self) -> Iterator[int]:
         probs = self.batch_kl_div.copy()

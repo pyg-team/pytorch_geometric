@@ -339,17 +339,12 @@ def test_is_retryable_exception_status_codes():
 
 
 def test_is_retryable_exception_network_errors():
+    from httpx import Request
     from openai import APIConnectionError, APITimeoutError
 
-    assert txt2kg._is_retryable_exception(
-        APIConnectionError(request=None),
-        None,
-    )
-
-    assert txt2kg._is_retryable_exception(
-        APITimeoutError(request=None),
-        None,
-    )
+    request = Request('POST', 'https://example.org')
+    for error in (APIConnectionError, APITimeoutError):
+        assert txt2kg._is_retryable_exception(error(request=request), None)
 
 
 def test_multiproc_helper_non_retryable(monkeypatch):

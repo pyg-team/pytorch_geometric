@@ -5,14 +5,14 @@ from ogb.nodeproppred import Evaluator, PygNodePropPredDataset
 
 import torch_geometric.transforms as T
 from torch_geometric.nn import MLP, CorrectAndSmooth
-from torch_geometric.typing import WITH_TORCH_SPARSE
-
-if not WITH_TORCH_SPARSE:
-    quit("This example requires 'torch-sparse'")
+from torch_geometric.utils.sparse import set_sparse_value
 
 root = osp.join(osp.dirname(osp.realpath(__file__)), '..', 'data', 'OGB')
-dataset = PygNodePropPredDataset('ogbn-products', root,
-                                 transform=T.ToSparseTensor())
+dataset = PygNodePropPredDataset(
+    'ogbn-products',
+    root,
+    transform=T.ToSparseTensor(layout=torch.sparse_csr),
+)
 evaluator = Evaluator(name='ogbn-products')
 split_idx = dataset.get_idx_split()
 data = dataset[0]
@@ -71,19 +71,24 @@ for epoch in range(1, 301):
           f'Train: {train_acc:.4f}, Val: {val_acc:.4f}, Test: {test_acc:.4f}')
 
 adj_t = data.adj_t.to(device)
-deg = adj_t.sum(dim=1).to(torch.float)
-deg_inv_sqrt = deg.pow_(-0.5)
-deg_inv_sqrt[deg_inv_sqrt == float('inf')] = 0
-DAD = deg_inv_sqrt.view(-1, 1) * adj_t * deg_inv_sqrt.view(1, -1)
-DA = deg_inv_sqrt.view(-1, 1) * deg_inv_sqrt.view(-1, 1) * adj_t
+# Scale CSR values directly to keep the normalized matrices sparse.
+deg = adj_t.crow_indices().diff()
+deg_inv_sqrt = deg.float().rsqrt()
+deg_inv_sqrt[deg == 0] = 0
+col = adj_t.col_indices()
+row_scale = deg_inv_sqrt.repeat_interleave(deg, output_size=col.numel())
+DAD = set_sparse_value(adj_t, row_scale * deg_inv_sqrt[col])
+DA = set_sparse_value(adj_t, row_scale.square_())
 
 post = CorrectAndSmooth(num_correction_layers=50, correction_alpha=1.0,
                         num_smoothing_layers=50, smoothing_alpha=0.8,
                         autoscale=False, scale=20.)
 
 print('Correct and smooth...')
-y_soft = post.correct(y_soft, y_train, train_idx, DAD)
-y_soft = post.smooth(y_soft, y_train, train_idx, DA)
+# Pass the weights explicitly to skip automatic GCN normalization.
+y_soft = post.correct(y_soft, y_train, train_idx, DAD,
+                      edge_weight=DAD.values())
+y_soft = post.smooth(y_soft, y_train, train_idx, DA, edge_weight=DA.values())
 print('Done!')
 train_acc, val_acc, test_acc, _ = test(y_soft)
 print(f'Train: {train_acc:.4f}, Val: {val_acc:.4f}, Test: {test_acc:.4f}')

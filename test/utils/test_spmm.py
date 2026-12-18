@@ -5,11 +5,9 @@ import pytest
 import torch
 from torch import Tensor
 
-import torch_geometric.typing
 from torch_geometric import EdgeIndex
 from torch_geometric.profile import benchmark
-from torch_geometric.testing import withCUDA, withPackage
-from torch_geometric.typing import SparseTensor
+from torch_geometric.testing import withCUDA
 from torch_geometric.utils import spmm, to_torch_coo_tensor
 
 
@@ -23,9 +21,6 @@ def test_spmm_basic(device, reduce):
     out2 = spmm(src.to_sparse_csr(), other, reduce=reduce)
     assert out1.size() == (5, 8)
     assert torch.allclose(out1, out2, atol=1e-6)
-    if torch_geometric.typing.WITH_TORCH_SPARSE:
-        out3 = spmm(SparseTensor.from_dense(src), other, reduce=reduce)
-        assert torch.allclose(out2, out3, atol=1e-6)
 
     # Test `mean` reduction with isolated nodes:
     src[0] = 0.
@@ -33,13 +28,9 @@ def test_spmm_basic(device, reduce):
     out2 = spmm(src.to_sparse_csr(), other, reduce=reduce)
     assert out1.size() == (5, 8)
     assert torch.allclose(out1, out2, atol=1e-6)
-    if torch_geometric.typing.WITH_TORCH_SPARSE:
-        out3 = spmm(SparseTensor.from_dense(src), other, reduce=reduce)
-        assert torch.allclose(out2, out3, atol=1e-6)
 
 
 @withCUDA
-@withPackage('torch>=2.0.0')
 @pytest.mark.parametrize('reduce', ['min', 'max'])
 def test_spmm_reduce(device, reduce):
     src = torch.randn(5, 4, device=device)
@@ -50,14 +41,11 @@ def test_spmm_reduce(device, reduce):
             spmm(src.to_sparse_csr(), other, reduce)
     else:
         out1 = spmm(src.to_sparse_csr(), other, reduce)
-        assert out1.size() == (5, 8)
-        if torch_geometric.typing.WITH_TORCH_SPARSE:
-            out2 = spmm(SparseTensor.from_dense(src), other, reduce=reduce)
-            assert torch.allclose(out1, out2)
+        expected = getattr(torch, reduce)(src.unsqueeze(-1) * other, dim=1)
+        torch.testing.assert_close(out1, expected.values)
 
 
 @withCUDA
-@withPackage('torch>=2.0.0')
 @pytest.mark.parametrize(
     'layout', [torch.sparse_coo, torch.sparse_csr, torch.sparse_csc])
 @pytest.mark.parametrize('reduce', ['sum', 'mean', 'min', 'max'])
@@ -82,13 +70,22 @@ def test_spmm_layout(device, layout, reduce):
         spmm(src, other, reduce=reduce)
 
 
+@pytest.mark.parametrize('reduce', ['sum', 'mean', 'min', 'max'])
+def test_spmm_parallel_edges(reduce):
+    adj = torch.sparse_coo_tensor([[0, 0, 0], [1, 1, 0]], [2., 3., 4.], (2, 2))
+    x = torch.tensor([[1.], [3.]], requires_grad=True)
+    out = spmm(adj, x, reduce)
+    messages = torch.stack([2 * x[1], 3 * x[1], 4 * x[0]])
+    expected = getattr(torch, reduce)(messages)
+    torch.testing.assert_close(out[0, 0], expected)
+    assert out[1, 0] == 0
+    torch.testing.assert_close(
+        torch.autograd.grad(out.sum(), x)[0],
+        torch.autograd.grad(expected, x)[0])
+
+
 @pytest.mark.parametrize('reduce', ['sum', 'mean'])
 def test_spmm_jit(reduce):
-    @torch.jit.script
-    def jit_torch_sparse(src: SparseTensor, other: Tensor,
-                         reduce: str) -> Tensor:
-        return spmm(src, other, reduce=reduce)
-
     @torch.jit.script
     def jit_torch(src: Tensor, other: Tensor, reduce: str) -> Tensor:
         return spmm(src, other, reduce=reduce)
@@ -101,13 +98,9 @@ def test_spmm_jit(reduce):
     assert out1.size() == (5, 8)
     if reduce == 'sum':
         assert torch.allclose(out1, out2, atol=1e-6)
-    if torch_geometric.typing.WITH_TORCH_SPARSE:
-        out3 = jit_torch_sparse(SparseTensor.from_dense(src), other, reduce)
-        assert torch.allclose(out2, out3, atol=1e-6)
 
 
 @withCUDA
-@withPackage('torch>=2.0.0')
 @pytest.mark.parametrize('reduce', ['sum', 'mean', 'min', 'max'])
 def test_spmm_edge_index(device, reduce):
     src = EdgeIndex(

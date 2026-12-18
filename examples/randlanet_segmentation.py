@@ -19,7 +19,7 @@ from torch_geometric.typing import WITH_PYG_LIB
 from torch_geometric.utils import scatter
 
 if not WITH_PYG_LIB:
-    quit("This example requires 'pyg-lib>=0.6.0'")
+    quit("This example requires 'pyg-lib>=0.11.0'")
 
 category = 'Airplane'  # Pass in `None` to train on all categories.
 category_num_classes = 4  # 4 for Airplane - see ShapeNet for details

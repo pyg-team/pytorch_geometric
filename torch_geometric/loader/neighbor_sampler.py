@@ -1,9 +1,13 @@
-from typing import Callable, List, NamedTuple, Optional, Tuple, Union
+from typing import Callable, List, NamedTuple, Optional, Tuple
 
 import torch
 from torch import Tensor
 
-from torch_geometric.typing import SparseTensor
+from torch_geometric import EdgeIndex as PyGEdgeIndex
+from torch_geometric.index import index2ptr, ptr2index
+from torch_geometric.typing import WITH_PYG_LIB, pyg_lib
+from torch_geometric.utils import sort_edge_index
+from torch_geometric.utils.num_nodes import maybe_num_nodes
 
 
 class EdgeIndex(NamedTuple):
@@ -18,7 +22,7 @@ class EdgeIndex(NamedTuple):
 
 
 class Adj(NamedTuple):
-    adj_t: SparseTensor
+    adj_t: Tensor
     e_id: Optional[Tensor]
     size: Tuple[int, int]
 
@@ -77,20 +81,11 @@ class NeighborSampler(torch.utils.data.DataLoader):
         ogbn_train.py>`_.
 
     Args:
-        edge_index (Tensor or SparseTensor): A :obj:`torch.LongTensor` or a
-            :class:`torch_sparse.SparseTensor` that defines the underlying
-            graph connectivity/message passing flow.
-            :obj:`edge_index` holds the indices of a (sparse) symmetric
-            adjacency matrix.
-            If :obj:`edge_index` is of type :obj:`torch.LongTensor`, its shape
-            must be defined as :obj:`[2, num_edges]`, where messages from nodes
-            :obj:`edge_index[0]` are sent to nodes in :obj:`edge_index[1]`
-            (in case :obj:`flow="source_to_target"`).
-            If :obj:`edge_index` is of type :class:`torch_sparse.SparseTensor`,
-            its sparse indices :obj:`(row, col)` should relate to
-            :obj:`row = edge_index[1]` and :obj:`col = edge_index[0]`.
-            The major difference between both formats is that we need to input
-            the *transposed* sparse adjacency matrix.
+        edge_index (Tensor): A :obj:`[2, num_edges]` edge index or a
+            transposed sparse CSR adjacency matrix. Edges go from
+            :obj:`edge_index[0]` to :obj:`edge_index[1]`. For CSR input,
+            rows are targets and columns are sources. The sampler returns
+            each bipartite adjacency in the same format as the input.
         sizes ([int]): The number of neighbors to sample for each node in each
             layer. If set to :obj:`sizes[l] = -1`, all neighbors are included
             in layer :obj:`l`.
@@ -110,10 +105,14 @@ class NeighborSampler(torch.utils.data.DataLoader):
             :class:`torch.utils.data.DataLoader`, such as :obj:`batch_size`,
             :obj:`shuffle`, :obj:`drop_last` or :obj:`num_workers`.
     """
-    def __init__(self, edge_index: Union[Tensor, SparseTensor],
-                 sizes: List[int], node_idx: Optional[Tensor] = None,
+    def __init__(self, edge_index: Tensor, sizes: List[int],
+                 node_idx: Optional[Tensor] = None,
                  num_nodes: Optional[int] = None, return_e_id: bool = True,
                  transform: Callable = None, **kwargs):
+
+        if not WITH_PYG_LIB:
+            raise ImportError(
+                f"'{self.__class__.__name__}' requires 'pyg-lib>=0.11.0'")
 
         edge_index = edge_index.to('cpu')
 
@@ -129,36 +128,37 @@ class NeighborSampler(torch.utils.data.DataLoader):
         self.sizes = sizes
         self.return_e_id = return_e_id
         self.transform = transform
-        self.is_sparse_tensor = isinstance(edge_index, SparseTensor)
-        self.__val__ = None
-
-        # Obtain a *transposed* `SparseTensor` instance.
-        if not self.is_sparse_tensor:
-            if (num_nodes is None and node_idx is not None
-                    and node_idx.dtype == torch.bool):
-                num_nodes = node_idx.size(0)
-            if (num_nodes is None and node_idx is not None
-                    and node_idx.dtype == torch.long):
-                num_nodes = max(int(edge_index.max()), int(node_idx.max())) + 1
-            if num_nodes is None:
-                num_nodes = int(edge_index.max()) + 1
-
-            value = torch.arange(edge_index.size(1)) if return_e_id else None
-            self.adj_t = SparseTensor(row=edge_index[0], col=edge_index[1],
-                                      value=value,
-                                      sparse_sizes=(num_nodes, num_nodes)).t()
+        self.is_sparse_tensor = edge_index.layout != torch.strided
+        if self.is_sparse_tensor:
+            if edge_index.layout != torch.sparse_csr:
+                raise ValueError("Expected a transposed sparse CSR tensor")
+            self.rowptr = edge_index.crow_indices().long()
+            self.col = edge_index.col_indices().long()
+            self.value = edge_index.values()
+            num_nodes = edge_index.size(0)
         else:
-            adj_t = edge_index
-            if return_e_id:
-                self.__val__ = adj_t.storage.value()
-                value = torch.arange(adj_t.nnz())
-                adj_t = adj_t.set_value(value, layout='coo')
-            self.adj_t = adj_t
+            if num_nodes is None:
+                num_nodes = maybe_num_nodes(edge_index)
+                if node_idx is not None:
+                    if node_idx.dtype == torch.bool:
+                        num_nodes = node_idx.size(0)
+                    elif node_idx.numel() > 0:
+                        num_nodes = max(num_nodes, int(node_idx.max()) + 1)
 
-        self.adj_t.storage.rowptr()
+            # Group incoming edges by destination and keep their input IDs.
+            if isinstance(edge_index, PyGEdgeIndex):
+                edge_index = edge_index.as_tensor()
+            value = torch.arange(edge_index.size(1)) if return_e_id else None
+            (self.col, row), self.perm = sort_edge_index(
+                edge_index.long(),
+                value,
+                num_nodes=num_nodes,
+                sort_by_row=False,
+            )
+            self.rowptr = index2ptr(row, num_nodes)
 
         if node_idx is None:
-            node_idx = torch.arange(self.adj_t.sparse_size(0))
+            node_idx = torch.arange(num_nodes)
         elif node_idx.dtype == torch.bool:
             node_idx = node_idx.nonzero(as_tuple=False).view(-1)
 
@@ -172,20 +172,23 @@ class NeighborSampler(torch.utils.data.DataLoader):
         batch_size: int = len(batch)
 
         adjs = []
-        n_id = batch
+        n_id = batch.long()
         for size in self.sizes:
-            adj_t, n_id = self.adj_t.sample_adj(n_id, size, replace=False)
-            e_id = adj_t.storage.value()
-            size = adj_t.sparse_sizes()[::-1]
-            if self.__val__ is not None:
-                adj_t.set_value_(self.__val__[e_id], layout='coo')
+            rowptr, col, n_id, edge = pyg_lib.sampler.sample_adj(
+                self.rowptr, self.col, n_id, size, replace=False)
+            shape = (n_id.numel(), rowptr.numel() - 1)
 
             if self.is_sparse_tensor:
-                adjs.append(Adj(adj_t, e_id, size))
+                adj_t = torch.sparse_csr_tensor(
+                    rowptr, col, self.value[edge],
+                    size=shape[::-1] + self.value.shape[1:])
+                e_id = edge if self.return_e_id else None
+                adjs.append(Adj(adj_t, e_id, shape))
             else:
-                row, col, _ = adj_t.coo()
+                row = ptr2index(rowptr, col.numel())
                 edge_index = torch.stack([col, row], dim=0)
-                adjs.append(EdgeIndex(edge_index, e_id, size))
+                e_id = self.perm[edge] if self.perm is not None else None
+                adjs.append(EdgeIndex(edge_index, e_id, shape))
 
         adjs = adjs[0] if len(adjs) == 1 else adjs[::-1]
         out = (batch_size, n_id, adjs)

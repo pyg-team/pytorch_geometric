@@ -330,12 +330,9 @@ class RGATConv(MessagePassing):
                 matrix, or an optional one-dimensional node index tensor (in
                 which case input features are treated as trainable node
                 embeddings).
-            edge_index (torch.Tensor or SparseTensor): The edge indices.
-            edge_type (torch.Tensor, optional): The one-dimensional relation
-                type/index for each edge in :obj:`edge_index`.
-                Should be only :obj:`None` in case :obj:`edge_index` is of type
-                :class:`torch_sparse.SparseTensor` or
-                :class:`torch.sparse.Tensor`. (default: :obj:`None`)
+            edge_index (torch.Tensor): The edge indices.
+            edge_type (torch.Tensor): A one-dimensional tensor containing
+                the relation index of each edge.
             edge_attr (torch.Tensor, optional): The edge features.
                 (default: :obj:`None`)
             size ((int, int), optional): The shape of the adjacency matrix.

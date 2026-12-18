@@ -215,29 +215,25 @@ def torch_save(data: Any, path: str) -> None:
 
 
 def torch_load(path: str, map_location: Any = None) -> Any:
-    if torch_geometric.typing.WITH_PT24:
-        try:
-            with fsspec.open(path, 'rb') as f:
-                return torch.load(f, map_location, weights_only=True)
-        except pickle.UnpicklingError as e:
-            error_msg = str(e)
-            if "add_safe_globals" in error_msg:
-                warn_msg = ("Weights only load failed. Please file an issue "
-                            "to make `torch.load(weights_only=True)` "
-                            "compatible in your case.")
-                match = re.search(r'add_safe_globals\(.*?\)', error_msg)
-                if match is not None:
-                    warnings.warn(
-                        f"{warn_msg} Please use "
-                        f"`torch.serialization.{match.group()}` to "
-                        f"allowlist this global.", stacklevel=2)
-                else:
-                    warnings.warn(warn_msg, stacklevel=2)
-
-                with fsspec.open(path, 'rb') as f:
-                    return torch.load(f, map_location, weights_only=False)
+    try:
+        with fsspec.open(path, 'rb') as f:
+            return torch.load(f, map_location, weights_only=True)
+    except pickle.UnpicklingError as e:
+        error_msg = str(e)
+        if "add_safe_globals" in error_msg:
+            warn_msg = ("Weights only load failed. Please file an issue "
+                        "to make `torch.load(weights_only=True)` "
+                        "compatible in your case.")
+            match = re.search(r'add_safe_globals\(.*?\)', error_msg)
+            if match is not None:
+                warnings.warn(
+                    f"{warn_msg} Please use "
+                    f"`torch.serialization.{match.group()}` to "
+                    f"allowlist this global.", stacklevel=2)
             else:
-                raise e
+                warnings.warn(warn_msg, stacklevel=2)
 
-    with fsspec.open(path, 'rb') as f:
-        return torch.load(f, map_location)
+            with fsspec.open(path, 'rb') as f:
+                return torch.load(f, map_location, weights_only=False)
+        else:
+            raise e

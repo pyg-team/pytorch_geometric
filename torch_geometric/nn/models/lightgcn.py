@@ -119,7 +119,7 @@ class LightGCN(torch.nn.Module):
         r"""Computes rankings for pairs of nodes.
 
         Args:
-            edge_index (torch.Tensor or SparseTensor): Edge tensor specifying
+            edge_index (torch.Tensor): Edge tensor specifying
                 the connectivity of the graph.
             edge_label_index (torch.Tensor, optional): Edge tensor specifying
                 the node pairs for which to compute rankings or probabilities.
@@ -151,7 +151,7 @@ class LightGCN(torch.nn.Module):
         r"""Predict links between nodes specified in :obj:`edge_label_index`.
 
         Args:
-            edge_index (torch.Tensor or SparseTensor): Edge tensor specifying
+            edge_index (torch.Tensor): Edge tensor specifying
                 the connectivity of the graph.
             edge_label_index (torch.Tensor, optional): Edge tensor specifying
                 the node pairs for which to compute probabilities.
@@ -177,7 +177,7 @@ class LightGCN(torch.nn.Module):
         r"""Get top-:math:`k` recommendations for nodes in :obj:`src_index`.
 
         Args:
-            edge_index (torch.Tensor or SparseTensor): Edge tensor specifying
+            edge_index (torch.Tensor): Edge tensor specifying
                 the connectivity of the graph.
             edge_weight (torch.Tensor, optional): The weight of each edge in
                 :obj:`edge_index`. (default: :obj:`None`)

@@ -5,6 +5,7 @@ from typing import Any, Tuple
 import torch
 from torch import Tensor
 
+import torch_geometric.typing
 from torch_geometric.data import Data
 from torch_geometric.transforms import BaseTransform
 from torch_geometric.utils import to_torch_csc_tensor
@@ -91,11 +92,11 @@ class RootedSubgraph(BaseTransform, ABC):
         e_sub_batch, e_id = e_mask.nonzero().t()
 
         sub_edge_index = data.edge_index[:, e_id]
-        arange = torch.arange(n_id.size(0), device=data.edge_index.device)
         node_map = data.edge_index.new_ones(num_nodes, num_nodes)
+        arange = torch.arange(n_id.size(0), dtype=node_map.dtype,
+                              device=node_map.device)
         node_map[n_sub_batch, n_id] = arange
-        sub_edge_index += (arange * num_nodes)[e_sub_batch]
-        sub_edge_index = node_map.view(-1)[sub_edge_index]
+        sub_edge_index = node_map[e_sub_batch, sub_edge_index]
 
         return sub_edge_index, n_id, e_id, n_sub_batch, e_sub_batch
 
@@ -160,11 +161,15 @@ class RootedRWSubgraph(RootedSubgraph):
         from torch_geometric.index import index2ptr
         from torch_geometric.utils import sort_edge_index
 
+        if not torch_geometric.typing.WITH_PYG_LIB:
+            raise ImportError("'RootedRWSubgraph' requires 'pyg-lib>=0.11.0'")
+
         assert data.edge_index is not None
         num_nodes = data.num_nodes
         assert num_nodes is not None
 
-        start = torch.arange(num_nodes, device=data.edge_index.device)
+        start = torch.arange(num_nodes, dtype=data.edge_index.dtype,
+                             device=data.edge_index.device)
         start = start.view(-1, 1).repeat(1, self.repeat).view(-1)
         edge_index = sort_edge_index(data.edge_index, num_nodes=num_nodes)
         rowptr = index2ptr(edge_index[0], num_nodes)

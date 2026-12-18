@@ -1,14 +1,11 @@
-from typing import Optional
-
 import pytest
 import torch
 from torch import Tensor, nn
 
-import torch_geometric.typing
 from torch_geometric.nn import Linear, SAGEConv, summary, to_hetero
 from torch_geometric.nn.models import GCN
 from torch_geometric.testing import withPackage
-from torch_geometric.typing import SparseTensor
+from torch_geometric.utils import to_torch_csr_tensor
 
 
 class GraphSAGE(torch.nn.Module):
@@ -43,13 +40,7 @@ def gcn():
     model = GCN(32, 16, num_layers=2, out_channels=32)
     x = torch.randn(100, 32)
     edge_index = torch.randint(100, size=(2, 20))
-    adj_t: Optional[SparseTensor] = None
-    if torch_geometric.typing.WITH_TORCH_SPARSE:
-        adj_t = SparseTensor.from_edge_index(
-            edge_index,
-            sparse_sizes=(100, 100),
-        ).t()
-    return dict(model=model, x=x, edge_index=edge_index, adj_t=adj_t)
+    return dict(model=model, x=x, edge_index=edge_index)
 
 
 @withPackage('tabulate')
@@ -72,7 +63,7 @@ def test_summary_basic(gcn):
     assert summary(gcn['model'], gcn['x'], gcn['edge_index']) == expected[1:-1]
 
 
-@withPackage('tabulate', 'torch_sparse')
+@withPackage('tabulate')
 def test_summary_with_sparse_tensor(gcn):
     expected = """
 +---------------------+-----------------------+----------------+----------+
@@ -89,7 +80,8 @@ def test_summary_with_sparse_tensor(gcn):
 | │    └─(1)Identity  | --                    | --             | --       |
 +---------------------+-----------------------+----------------+----------+
 """
-    assert summary(gcn['model'], gcn['x'], gcn['adj_t']) == expected[1:-1]
+    adj_t = to_torch_csr_tensor(gcn['edge_index'].flip(0), size=100)
+    assert summary(gcn['model'], gcn['x'], adj_t) == expected[1:-1]
 
 
 @withPackage('tabulate')

@@ -100,3 +100,13 @@ def test_dropout_path():
     assert out[0].tolist() == [[2, 3], [2, 4]]
     assert out[1].tolist() == [False, False, True, True]
     assert edge_index[:, out[1]].tolist() == out[0].tolist()
+
+
+@withPackage('pyg_lib')
+def test_dropout_path_parallel_edges():
+    # Exactly one walk starts on two parallel edges and ends at a sink.
+    torch.manual_seed(0)
+    edge_index = torch.tensor([[0, 0], [1, 1]], dtype=torch.int32)
+    out, mask = dropout_path(edge_index, p=0.5, walk_length=3)
+    assert mask.sum() == 1
+    assert torch.equal(out, edge_index[:, mask])

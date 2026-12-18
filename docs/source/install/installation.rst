@@ -1,7 +1,11 @@
 Installation
 ============
 
-:pyg:`PyG` is available for :python:`Python 3.10` to :python:`Python 3.14`.
+.. warning::
+
+   PyG 2.9 requires Python 3.11 or later and PyTorch 2.13 or later.
+   PyG support for ``torch-scatter``, ``torch-sparse``, ``torch-cluster``, and ``torch-spline-conv`` is deprecated in favor of ``pyg-lib>=0.11.0``.
+   PyG 2.9 ignores these packages if installed. See `Quick Start`_ for the current ``pyg-lib`` install command.
 
 .. note::
    We do not recommend installation as a root user on your system :python:`Python`.
@@ -23,8 +27,12 @@ For this, simply run:
 
    pip install torch_geometric
 
+.. _legacy-extensions:
+
 Additional Libraries
 ~~~~~~~~~~~~~~~~~~~~
+
+The legacy extension instructions below apply to PyG 2.8 and earlier.
 
 If you want to utilize the full set of features from :pyg:`PyG`, there exists several additional libraries you may want to install:
 

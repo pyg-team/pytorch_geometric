@@ -4,7 +4,6 @@ from typing import Any, List, Optional, Tuple, Union
 import torch
 from torch import Tensor
 
-import torch_geometric.typing
 from torch_geometric.index import index2ptr, ptr2index
 from torch_geometric.typing import SparseTensor
 from torch_geometric.utils import coalesce, cumsum
@@ -130,14 +129,12 @@ def is_torch_sparse_tensor(src: Any) -> bool:
 
 
 def is_sparse(src: Any) -> bool:
-    r"""Returns :obj:`True` if the input :obj:`src` is of type
-    :class:`torch.sparse.Tensor` (in any sparse layout) or of type
-    :class:`torch_sparse.SparseTensor`.
+    r"""Returns :obj:`True` for PyTorch COO, CSR and CSC tensors.
 
     Args:
         src (Any): The input object to be checked.
     """
-    return is_torch_sparse_tensor(src) or isinstance(src, SparseTensor)
+    return is_torch_sparse_tensor(src)
 
 
 def to_torch_coo_tensor(
@@ -196,16 +193,6 @@ def to_torch_coo_tensor(
         # edge_attr = torch.ones(1, device=edge_index.device)
         # edge_attr = edge_attr.expand(edge_index.size(1))
         edge_attr = torch.ones(edge_index.size(1), device=edge_index.device)
-
-    if not torch_geometric.typing.WITH_PT21:
-        adj = torch.sparse_coo_tensor(
-            indices=edge_index,
-            values=edge_attr,
-            size=tuple(size) + edge_attr.size()[1:],
-            device=edge_index.device,
-        )
-        adj = adj._coalesced_(True)
-        return adj
 
     return torch.sparse_coo_tensor(
         indices=edge_index,
@@ -391,12 +378,34 @@ def to_torch_sparse_tensor(
     raise ValueError(f"Unexpected sparse tensor layout (got '{layout}')")
 
 
+def _to_sparse_adj(
+    edge_index: Tensor,
+    edge_attr: Optional[Tensor],
+    size: Tuple[int, int],
+    layout: torch.layout,
+) -> Tensor:
+    # Coordinates are sorted for the requested layout. Compressed formats
+    # require unique neighbors, so retain parallel edges in uncoalesced COO.
+    row, col = edge_index
+    if ((row[1:] == row[:-1]) & (col[1:] == col[:-1])).any():
+        if edge_attr is None:
+            edge_attr = torch.ones(row.numel(), device=row.device)
+        return torch.sparse_coo_tensor(edge_index, edge_attr,
+                                       size + edge_attr.shape[1:])
+
+    return to_torch_sparse_tensor(edge_index, edge_attr, size,
+                                  is_coalesced=True, layout=layout)
+
+
 def to_edge_index(adj: Union[Tensor, SparseTensor]) -> Tuple[Tensor, Tensor]:
-    r"""Converts a :class:`torch.sparse.Tensor` or a
-    :class:`torch_sparse.SparseTensor` to edge indices and edge attributes.
+    r"""Converts a sparse PyTorch tensor to edge indices and edge attributes.
+
+    For uncoalesced COO tensors, this preserves parallel edges and returns
+    detached values. Call :meth:`~torch.Tensor.coalesce` first if you need
+    gradients and can merge parallel edges.
 
     Args:
-        adj (torch.sparse.Tensor or SparseTensor): The adjacency matrix.
+        adj (torch.sparse.Tensor): The adjacency matrix.
 
     :rtype: (:class:`torch.Tensor`, :class:`torch.Tensor`)
 
@@ -409,14 +418,12 @@ def to_edge_index(adj: Union[Tensor, SparseTensor]) -> Tuple[Tensor, Tensor]:
                 [1, 0, 2, 1, 3, 2]]),
         tensor([1., 1., 1., 1., 1., 1.]))
     """
-    if isinstance(adj, SparseTensor):
-        row, col, value = adj.coo()
-        if value is None:
-            value = torch.ones(row.size(0), device=row.device)
-        return torch.stack([row, col], dim=0).long(), value
+    if not isinstance(adj, Tensor):
+        raise ValueError("'adj' must be a sparse PyTorch tensor")
 
     if adj.layout == torch.sparse_coo:
-        adj = adj._coalesced_(True)
+        if not adj.is_coalesced():
+            return adj._indices().long(), adj._values()
         return adj.indices().detach().long(), adj.values()
 
     if adj.layout == torch.sparse_csr:
@@ -451,18 +458,16 @@ def get_sparse_diag(
 
 
 def set_sparse_value(adj: Tensor, value: Tensor) -> Tensor:
-    if value.dim() > 1:
-        size = adj.size() + value.size()[1:]
-    else:
-        size = adj.size()
+    size = adj.size()[:2] + value.size()[1:]
 
     if adj.layout == torch.sparse_coo:
         return torch.sparse_coo_tensor(
-            indices=adj.indices(),
+            indices=adj._indices(),
             values=value,
             size=size,
             device=value.device,
-        ).coalesce()
+            is_coalesced=adj.is_coalesced(),
+        )
 
     if adj.layout == torch.sparse_csr:
         return torch.sparse_csr_tensor(
@@ -491,57 +496,30 @@ def cat_coo(tensors: List[Tensor], dim: Union[int, Tuple[int, int]]) -> Tensor:
 
     indices, values = [], []
     num_rows = num_cols = 0
-    is_coalesced = True
+    is_coalesced = dim != 1
 
-    if dim == 0:
-        for i, tensor in enumerate(tensors):
-            if i == 0:
-                indices.append(tensor._indices())
-            else:
-                offset = torch.tensor([[num_rows], [0]], device=tensor.device)
-                indices.append(tensor._indices() + offset)
-            values.append(tensor._values())
-            num_rows += tensor.size(0)
-            num_cols = max(num_cols, tensor.size(1))
-            if not tensor.is_coalesced():
-                is_coalesced = False
+    for i, tensor in enumerate(tensors):
+        index = tensor._indices()
+        if i > 0:
+            offset = [[0 if dim == 1 else num_rows],
+                      [0 if dim == 0 else num_cols]]
+            index = index + index.new_tensor(offset)
+        indices.append(index)
 
-    elif dim == 1:
-        for i, tensor in enumerate(tensors):
-            if i == 0:
-                indices.append(tensor._indices())
-            else:
-                offset = torch.tensor([[0], [num_cols]], device=tensor.device)
-                indices.append(tensor.indices() + offset)
+        if tensor.is_coalesced():
+            values.append(tensor.values())
+        else:
             values.append(tensor._values())
-            num_rows = max(num_rows, tensor.size(0))
-            num_cols += tensor.size(1)
             is_coalesced = False
 
-    else:
-        for i, tensor in enumerate(tensors):
-            if i == 0:
-                indices.append(tensor._indices())
-            else:
-                offset = torch.tensor([[num_rows], [num_cols]],
-                                      device=tensor.device)
-                indices.append(tensor._indices() + offset)
-            values.append(tensor._values())
+        if dim == 1:
+            num_rows = max(num_rows, tensor.size(0))
+        else:
             num_rows += tensor.size(0)
+        if dim == 0:
+            num_cols = max(num_cols, tensor.size(1))
+        else:
             num_cols += tensor.size(1)
-            if not tensor.is_coalesced():
-                is_coalesced = False
-
-    if not torch_geometric.typing.WITH_PT21:
-        out = torch.sparse_coo_tensor(
-            indices=torch.cat(indices, dim=-1),
-            values=torch.cat(values),
-            size=(num_rows, num_cols) + values[-1].size()[1:],
-            device=tensor.device,
-        )
-        if is_coalesced:
-            out = out._coalesced_(True)
-        return out
 
     return torch.sparse_coo_tensor(
         indices=torch.cat(indices, dim=-1),
@@ -688,6 +666,10 @@ def cat_csc(tensors: List[Tensor], dim: Union[int, Tuple[int, int]]) -> Tensor:
 
 def cat(tensors: List[Tensor], dim: Union[int, Tuple[int, int]]) -> Tensor:
     assert is_torch_sparse_tensor(tensors[0])
+
+    # Only some graphs in a batch may have parallel edges and need COO.
+    if any(t.layout != tensors[0].layout for t in tensors):
+        tensors = [t.to_sparse_coo() for t in tensors]
 
     if tensors[0].layout == torch.sparse_coo:
         return cat_coo(tensors, dim)

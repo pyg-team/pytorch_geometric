@@ -25,7 +25,7 @@ from torch import Tensor
 import torch_geometric.typing
 from torch_geometric import Index, is_compiling
 from torch_geometric.index import index2ptr, ptr2index
-from torch_geometric.typing import INDEX_DTYPES, SparseTensor
+from torch_geometric.typing import INDEX_DTYPES, pyg_lib
 
 aten = torch.ops.aten
 
@@ -821,18 +821,6 @@ class EdgeIndex(Tensor):
         """
         value = self._get_value() if value is None else value
 
-        if not torch_geometric.typing.WITH_PT21:
-            out = torch.sparse_coo_tensor(
-                indices=self._data,
-                values=value,
-                size=self.get_sparse_size(),
-                device=self.device,
-                requires_grad=value.requires_grad,
-            )
-            if self.is_sorted_by_row:
-                out = out._coalesced_(True)
-            return out
-
         return torch.sparse_coo_tensor(
             indices=self._data,
             values=value,
@@ -921,28 +909,6 @@ class EdgeIndex(Tensor):
             return self.to_sparse_csc(value)
 
         raise ValueError(f"Unexpected tensor layout (got '{layout}')")
-
-    def to_sparse_tensor(
-        self,
-        value: Optional[Tensor] = None,
-    ) -> SparseTensor:
-        r"""Converts :class:`EdgeIndex` into a
-        :class:`torch_sparse.SparseTensor`.
-        Requires that :obj:`torch-sparse` is installed.
-
-        Args:
-            value (torch.Tensor, optional): The values for non-zero elements.
-                (default: :obj:`None`)
-        """
-        return SparseTensor(
-            row=self._data[0],
-            col=self._data[1],
-            rowptr=self._indptr if self.is_sorted_by_row else None,
-            value=value,
-            sparse_sizes=self.get_sparse_size(),
-            is_sorted=self.is_sorted_by_row,
-            trust_data=True,
-        )
 
     # TODO Investigate how to avoid overlapping return types here.
     @overload
@@ -1765,16 +1731,13 @@ def sub_(
 # Sparse-Dense Matrix Multiplication ##########################################
 
 
-def _torch_sparse_spmm(
+def _pyg_spmm(
     input: EdgeIndex,
     other: Tensor,
     value: Optional[Tensor] = None,
     reduce: ReduceType = 'sum',
     transpose: bool = False,
 ) -> Tensor:
-    # `torch-sparse` still provides a faster sparse-dense matrix multiplication
-    # code path on GPUs (after all these years...):
-    assert torch_geometric.typing.WITH_TORCH_SPARSE
     reduce = PYG_REDUCE[reduce] if reduce in PYG_REDUCE else reduce
 
     # Optional arguments for backpropagation:
@@ -1794,22 +1757,26 @@ def _torch_sparse_spmm(
         if other.requires_grad and reduce in ['sum', 'mean']:
             (colptr, _), perm = input.get_csr()
 
-    if reduce == 'sum':
-        return torch.ops.torch_sparse.spmm_sum(  #
-            row, rowptr, col, value, colptr, perm, other)
+    # Keep the EdgeIndex caches in their original dtype. The native
+    # operator expects all sparse indices and permutations to be int64.
+    if value is not None and value.dtype != other.dtype:
+        dtype = torch.promote_types(value.dtype, other.dtype)
+        value, other = value.to(dtype), other.to(dtype)
 
-    if reduce == 'mean':
-        rowcount = rowptr.diff() if other.requires_grad else None
-        return torch.ops.torch_sparse.spmm_mean(  #
-            row, rowptr, col, value, rowcount, colptr, perm, other)
-
-    if reduce == 'min':
-        return torch.ops.torch_sparse.spmm_min(rowptr, col, value, other)[0]
-
-    if reduce == 'max':
-        return torch.ops.torch_sparse.spmm_max(rowptr, col, value, other)[0]
-
-    raise NotImplementedError
+    # An inferred sparse size can omit trailing isolated nodes. Let
+    # pyg-lib rebuild the pointer with the full dense dimension then.
+    if colptr is not None and colptr.numel() != other.size(-2) + 1:
+        colptr = None
+    return pyg_lib.ops.spmm(
+        rowptr.long(),
+        col.long(),
+        value,
+        other,
+        reduce,
+        row.long(),
+        colptr.long() if colptr is not None else None,
+        perm.long() if perm is not None else None,
+    )
 
 
 class _TorchSPMM(torch.autograd.Function):
@@ -1839,7 +1806,7 @@ class _TorchSPMM(torch.autograd.Function):
             assert input.is_sorted_by_col
             adj = input.to_sparse_csc(value).t()
 
-        if torch_geometric.typing.WITH_PT20 and not other.is_cuda:
+        if not other.is_cuda:
             return torch.sparse.mm(adj, other, reduce)
         else:  # pragma: no cover
             assert reduce == 'sum'
@@ -1910,16 +1877,27 @@ def _scatter_spmm(
     from torch_geometric.utils import scatter
 
     if not transpose:
-        other_j = other[input._data[1]]
+        other_j = other.index_select(-2, input._data[1])
         index = input._data[0]
         dim_size = input.get_sparse_size(0)
     else:
-        other_j = other[input._data[0]]
+        other_j = other.index_select(-2, input._data[0])
         index = input._data[1]
         dim_size = input.get_sparse_size(1)
 
+    # pyg-lib accumulates integer means in int64 and truncates towards zero.
+    dtype = other.dtype if value is None else torch.result_type(other, value)
+    int_mean = reduce == 'mean' and not (dtype.is_floating_point
+                                         or dtype.is_complex)
+    if int_mean:
+        other_j = other_j.long()
     other_j = other_j * value.view(-1, 1) if value is not None else other_j
-    return scatter(other_j, index, 0, dim_size=dim_size, reduce=reduce)
+    if int_mean:
+        out = scatter(other_j, index.long(), -2, dim_size, reduce='sum')
+        count = input.get_indptr().diff().clamp_min_(1).view(-1, 1)
+        return out.div_(count, rounding_mode='trunc').to(dtype)
+
+    return scatter(other_j, index.long(), -2, dim_size=dim_size, reduce=reduce)
 
 
 def _spmm(
@@ -1943,29 +1921,30 @@ def _spmm(
         raise ValueError(f"'matmul(..., transpose=True)' requires "
                          f"'{cls_name}' to be sorted by columns")
 
-    if (torch_geometric.typing.WITH_TORCH_SPARSE and not is_compiling()
-            and other.is_cuda):  # pragma: no cover
-        return _torch_sparse_spmm(input, other, value, reduce, transpose)
+    use_pyg = (torch_geometric.typing.WITH_PYG_LIB and not is_compiling()
+               and other.device.type in ('cpu', 'cuda'))
 
-    if value is not None and value.requires_grad:
-        if torch_geometric.typing.WITH_TORCH_SPARSE and not is_compiling():
-            return _torch_sparse_spmm(input, other, value, reduce, transpose)
+    if use_pyg and other.is_cuda:
+        return _pyg_spmm(input, other, value, reduce, transpose)
+
+    if other.dim() > 2 or (value is not None and value.requires_grad):
+        if use_pyg:
+            return _pyg_spmm(input, other, value, reduce, transpose)
         return _scatter_spmm(input, other, value, reduce, transpose)
 
-    if torch_geometric.typing.WITH_PT20:
-        if reduce == 'sum' or reduce == 'add':
-            return _TorchSPMM.apply(input, other, value, 'sum', transpose)
+    if reduce == 'sum' or reduce == 'add':
+        return _TorchSPMM.apply(input, other, value, 'sum', transpose)
 
-        if reduce == 'mean':
-            out = _TorchSPMM.apply(input, other, value, 'sum', transpose)
-            count = input.get_indptr().diff()
-            return out / count.clamp_(min=1).to(out.dtype).view(-1, 1)
+    if reduce == 'mean':
+        out = _TorchSPMM.apply(input, other, value, 'sum', transpose)
+        count = input.get_indptr().diff()
+        return out / count.clamp_(min=1).to(out.dtype).view(-1, 1)
 
-        if not other.is_cuda and not other.requires_grad:
-            return _TorchSPMM.apply(input, other, value, reduce, transpose)
+    if not other.is_cuda and not other.requires_grad:
+        return _TorchSPMM.apply(input, other, value, reduce, transpose)
 
-    if torch_geometric.typing.WITH_TORCH_SPARSE and not is_compiling():
-        return _torch_sparse_spmm(input, other, value, reduce, transpose)
+    if use_pyg:
+        return _pyg_spmm(input, other, value, reduce, transpose)
 
     return _scatter_spmm(input, other, value, reduce, transpose)
 

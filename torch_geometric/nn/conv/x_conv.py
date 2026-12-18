@@ -69,7 +69,7 @@ class XConv(torch.nn.Module):
         super().__init__()
 
         if not torch_geometric.typing.WITH_KNN:
-            raise ImportError("'XConv' requires 'pyg-lib>=0.6.0'")
+            raise ImportError("'XConv' requires 'pyg-lib>=0.11.0'")
 
         self.in_channels = in_channels
         if hidden_channels is None:

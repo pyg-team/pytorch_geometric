@@ -188,7 +188,7 @@ class SuperGATConv(MessagePassing):
 
         Args:
             x (torch.Tensor): The input node features.
-            edge_index (torch.Tensor or SparseTensor): The edge indices.
+            edge_index (torch.Tensor): The edge indices.
             neg_edge_index (torch.Tensor, optional): The negative edges to
                 train against. If not given, uses negative sampling to
                 calculate negative edges. (default: :obj:`None`)

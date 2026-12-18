@@ -34,3 +34,36 @@ def test_edge_type_str():
 
     with pytest.raises(ValueError, match="Cannot convert the edge type"):
         EdgeTypeStr('a__b__c__d').to_tuple()
+
+
+@pytest.mark.parametrize('version', ['0.10.0', '0.11.0.dev20261214+pt215cpu'])
+def test_ignored_extensions(tmp_path, version):
+    import subprocess
+    import sys
+
+    # Importing an installed but ABI-incompatible extension could crash the
+    # interpreter. Simulate packages that fail if PyG tries to import them.
+    legacy = ('torch_scatter', 'torch_sparse', 'torch_cluster',
+              'torch_spline_conv')
+    for name in legacy:
+        (tmp_path / f'{name}.py').write_text("raise SystemExit(1)")
+    (tmp_path / 'pyg_lib.py').write_text(f"__version__ = {version!r}")
+    subprocess.run([
+        sys.executable, '-c', """
+import sys
+import warnings
+sys.path.insert(0, sys.argv[1])
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter('always')
+    import torch_geometric.typing as typing
+    from torch_geometric.testing import has_package
+assert not typing.WITH_PYG_LIB and not has_package('pyg_lib')
+assert any('pyg-lib>=0.11.0' in str(w.message) and
+           sys.argv[2] in str(w.message) for w in caught)
+for module in sys.argv[3:]:
+    assert module not in sys.modules
+    assert not has_package(module)
+    assert not any(module.replace('_', '-') in str(w.message) for w in caught)
+""",
+        str(tmp_path), version, *legacy
+    ], check=True)

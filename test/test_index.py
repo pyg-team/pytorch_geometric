@@ -6,7 +6,6 @@ import pytest
 import torch
 from torch import tensor
 
-import torch_geometric.typing
 from torch_geometric import Index
 from torch_geometric.io import fs
 from torch_geometric.testing import onlyCUDA, withCUDA
@@ -158,11 +157,8 @@ def test_to_function(dtype, device):
 
     out = index.to(torch.int)
     assert out.dtype == torch.int
-    if torch_geometric.typing.WITH_PT20:
-        assert isinstance(out, Index)
-        assert out._indptr.dtype == torch.int
-    else:
-        assert not isinstance(out, Index)
+    assert isinstance(out, Index)
+    assert out._indptr.dtype == torch.int
 
     out = index.to(torch.float)
     assert not isinstance(out, Index)
@@ -174,10 +170,7 @@ def test_to_function(dtype, device):
 
     out = index.int()
     assert out.dtype == torch.int
-    if torch_geometric.typing.WITH_PT20:
-        assert isinstance(out, Index)
-    else:
-        assert not isinstance(out, Index)
+    assert isinstance(out, Index)
 
 
 @onlyCUDA

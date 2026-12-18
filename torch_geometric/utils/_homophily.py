@@ -3,13 +3,14 @@ from typing import Union, overload
 import torch
 from torch import Tensor
 
-from torch_geometric.typing import Adj, OptTensor, SparseTensor
+from torch_geometric.typing import OptTensor
 from torch_geometric.utils import degree, scatter
+from torch_geometric.utils.sparse import is_torch_sparse_tensor, to_edge_index
 
 
 @overload
 def homophily(
-    edge_index: Adj,
+    edge_index: Tensor,
     y: Tensor,
     batch: None = ...,
     method: str = ...,
@@ -19,7 +20,7 @@ def homophily(
 
 @overload
 def homophily(
-    edge_index: Adj,
+    edge_index: Tensor,
     y: Tensor,
     batch: Tensor,
     method: str = ...,
@@ -28,7 +29,7 @@ def homophily(
 
 
 def homophily(
-    edge_index: Adj,
+    edge_index: Tensor,
     y: Tensor,
     batch: OptTensor = None,
     method: str = 'edge',
@@ -77,7 +78,8 @@ def homophily(
       ratio*.
 
     Args:
-        edge_index (Tensor or SparseTensor): The graph connectivity.
+        edge_index (Tensor): Edge indices or a sparse adjacency matrix with
+            source nodes as rows and destination nodes as columns.
         y (Tensor): The labels.
         batch (LongTensor, optional): Batch vector\
             :math:`\mathbf{b} \in {\{ 0, \ldots,B-1\}}^N`, which assigns
@@ -106,10 +108,9 @@ def homophily(
     assert method in {'edge', 'node', 'edge_insensitive'}
     y = y.squeeze(-1) if y.dim() > 1 else y
 
-    if isinstance(edge_index, SparseTensor):
-        row, col, _ = edge_index.coo()
-    else:
-        row, col = edge_index
+    if is_torch_sparse_tensor(edge_index):
+        edge_index, _ = to_edge_index(edge_index)
+    row, col = edge_index
 
     if method == 'edge':
         out = torch.zeros(row.size(0), device=row.device)

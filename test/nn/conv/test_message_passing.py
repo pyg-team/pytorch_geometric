@@ -129,6 +129,22 @@ def test_my_conv_basic():
     assert torch_adj_t.grad is not None
 
 
+@pytest.mark.parametrize("fuse", [False, True])
+def test_my_conv_parallel_edges(fuse):
+    x = torch.randn(3, 8)
+    edge_index = torch.tensor([[0, 0, 1], [2, 2, 2]])
+    weight = torch.tensor([1., 2., 3.])
+    adj_t = torch.sparse_coo_tensor(edge_index.flip(0), weight, (3, 3))
+
+    conv = MyConv(8, 32, aggr='mean')
+    conv.fuse = fuse
+    expected = conv(x, edge_index, weight)
+    for propagate in [conv._jinja_propagate, conv._orig_propagate]:
+        conv.propagate = propagate
+        torch.testing.assert_close(conv(x, adj_t), expected)
+        assert not adj_t.is_coalesced()
+
+
 def test_my_conv_save(tmp_path):
     conv = MyConv(8, 32)
     assert conv._jinja_propagate is not None

@@ -12,8 +12,8 @@ from torch_geometric import EdgeIndex, Index
 from torch_geometric.edge_index import (
     ReduceType,
     SortReturnType,
+    _pyg_spmm,
     _scatter_spmm,
-    _torch_sparse_spmm,
     _TorchSPMM,
     set_tuple_item,
 )
@@ -26,7 +26,7 @@ from torch_geometric.testing import (
     withoutExtensions,
     withPackage,
 )
-from torch_geometric.typing import INDEX_DTYPES, SparseTensor
+from torch_geometric.typing import INDEX_DTYPES
 from torch_geometric.utils import scatter
 
 DTYPES = [pytest.param(dtype, id=str(dtype)[6:]) for dtype in INDEX_DTYPES]
@@ -277,12 +277,9 @@ def test_to_function(dtype, device, is_undirected):
 
     out = adj.to(torch.int)
     assert out.dtype == torch.int
-    if torch_geometric.typing.WITH_PT20:
-        assert isinstance(out, EdgeIndex)
-        assert out._indptr.dtype == torch.int
-        assert out._T_perm.dtype == torch.int
-    else:
-        assert not isinstance(out, EdgeIndex)
+    assert isinstance(out, EdgeIndex)
+    assert out._indptr.dtype == torch.int
+    assert out._T_perm.dtype == torch.int
 
     out = adj.to(torch.float)
     assert not isinstance(out, EdgeIndex)
@@ -294,10 +291,7 @@ def test_to_function(dtype, device, is_undirected):
 
     out = adj.int()
     assert out.dtype == torch.int
-    if torch_geometric.typing.WITH_PT20:
-        assert isinstance(out, EdgeIndex)
-    else:
-        assert not isinstance(out, EdgeIndex)
+    assert isinstance(out, EdgeIndex)
 
 
 @onlyCUDA
@@ -691,14 +685,10 @@ def test_to_sparse_coo(dtype, device):
     kwargs = dict(dtype=dtype, device=device)
     adj = EdgeIndex([[1, 0, 2, 1], [0, 1, 1, 2]], **kwargs)
 
-    if torch_geometric.typing.WITH_PT20:
-        with pytest.raises(ValueError, match="Unexpected tensor layout"):
-            adj.to_sparse(layout='int64')
+    with pytest.raises(ValueError, match="Unexpected tensor layout"):
+        adj.to_sparse(layout='int64')
 
-    if torch_geometric.typing.WITH_PT20:
-        out = adj.to_sparse(layout=torch.sparse_coo)
-    else:
-        out = adj.to_sparse()
+    out = adj.to_sparse(layout=torch.sparse_coo)
     assert isinstance(out, Tensor)
     assert out.dtype == torch.float
     assert out.device == device
@@ -736,10 +726,7 @@ def test_to_sparse_csr(dtype, device):
         EdgeIndex([[0, 1, 1, 2], [1, 0, 2, 1]], **kwargs).to_sparse_csr()
 
     adj = EdgeIndex([[0, 1, 1, 2], [1, 0, 2, 1]], sort_order='row', **kwargs)
-    if torch_geometric.typing.WITH_PT20:
-        out = adj.to_sparse(layout=torch.sparse_csr)
-    else:
-        out = adj.to_sparse_csr()
+    out = adj.to_sparse(layout=torch.sparse_csr)
     assert isinstance(out, Tensor)
     assert out.dtype == torch.float
     assert out.device == device
@@ -757,10 +744,7 @@ def test_to_sparse_csc(dtype, device):
         EdgeIndex([[0, 1, 1, 2], [1, 0, 2, 1]], **kwargs).to_sparse_csc()
 
     adj = EdgeIndex([[1, 0, 2, 1], [0, 1, 1, 2]], sort_order='col', **kwargs)
-    if torch_geometric.typing.WITH_PT20:
-        out = adj.to_sparse(layout=torch.sparse_csc)
-    else:
-        out = adj.to_sparse_csc()
+    out = adj.to_sparse(layout=torch.sparse_csc)
     assert isinstance(out, Tensor)
     assert out.dtype == torch.float
     assert out.device == device
@@ -768,19 +752,6 @@ def test_to_sparse_csc(dtype, device):
     assert out.size() == (3, 3)
     assert adj._indptr.equal(out.ccol_indices())
     assert adj[0].equal(out.row_indices())
-
-
-@withCUDA
-@withPackage('torch_sparse')
-def test_to_sparse_tensor(device):
-    kwargs = dict(device=device)
-    adj = EdgeIndex([[0, 1, 1, 2], [1, 0, 2, 1]], **kwargs)
-    out = adj.to_sparse_tensor()
-    assert isinstance(out, SparseTensor)
-    assert out.sizes() == [3, 3]
-    row, col, _ = out.coo()
-    assert row.equal(adj[0])
-    assert col.equal(adj[1])
 
 
 @withCUDA
@@ -878,11 +849,66 @@ def test_sub(dtype, device, is_undirected):
 
 
 @withCUDA
-@withPackage('torch_sparse')
+@withoutExtensions
+@pytest.mark.parametrize('dtype', DTYPES)
+@pytest.mark.parametrize('reduce', ReduceType.__args__)
+@pytest.mark.parametrize('transpose', TRANSPOSE)
+def test_batched_spmm(without_extensions, device, dtype, reduce, transpose):
+    adj = EdgeIndex([[0, 0, 2], [1, 0, 1]], sparse_size=(3, 2), dtype=dtype,
+                    device=device)
+    adj = adj.sort_by('col' if transpose else 'row').values.fill_cache_()
+    x = torch.randn(2, 3 if transpose else 2, 4, device=device,
+                    requires_grad=True)
+    value = torch.rand(3, device=device, dtype=torch.double).requires_grad_()
+
+    out = adj.matmul(x, value, reduce=reduce, transpose=transpose)
+    expected = torch.stack([
+        _scatter_spmm(adj.long(), batch, value, reduce, transpose)
+        for batch in x
+    ])
+    torch.testing.assert_close(out, expected)
+    grad = torch.randn_like(out)
+    actual = torch.autograd.grad(out, (x, value), grad)
+    reference = torch.autograd.grad(expected, (x, value), grad)
+    torch.testing.assert_close(actual, reference)
+    assert adj._T_perm.dtype == adj.get_indptr().dtype == dtype
+
+
+@withCUDA
+@withoutExtensions
+def test_batched_spmm_integer_mean(without_extensions, device):
+    adj = EdgeIndex([[0, 0], [0, 1]], sparse_size=(2, 2), sort_order='row',
+                    device=device)
+    x = tensor([[[-100], [-59]], [[100], [59]]], device=device,
+               dtype=torch.int8)
+    out = adj.matmul(x, reduce='mean')
+    torch.testing.assert_close(out, x.new_tensor([[[-79], [0]], [[79], [0]]]))
+
+    out = adj.matmul(x, x.new_tensor([2, -1]), reduce='mean')
+    torch.testing.assert_close(out, x.new_tensor([[[-70], [0]], [[70], [0]]]))
+
+
+@withCUDA
+@withPackage('pyg_lib')
+def test_pyg_spmm_inferred_size(device):
+    # The cached CSC pointer omits a trailing isolated source node.
+    adj = EdgeIndex([[0, 1], [1, 0]], sort_order='row', device=device)
+    adj.fill_cache_()
+    x = torch.randn(3, 2, device=device, requires_grad=True)
+    value = torch.ones(2, device=device, requires_grad=True)
+    out = adj.matmul(x, value)
+    torch.testing.assert_close(out, x[:2].flip(0))
+    out.sum().backward()
+    torch.testing.assert_close(x.grad[:2], torch.ones_like(x[:2]))
+    torch.testing.assert_close(x.grad[2], torch.zeros_like(x[2]))
+
+
+@withCUDA
+@withPackage('pyg_lib')
 @pytest.mark.parametrize('reduce', ReduceType.__args__)
 @pytest.mark.parametrize('transpose', TRANSPOSE)
 @pytest.mark.parametrize('is_undirected', IS_UNDIRECTED)
-def test_torch_sparse_spmm(device, reduce, transpose, is_undirected):
+def test_pyg_spmm(device, reduce, transpose, is_undirected):
     if is_undirected:
         kwargs = dict(is_undirected=True)
         adj = EdgeIndex([[0, 1, 1, 2], [1, 0, 2, 1]], device=device, **kwargs)
@@ -893,7 +919,7 @@ def test_torch_sparse_spmm(device, reduce, transpose, is_undirected):
     # Basic:
     x = torch.randn(3, 1, device=device)
 
-    out = _torch_sparse_spmm(adj, x, None, reduce, transpose)
+    out = _pyg_spmm(adj, x, None, reduce, transpose)
     exp = _scatter_spmm(adj, x, None, reduce, transpose)
     assert out.allclose(exp, atol=1e-6)
 
@@ -901,7 +927,7 @@ def test_torch_sparse_spmm(device, reduce, transpose, is_undirected):
     x = torch.randn(3, 1, device=device)
     value = torch.rand(adj.size(1), device=device)
 
-    out = _torch_sparse_spmm(adj, x, value, reduce, transpose)
+    out = _pyg_spmm(adj, x, value, reduce, transpose)
     exp = _scatter_spmm(adj, x, value, reduce, transpose)
     assert out.allclose(exp, atol=1e-6)
 
@@ -910,7 +936,7 @@ def test_torch_sparse_spmm(device, reduce, transpose, is_undirected):
     x2 = x1.detach().requires_grad_()
     grad = torch.randn_like(x1)
 
-    out = _torch_sparse_spmm(adj, x1, None, reduce, transpose)
+    out = _pyg_spmm(adj, x1, None, reduce, transpose)
     out.backward(grad)
     exp = _scatter_spmm(adj, x2, None, reduce, transpose)
     exp.backward(grad)
@@ -922,7 +948,7 @@ def test_torch_sparse_spmm(device, reduce, transpose, is_undirected):
     value2 = value1.detach().requires_grad_()
     grad = torch.randn_like(x)
 
-    out = _torch_sparse_spmm(adj, x, value1, reduce, transpose)
+    out = _pyg_spmm(adj, x, value1, reduce, transpose)
     out.backward(grad)
     exp = _scatter_spmm(adj, x, value2, reduce, transpose)
     exp.backward(grad)
@@ -944,8 +970,7 @@ def test_torch_spmm(device, reduce, transpose, is_undirected):
     # Basic:
     x = torch.randn(3, 2, device=device)
 
-    if ((not x.is_cuda and torch_geometric.typing.WITH_PT20)
-            or reduce in ['sum', 'add']):
+    if not x.is_cuda or reduce in ['sum', 'add']:
         out = _TorchSPMM.apply(adj, x, None, reduce, transpose)
         exp = _scatter_spmm(adj, x, None, reduce, transpose)
         assert out.allclose(exp)
@@ -957,8 +982,7 @@ def test_torch_spmm(device, reduce, transpose, is_undirected):
     x = torch.randn(3, 1, device=device)
     value = torch.rand(adj.size(1), device=device)
 
-    if ((not x.is_cuda and torch_geometric.typing.WITH_PT20)
-            or reduce in ['sum', 'add']):
+    if not x.is_cuda or reduce in ['sum', 'add']:
         out = _TorchSPMM.apply(adj, x, value, reduce, transpose)
         exp = _scatter_spmm(adj, x, value, reduce, transpose)
         assert out.allclose(exp)
@@ -1102,12 +1126,7 @@ def test_matmul(without_extensions, device):
     out = torch.matmul(adj, x)
     assert torch.allclose(out, expected)
 
-    if torch_geometric.typing.WITH_PT20:
-        out = torch.sparse.mm(adj, x, reduce='sum')
-    else:
-        with pytest.raises(TypeError, match="got an unexpected keyword"):
-            torch.sparse.mm(adj, x, reduce='sum')
-        out = torch.sparse.mm(adj, x)
+    out = torch.sparse.mm(adj, x, reduce='sum')
     assert torch.allclose(out, expected)
 
 
@@ -1338,7 +1357,6 @@ def test_torch_script():
 
 
 @onlyLinux
-@withPackage('torch>=2.3')
 @pytest.mark.skip(reason="Does not work currently")
 def test_compile_basic():
     import torch._dynamo as dynamo
@@ -1370,7 +1388,6 @@ def test_compile_basic():
 
 
 @onlyLinux
-@withPackage('torch>=2.3')
 @pytest.mark.skip(reason="Does not work currently")
 def test_compile_create_edge_index():
     import torch._dynamo as dynamo
@@ -1410,30 +1427,22 @@ if __name__ == '__main__':
         sparse_size=(num_nodes, num_nodes),
     ).sort_by('row')[0]
     edge_index.fill_cache_()
-    adj1 = edge_index.to_sparse_csr()
-    adj2 = SparseTensor(
-        row=edge_index[0],
-        col=edge_index[1],
-        sparse_sizes=(num_nodes, num_nodes),
-    )
+    adj = edge_index.to_sparse_csr()
 
     def edge_index_mm(edge_index, x, reduce):
         return edge_index.matmul(x, reduce=reduce)
 
-    def torch_sparse_mm(adj, x):
+    def csr_mm(adj, x):
         return adj @ x
-
-    def sparse_tensor_mm(adj, x, reduce):
-        return adj.matmul(x, reduce=reduce)
 
     def scatter_mm(edge_index, x, reduce):
         return _scatter_spmm(edge_index, x, reduce=reduce)
 
-    funcs = [edge_index_mm, torch_sparse_mm, sparse_tensor_mm, scatter_mm]
-    func_names = ['edge_index', 'torch.sparse', 'SparseTensor', 'scatter']
+    funcs = [edge_index_mm, csr_mm, scatter_mm]
+    func_names = ['edge_index', 'torch.sparse', 'scatter']
 
     for reduce in ['sum', 'mean', 'amin', 'amax']:
-        func_args = [(edge_index, x, reduce), (adj1, x), (adj2, x, reduce),
+        func_args = [(edge_index, x, reduce), (adj, x),
                      (edge_index, x, reduce)]
         print(f"reduce='{reduce}':")
 

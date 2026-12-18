@@ -7,8 +7,9 @@ from torch_geometric.nn.models.dimenet import (
     BesselBasisLayer,
     Envelope,
     ResidualLayer,
+    triplets,
 )
-from torch_geometric.testing import is_full_test, withPackage
+from torch_geometric.testing import is_full_test, withDevice, withPackage
 
 
 def test_dimenet_modules():
@@ -25,9 +26,27 @@ def test_dimenet_modules():
     assert rl(x).size() == (128, 128)  # Isotonic layer.
 
 
-@withPackage('sympy')
-@withPackage('torch_sparse')  # TODO `triplet` requires `SparseTensor` for now.
-@withPackage('pyg_lib')
+@withDevice
+def test_triplets(device):
+    # Unsorted edges, parallel edges, reverse edges, and an isolated node.
+    edges = torch.tensor([[1, 3, 0, 2, 0, 2], [2, 1, 1, 1, 1, 0]],
+                         device=device)
+    i, j, idx_i, idx_j, idx_k, idx_kj, idx_ji = triplets(edges, num_nodes=5)
+    assert torch.equal(i, edges[1])
+    assert torch.equal(j, edges[0])
+    assert idx_i.tolist() == [2, 2, 2, 1, 1, 0]
+    assert idx_j.tolist() == [1, 1, 1, 0, 0, 2]
+    assert idx_k.tolist() == [0, 0, 3, 2, 2, 1]
+    assert idx_kj.tolist() == [2, 4, 1, 5, 5, 0]
+    assert idx_ji.tolist() == [0, 0, 0, 2, 4, 5]
+
+    empty = edges[:, :0]
+    for index in triplets(empty, num_nodes=5):
+        assert index.shape == (0, )
+        assert index.device == edges.device
+
+
+@withPackage('sympy', 'scipy', 'pyg_lib')
 @pytest.mark.parametrize('Model', [DimeNet, DimeNetPlusPlus])
 def test_dimenet(Model):
     z = torch.randint(1, 10, (20, ))

@@ -173,11 +173,9 @@ class RGCNConv(MessagePassing):
                 embeddings).
                 Furthermore, :obj:`x` can be of type :obj:`tuple` denoting
                 source and destination node features.
-            edge_index (torch.Tensor or SparseTensor): The edge indices.
-            edge_type (torch.Tensor, optional): The one-dimensional relation
-                type/index for each edge in :obj:`edge_index`.
-                Should be only :obj:`None` in case :obj:`edge_index` is of type
-                :class:`torch_sparse.SparseTensor`. (default: :obj:`None`)
+            edge_index (torch.Tensor): The edge indices.
+            edge_type (torch.Tensor): A one-dimensional tensor containing
+                the relation index of each edge.
         """
         # Convert input features to a pair of node features or node indices.
         x_l: OptTensor = None

@@ -2,18 +2,15 @@ import torch
 from torch import Tensor
 
 import torch_geometric.typing
-from torch_geometric import is_compiling
+from torch_geometric import is_compiling, is_in_onnx_export
 from torch_geometric.index import ptr2index
-from torch_geometric.typing import torch_scatter
+from torch_geometric.typing import pyg_lib
 from torch_geometric.utils import scatter
 
 
 def segment(src: Tensor, ptr: Tensor, reduce: str = 'sum') -> Tensor:
     r"""Reduces all values in the first dimension of the :obj:`src` tensor
-    within the ranges specified in the :obj:`ptr`. See the `documentation
-    <https://pytorch-scatter.readthedocs.io/en/latest/functions/
-    segment_csr.html>`__ of the :obj:`torch_scatter` package for more
-    information.
+    within the ranges specified by :obj:`ptr`.
 
     Args:
         src (torch.Tensor): The source tensor.
@@ -21,25 +18,29 @@ def segment(src: Tensor, ptr: Tensor, reduce: str = 'sum') -> Tensor:
             refers to the boundaries of segments such that :obj:`ptr[0] = 0`
             and :obj:`ptr[-1] = src.size(0)`.
         reduce (str, optional): The reduce operation (:obj:`"sum"`,
-            :obj:`"mean"`, :obj:`"min"` or :obj:`"max"`).
+            :obj:`"mean"`, :obj:`"prod"`, :obj:`"min"` or :obj:`"max"`).
             (default: :obj:`"sum"`)
     """
-    if not torch_geometric.typing.WITH_TORCH_SCATTER or is_compiling():
+    if is_compiling() or is_in_onnx_export() or reduce == 'prod':
         return _torch_segment(src, ptr, reduce)
 
-    if (ptr.dim() == 1 and torch_geometric.typing.WITH_PT20 and src.is_cuda
-            and reduce == 'mean'):
+    if (ptr.dim() == 1 and src.is_cuda and reduce == 'mean'
+            and src.is_floating_point()):
         return _torch_segment(src, ptr, reduce)
 
-    return torch_scatter.segment_csr(src, ptr, reduce=reduce)
+    if (torch_geometric.typing.WITH_PYG_LIB
+            and src.device.type in ['cpu', 'cuda']):
+        if reduce == 'amin' or reduce == 'amax':
+            reduce = reduce[1:]
+        return pyg_lib.ops.segment_csr(src, ptr.long(), reduce=reduce)
+
+    return _torch_segment(src, ptr, reduce)
 
 
 def _torch_segment(src: Tensor, ptr: Tensor, reduce: str = 'sum') -> Tensor:
-    if not torch_geometric.typing.WITH_PT20:
-        raise ImportError("'segment' requires the 'torch-scatter' package")
     if ptr.dim() > 1:
         raise ImportError("'segment' in an arbitrary dimension "
-                          "requires the 'torch-scatter' package")
+                          "requires the 'pyg-lib' package")
 
     if reduce == 'min' or reduce == 'max':
         reduce = f'a{reduce}'  # `amin` or `amax`

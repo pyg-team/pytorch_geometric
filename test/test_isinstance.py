@@ -1,7 +1,7 @@
 import torch
 
 from torch_geometric import is_torch_instance
-from torch_geometric.testing import onlyLinux, withPackage
+from torch_geometric.testing import onlyLinux
 
 
 def test_basic():
@@ -9,7 +9,6 @@ def test_basic():
 
 
 @onlyLinux
-@withPackage('torch>=2.0.0')
 def test_compile():
     model = torch.compile(torch.nn.Linear(1, 1))
     assert not isinstance(model, torch.nn.Linear)

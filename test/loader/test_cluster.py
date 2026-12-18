@@ -1,10 +1,18 @@
 import pytest
 import torch
 
+from torch_geometric import EdgeIndex
 from torch_geometric.data import Data
 from torch_geometric.loader import ClusterData, ClusterLoader
 from torch_geometric.testing import onlyFullTest, withMETIS
 from torch_geometric.utils import sort_edge_index
+
+
+def test_cluster_requires_metis(monkeypatch):
+    monkeypatch.setattr('torch_geometric.typing.WITH_METIS', False)
+    data = Data(edge_index=torch.tensor([[0, 1], [1, 0]]), num_nodes=2)
+    with pytest.raises(ImportError, match='pyg-lib.*with METIS support'):
+        ClusterData(data, num_parts=2, log=False)
 
 
 @withMETIS
@@ -147,6 +155,28 @@ def test_keep_inter_cluster_edges():
     assert data.edge_index[1].min() == 0
     assert data.edge_index[1].max() > 2
     assert data.edge_index.size(1) == data.edge_attr.size(0)
+
+
+@withMETIS
+@pytest.mark.parametrize('sparse_format', ['csr', 'csc'])
+def test_cluster_simple_partition_input(monkeypatch, sparse_format):
+    from torch_geometric.typing import pyg_lib
+
+    def metis(ptr, index, num_parts, recursive):
+        assert ptr.dtype == index.dtype == torch.long
+        assert ptr.tolist() == [0, 1, 3, 4, 4]
+        assert index.tolist() == [1, 0, 2, 1]
+        return torch.tensor([0, 0, 1, 1])
+
+    monkeypatch.setattr(pyg_lib.partition, 'metis', metis)
+    edge_index = EdgeIndex([[1, 0, 1, 2, 0, 1, 3], [0, 1, 2, 1, 1, 0, 3]],
+                           dtype=torch.int32)
+    data = Data(edge_index=edge_index, edge_attr=torch.arange(7), num_nodes=4)
+    partitions = ClusterData(data, num_parts=2, log=False,
+                             sparse_format=sparse_format)
+    batch = next(iter(ClusterLoader(partitions, batch_size=2)))
+    assert batch.edge_attr.sort().values.tolist() == list(range(7))
+    assert torch.equal(batch.edge_index, edge_index[:, batch.edge_attr])
 
 
 @withMETIS

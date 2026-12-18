@@ -203,7 +203,6 @@ def test_basic_gnn_inference(get_dataset, jk):
 @withDevice
 @onlyLinux
 @onlyFullTest
-@withPackage('torch>=2.0.0')
 def test_compile_basic(device):
     x = torch.randn(3, 8, device=device)
     edge_index = torch.tensor([[0, 1, 1, 2], [1, 0, 2, 1]], device=device)
@@ -248,7 +247,6 @@ def test_packaging():
 
 
 @onlyLinux
-@withPackage('torch>=2.6.0')
 @withPackage('onnx', 'onnxruntime', 'onnxscript')
 def test_onnx(tmp_path: str) -> None:
     import onnx
@@ -344,7 +342,6 @@ def test_trim_to_layer():
 
 @withDevice
 @onlyLinux
-@withPackage('torch>=2.1.0')
 @pytest.mark.parametrize('Model', [GCN, GraphSAGE, GIN, GAT, EdgeCNN, PNA])
 def test_compile_graph_breaks(Model, device):
     import torch._dynamo as dynamo

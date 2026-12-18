@@ -46,6 +46,9 @@ class GIN(torch.nn.Module):
         return x
 
 
-model = GIN(32, 64, 16, num_layers=3)
-model = torch.jit.script(model)
+# Trace the single-graph path used in C++ to omit unused extension operators.
+model = GIN(32, 64, 16, num_layers=3).eval()
+x = torch.randn(3, 32)
+edge_index = torch.tensor([[0, 1, 1, 2], [1, 0, 2, 1]])
+model = torch.jit.trace(model, (x, edge_index))
 model.save('model.pt')

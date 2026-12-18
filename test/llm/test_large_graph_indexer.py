@@ -2,7 +2,6 @@ import random
 import string
 from typing import List
 
-import pytest
 import torch
 
 from torch_geometric.data import Data
@@ -15,7 +14,6 @@ from torch_geometric.llm.large_graph_indexer import (
     get_features_for_triplets,
 )
 from torch_geometric.llm.utils.backend_utils import preprocess_triplet
-from torch_geometric.typing import WITH_PT20
 
 # create possible nodes and edges for graph
 strkeys = string.ascii_letters + string.digits
@@ -133,10 +131,6 @@ def test_large_graph_index():
                               tensor2.sort()[0]) > thresh)
 
         def _graphs_are_same(tensor1, tensor2):
-            if not WITH_PT20:
-                pytest.skip(
-                    "This test requires a PyG version with NetworkX as a " +
-                    "dependency.")
             import networkx as nx
             return nx.weisfeiler_lehman_graph_hash(nx.Graph(
                 tensor1.T)) == nx.weisfeiler_lehman_graph_hash(

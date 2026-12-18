@@ -1,13 +1,14 @@
 from collections.abc import Mapping, Sequence
-from typing import Any, Type, TypeVar
+from typing import Any, Tuple, Type, TypeVar, Union
 
+import torch
 from torch import Tensor
 
 from torch_geometric import EdgeIndex, Index
 from torch_geometric.data.data import BaseData
 from torch_geometric.data.storage import BaseStorage
-from torch_geometric.typing import SparseTensor, TensorFrame
-from torch_geometric.utils import narrow
+from torch_geometric.typing import TensorFrame
+from torch_geometric.utils import is_torch_sparse_tensor, narrow
 
 T = TypeVar('T')
 
@@ -72,6 +73,10 @@ def _separate(
         # NOTE: We need to take care of decrementing elements appropriately.
         key = str(key)
         cat_dim = batch.__cat_dim__(key, values, store)
+        if is_torch_sparse_tensor(values):
+            return _separate_sparse(values, cat_dim, slices[idx],
+                                    slices[idx + 1])
+
         start, end = int(slices[idx]), int(slices[idx + 1])
         value = narrow(values, cat_dim or 0, start, end - start)
         value = value.squeeze(0) if cat_dim is None else value
@@ -92,17 +97,6 @@ def _separate(
             value = value - incs[idx].to(value.device)
 
         return value
-
-    elif isinstance(values, SparseTensor) and decrement:
-        # Narrow a `SparseTensor` based on `slices`.
-        # NOTE: `cat_dim` may return a tuple to allow for diagonal stacking.
-        key = str(key)
-        cat_dim = batch.__cat_dim__(key, values, store)
-        cat_dims = (cat_dim, ) if isinstance(cat_dim, int) else cat_dim
-        for i, dim in enumerate(cat_dims):
-            start, end = int(slices[idx][i]), int(slices[idx + 1][i])
-            values = values.narrow(dim, start, end - start)
-        return values
 
     elif isinstance(values, TensorFrame):
         key = str(key)
@@ -129,15 +123,14 @@ def _separate(
 
     elif (isinstance(values, Sequence) and isinstance(values[0], Sequence)
           and not isinstance(values[0], str) and len(values[0]) > 0
-          and isinstance(values[0][0], (Tensor, SparseTensor))
+          and isinstance(values[0][0], Tensor)
           and isinstance(slices, Sequence)):
         # Recursively separate elements of lists of lists.
         return [value[idx] for value in values]
 
     elif (isinstance(values, Sequence) and not isinstance(values, str)
-          and isinstance(values[0], (Tensor, SparseTensor))
-          and isinstance(slices, Sequence)):
-        # Recursively separate elements of lists of Tensors/SparseTensors.
+          and isinstance(values[0], Tensor) and isinstance(slices, Sequence)):
+        # Recursively separate elements of lists of tensors.
         return [
             _separate(
                 key,
@@ -153,3 +146,47 @@ def _separate(
 
     else:
         return values[idx]
+
+
+def _separate_sparse(
+    src: Tensor,
+    cat_dim: Union[int, Tuple[int, int]],
+    start: Tensor,
+    end: Tensor,
+) -> Tensor:
+    # Adjacency matrices are stacked diagonally, features along one axis.
+    dims = (cat_dim, ) if isinstance(cat_dim, int) else cat_dim
+    offset = [0, 0]
+    size = list(src.size())
+    for i, dim in enumerate(dims):
+        offset[dim] = int(start[i])
+        size[dim] = int(end[i]) - offset[dim]
+
+    if src.layout == torch.sparse_coo:
+        # Select raw entries to preserve parallel edges and their order.
+        indices = src._indices()
+        values = src.values() if src.is_coalesced() else src._values()
+        dim = dims[0]
+        coord = indices[dim]
+        mask = (coord >= offset[dim]) & (coord < offset[dim] + size[dim])
+        return torch.sparse_coo_tensor(
+            indices[:, mask] - indices.new_tensor(offset).view(2, 1),
+            values[mask],
+            size=size,
+            is_coalesced=src.is_coalesced(),
+        )
+
+    # CSR rows and CSC columns are contiguous in the batched storage.
+    if src.layout == torch.sparse_csr:
+        ptr, index, dim = src.crow_indices(), src.col_indices(), 0
+    else:
+        ptr, index, dim = src.ccol_indices(), src.row_indices(), 1
+    ptr = ptr[offset[dim]:offset[dim] + size[dim] + 1]
+    lo, hi = int(ptr[0]), int(ptr[-1])
+    return torch.sparse_compressed_tensor(
+        ptr - lo,
+        index[lo:hi] - offset[1 - dim],
+        src.values()[lo:hi],
+        size=size,
+        layout=src.layout,
+    )

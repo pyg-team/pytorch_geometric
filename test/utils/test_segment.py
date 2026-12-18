@@ -3,32 +3,55 @@ from itertools import product
 import pytest
 import torch
 
-import torch_geometric.typing
 from torch_geometric.index import index2ptr
 from torch_geometric.profile import benchmark
-from torch_geometric.testing import withCUDA, withoutExtensions
+from torch_geometric.testing import withCUDA, withoutExtensions, withPackage
 from torch_geometric.utils import scatter, segment, segment_logsumexp
 
 
 @withCUDA
 @withoutExtensions
-@pytest.mark.parametrize('reduce', ['sum', 'mean', 'min', 'max'])
+@pytest.mark.parametrize('reduce', ['sum', 'mean', 'prod', 'min', 'max'])
 def test_segment(device, without_extensions, reduce):
     src = torch.randn(20, 16, device=device)
     ptr = torch.tensor([0, 0, 5, 10, 15, 20], device=device)
 
-    if (not torch_geometric.typing.WITH_TORCH_SCATTER
-            and not torch_geometric.typing.WITH_PT20):
-        with pytest.raises(ImportError, match="requires the 'torch-scatter'"):
-            segment(src, ptr, reduce=reduce)
-    else:
-        out = segment(src, ptr, reduce=reduce)
+    out = segment(src, ptr, reduce=reduce)
 
-        expected = getattr(torch, reduce)(src.view(4, 5, -1), dim=1)
-        expected = expected[0] if isinstance(expected, tuple) else expected
+    expected = getattr(torch, reduce)(src.view(4, 5, -1), dim=1)
+    expected = expected[0] if isinstance(expected, tuple) else expected
 
-        assert torch.allclose(out[:1], torch.zeros(1, 16, device=device))
-        assert torch.allclose(out[1:], expected)
+    identity = 1 if reduce == 'prod' else 0
+    assert (out[:1] == identity).all()
+    # Parallel sums and means can round differently near zero.
+    torch.testing.assert_close(out[1:], expected, atol=1e-6, rtol=1e-5)
+
+
+@withCUDA
+@withPackage('pyg_lib')
+@pytest.mark.parametrize('reduce', ['sum', 'mean', 'min', 'max'])
+def test_pyg_segment(device, reduce):
+    src = torch.tensor([[2., 3., 4.], [6., 5., 7.]], device=device,
+                       requires_grad=True)
+    ptr = torch.tensor([[0, 2, 2, 3]], device=device, dtype=torch.int32)
+    out = segment(src, ptr, reduce=reduce)
+    first = getattr(torch, reduce)(src[:, :2], dim=1)
+    first = first[0] if isinstance(first, tuple) else first
+    expected = torch.stack([first, torch.zeros_like(first), src[:, 2]], dim=1)
+    torch.testing.assert_close(out, expected)
+    torch.testing.assert_close(
+        torch.autograd.grad(out.sum(), src)[0],
+        torch.autograd.grad(expected.sum(), src)[0])
+
+
+@withCUDA
+@withPackage('pyg_lib')
+def test_pyg_segment_integer_mean(device):
+    src = torch.tensor([3, -6, 4], dtype=torch.int32, device=device)
+    ptr = torch.tensor([0, 2, 2, 3], device=device)
+    out = segment(src, ptr, reduce='mean')
+    assert out.dtype == src.dtype
+    assert out.tolist() == [-1, 0, 4]
 
 
 @withCUDA
@@ -57,15 +80,15 @@ if __name__ == '__main__':
     # Insights on GPU:
     # ================
     # * "mean": Prefer `torch._segment_reduce` implementation
-    # * others: Prefer `torch_scatter` implementation
+    # * others: Prefer `pyg_lib` implementation
     #
     # Insights on CPU:
     # ================
-    # * "all": Prefer `torch_scatter` implementation (but `scatter(...)`
+    # * "all": Prefer `pyg_lib` implementation (but `scatter(...)`
     #          implementation is far superior due to multi-threading usage.
     import argparse
 
-    from torch_geometric.typing import WITH_TORCH_SCATTER, torch_scatter
+    from torch_geometric.typing import WITH_PYG_LIB, pyg_lib
 
     parser = argparse.ArgumentParser()
     parser.add_argument('--device', type=str, default='cuda')
@@ -86,7 +109,7 @@ if __name__ == '__main__':
         return torch._segment_reduce(x, reduce, offsets=ptr)
 
     def own_segment(x, ptr, reduce):
-        return torch_scatter.segment_csr(x, ptr, reduce=reduce)
+        return pyg_lib.ops.segment_csr(x, ptr, reduce=reduce)
 
     def optimized_scatter(x, index, reduce, dim_size):
         return scatter(x, index, dim=0, dim_size=dim_size, reduce=reduce)
@@ -107,9 +130,9 @@ if __name__ == '__main__':
         func_names = ['PyTorch segment_reduce']
         arg_list = [(x, ptr, aggr)]
 
-        if WITH_TORCH_SCATTER:
+        if WITH_PYG_LIB:
             funcs.append(own_segment)
-            func_names.append('torch_scatter')
+            func_names.append('pyg_lib')
             arg_list.append((x, ptr, aggr))
 
         funcs.append(optimized_scatter)

@@ -28,7 +28,8 @@ def run(args: argparse.ArgumentParser):
             neighbor_sizes = (args.hetero_neighbor_sizes
                               if args.hetero_neighbor_sizes else None)
         else:
-            dataset = PygNodePropPredDataset(f'ogbn-{dataset_name}', root)
+            dataset = PygNodePropPredDataset(f'ogbn-{dataset_name}', root,
+                                             transform=transform)
             split_idx = dataset.get_idx_split()
             train_idx = split_idx['train']
             eval_idx = None
@@ -119,7 +120,7 @@ if __name__ == '__main__':
     add('--hetero-neighbor_sizes', default=[[5], [10], [10, 5]],
         type=ast.literal_eval)
     add('--use-sparse-tensor', action='store_true',
-        help='use torch_sparse.SparseTensor as graph storage format')
+        help='use native PyTorch sparse tensors for graph storage')
     add('--num-workers', type=int, default=0,
         help="Number of DataLoader workers to use.")
     add('--runs', type=int, default=3,

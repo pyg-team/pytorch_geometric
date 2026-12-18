@@ -14,8 +14,8 @@ from torch_geometric.data import Dataset, download_url
 from torch_geometric.nn import radius_graph
 from torch_geometric.nn.inits import glorot_orthogonal
 from torch_geometric.nn.resolver import activation_resolver
-from torch_geometric.typing import OptTensor, SparseTensor
-from torch_geometric.utils import scatter
+from torch_geometric.typing import OptTensor
+from torch_geometric.utils import cumsum, degree, scatter
 
 qm9_target_dict: Dict[int, str] = {
     0: 'mu',
@@ -432,24 +432,26 @@ def triplets(
     edge_index: Tensor,
     num_nodes: int,
 ) -> Tuple[Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor]:
-    row, col = edge_index  # j->i
+    row, col = edge_index[0], edge_index[1]  # j->i
 
-    value = torch.arange(row.size(0), device=row.device)
-    adj_t = SparseTensor(row=col, col=row, value=value,
-                         sparse_sizes=(num_nodes, num_nodes))
-    adj_t_row = adj_t[row]
-    num_triplets = adj_t_row.set_value(None).sum(dim=1).to(torch.long)
+    # Group incoming edges by destination, then source. Keep the original
+    # edge IDs so parallel edges remain distinct.
+    perm = (col.long() * num_nodes + row).argsort(stable=True)
+    deg = degree(col.long(), num_nodes, dtype=torch.long)
+    ptr = cumsum(deg)
 
-    # Node indices (k->j->i) for triplets.
-    idx_i = col.repeat_interleave(num_triplets)
-    idx_j = row.repeat_interleave(num_triplets)
-    idx_k = adj_t_row.storage.col()
+    # For each j->i edge, enumerate the incoming edges k->j. Shift the
+    # expanded ranges back to their positions in the sorted edge list.
+    counts = deg[row]
+    idx_ji = torch.repeat_interleave(counts)
+    offset = ptr[row] - cumsum(counts)[:-1]
+    pos = torch.arange(idx_ji.numel(), device=row.device) + offset[idx_ji]
+    idx_kj = perm[pos]
+
+    idx_i, idx_j, idx_k = col[idx_ji], row[idx_ji], row[idx_kj]
     mask = idx_i != idx_k  # Remove i == k triplets.
     idx_i, idx_j, idx_k = idx_i[mask], idx_j[mask], idx_k[mask]
-
-    # Edge indices (k-j, j->i) for triplets.
-    idx_kj = adj_t_row.storage.value()[mask]
-    idx_ji = adj_t_row.storage.row()[mask]
+    idx_kj, idx_ji = idx_kj[mask], idx_ji[mask]
 
     return col, row, idx_i, idx_j, idx_k, idx_kj, idx_ji
 

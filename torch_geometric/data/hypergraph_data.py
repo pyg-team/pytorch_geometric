@@ -1,10 +1,9 @@
 import copy
 import warnings
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Self
 
 import torch
 from torch import Tensor
-from typing_extensions import Self
 
 from torch_geometric.data import Data, HeteroData
 from torch_geometric.typing import EdgeType, NodeType, OptTensor

@@ -532,12 +532,8 @@ def to_dgl(
     from torch_geometric.data import Data, HeteroData
 
     if isinstance(data, Data):
-        if data.edge_index is not None:
-            row, col = data.edge_index
-        elif 'adj' in data:
-            row, col, _ = data.adj.coo()
-        elif 'adj_t' in data:
-            row, col, _ = data.adj_t.t().coo()
+        if any(key in data for key in ('edge_index', 'adj', 'adj_t')):
+            row, col = data.edge_stores[0].edge_index
         else:
             row, col = [], []
 
@@ -546,7 +542,7 @@ def to_dgl(
         for attr in data.node_attrs():
             g.ndata[attr] = data[attr]
         for attr in data.edge_attrs():
-            if attr in ['edge_index', 'adj_t']:
+            if attr in ['edge_index', 'adj', 'adj_t']:
                 continue
             g.edata[attr] = data[attr]
 
@@ -555,11 +551,7 @@ def to_dgl(
     if isinstance(data, HeteroData):
         data_dict = {}
         for edge_type, edge_store in data.edge_items():
-            if edge_store.get('edge_index') is not None:
-                row, col = edge_store.edge_index
-            else:
-                row, col, _ = edge_store['adj_t'].t().coo()
-
+            row, col = edge_store.edge_index
             data_dict[edge_type] = (row, col)
 
         g = dgl.heterograph(data_dict)
@@ -570,7 +562,7 @@ def to_dgl(
 
         for edge_type, edge_store in data.edge_items():
             for attr, value in edge_store.items():
-                if attr in ['edge_index', 'adj_t']:
+                if attr in ['edge_index', 'adj', 'adj_t']:
                     continue
                 g.edges[edge_type].data[attr] = value
 

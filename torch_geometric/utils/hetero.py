@@ -4,7 +4,7 @@ import torch
 from torch import Tensor
 from torch.nn import ParameterDict
 
-from torch_geometric.typing import Adj, EdgeType, NodeType, SparseTensor
+from torch_geometric.typing import EdgeType, NodeType
 from torch_geometric.utils import is_sparse, to_edge_index
 from torch_geometric.utils.num_nodes import maybe_num_nodes_dict
 
@@ -80,12 +80,12 @@ def check_add_self_loops(
 
 
 def construct_bipartite_edge_index(
-    edge_index_dict: Dict[EdgeType, Adj],
+    edge_index_dict: Dict[EdgeType, Tensor],
     src_offset_dict: Dict[EdgeType, int],
     dst_offset_dict: Dict[NodeType, int],
     edge_attr_dict: Optional[Dict[EdgeType, Tensor]] = None,
     num_nodes: Optional[int] = None,
-) -> Tuple[Adj, Optional[Tensor]]:
+) -> Tuple[Tensor, Optional[Tensor]]:
     """Constructs a tensor of edge indices by concatenating edge indices
     for each edge type. The edge indices are increased by the offset of the
     source and destination nodes.
@@ -94,8 +94,7 @@ def construct_bipartite_edge_index(
         edge_index_dict (Dict[Tuple[str, str, str], torch.Tensor]): A
             dictionary holding graph connectivity information for each
             individual edge type, either as a :class:`torch.Tensor` of
-            shape :obj:`[2, num_edges]` or a
-            :class:`torch_sparse.SparseTensor`.
+            shape :obj:`[2, num_edges]` or a transposed PyTorch sparse tensor.
         src_offset_dict (Dict[Tuple[str, str, str], int]): A dictionary of
             offsets to apply to the source node type for each edge type.
         dst_offset_dict (Dict[str, int]): A dictionary of offsets to apply for
@@ -103,18 +102,14 @@ def construct_bipartite_edge_index(
         edge_attr_dict (Dict[Tuple[str, str, str], torch.Tensor]): A
             dictionary holding edge features for each individual edge type.
             (default: :obj:`None`)
-        num_nodes (int, optional): The final number of nodes in the bipartite
-            adjacency matrix. (default: :obj:`None`)
+        num_nodes (int, optional): Retained for compatibility and ignored.
     """
-    is_sparse_tensor = False
     edge_indices: List[Tensor] = []
     edge_attrs: List[Tensor] = []
     for edge_type, src_offset in src_offset_dict.items():
         edge_index = edge_index_dict[edge_type]
         dst_offset = dst_offset_dict[edge_type[-1]]
 
-        # TODO Add support for SparseTensor w/o converting.
-        is_sparse_tensor = isinstance(edge_index, SparseTensor)
         if is_sparse(edge_index):
             edge_index, _ = to_edge_index(edge_index)
             edge_index = edge_index.flip([0])
@@ -139,13 +134,5 @@ def construct_bipartite_edge_index(
     edge_attr: Optional[Tensor] = None
     if edge_attr_dict is not None:
         edge_attr = torch.cat(edge_attrs, dim=0)
-
-    if is_sparse_tensor:
-        edge_index = SparseTensor(
-            row=edge_index[1],
-            col=edge_index[0],
-            value=edge_attr,
-            sparse_sizes=(num_nodes, num_nodes),
-        )
 
     return edge_index, edge_attr

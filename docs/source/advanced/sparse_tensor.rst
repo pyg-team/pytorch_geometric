@@ -1,6 +1,10 @@
 Memory-Efficient Aggregations
 =============================
 
+.. warning::
+
+    PyG support for ``torch_sparse.SparseTensor`` is deprecated.
+
 The :class:`~torch_geometric.nn.conv.message_passing.MessagePassing` interface of :pyg:`PyG` relies on a gather-scatter scheme to aggregate messages from neighboring nodes.
 For example, consider the message passing layer
 

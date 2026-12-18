@@ -7,16 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Added PyTorch 2.16 support for pyg-lib wheels, including CUDA 13.5 ([#10968](https://github.com/pyg-team/pytorch_geometric/pull/10968))
 - Added `torch_geometric.contrib.nn.models.MGNAN` (M-GNAN, an extension of `GNAN` to multivariate shape functions) model plus an example ([#10371](https://github.com/pyg-team/pytorch_geometric/pull/10371))
 
 ### Changed
 
+- Keep PyG importable when PyTorch does not provide `torch.jit.script`; TorchScript-specific tests are skipped in that environment ([#10968](https://github.com/pyg-team/pytorch_geometric/pull/10968))
+- Skip EdgeIndex `torch.compile` tests on PyTorch 2.16 because of an Inductor `PendingUnbackedSymbolNotFound` failure
+- Added `pyg-lib` support for scatter and segment reductions, `EdgeIndex` sparse-dense multiplication, and graph sampling without `torch-scatter` or `torch-sparse` ([#10968](https://github.com/pyg-team/pytorch_geometric/pull/10968))
 - Added a `--num_workers` option to `examples/llm/glem.py` ([#10805](https://github.com/pyg-team/pytorch_geometric/pull/10805))
 - Improved error handling in `txt2kg` multi-process execution. ([#10771](https://github.com/pyg-team/pytorch_geometric/pull/10771))
 
 ### Deprecated
 
 ### Removed
+
+- Dropped support for Python < 3.11 and PyTorch < 2.13 ([#10968](https://github.com/pyg-team/pytorch_geometric/pull/10968))
+- Retired `torch-scatter`, `torch-sparse`, `torch-cluster` and `torch-spline-conv` integration. PyG ignores these packages if installed. Use native PyTorch sparse tensors and install `pyg-lib>=0.11.0` for compiled operators ([#10968](https://github.com/pyg-team/pytorch_geometric/pull/10968))
 
 ### Fixed
 

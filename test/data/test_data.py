@@ -546,7 +546,6 @@ def test_basic_feature_store():
 # Graph Store #################################################################
 
 
-@withPackage('torch_sparse')
 def test_basic_graph_store():
     r"""Test the core graph store API."""
     data = Data()

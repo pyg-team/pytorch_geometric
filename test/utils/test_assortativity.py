@@ -1,30 +1,28 @@
 import pytest
 import torch
 
-import torch_geometric.typing
-from torch_geometric.typing import SparseTensor
-from torch_geometric.utils import assortativity
+from torch_geometric.utils import assortativity, to_torch_sparse_tensor
 
 
-def test_assortativity():
+@pytest.mark.parametrize('layout', [
+    torch.strided,
+    torch.sparse_coo,
+    torch.sparse_csr,
+    torch.sparse_csc,
+])
+def test_assortativity(layout):
     # Completely assortative graph:
     edge_index = torch.tensor([[0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 5],
                                [1, 2, 3, 0, 2, 3, 0, 1, 3, 0, 1, 2, 5, 4]])
+    if layout != torch.strided:
+        edge_index = to_torch_sparse_tensor(edge_index, layout=layout)
     out = assortativity(edge_index)
     assert pytest.approx(out, abs=1e-5) == 1.0
-
-    if torch_geometric.typing.WITH_TORCH_SPARSE:
-        adj = SparseTensor.from_edge_index(edge_index, sparse_sizes=[6, 6])
-        out = assortativity(adj)
-        assert pytest.approx(out, abs=1e-5) == 1.0
 
     # Completely disassortative graph:
     edge_index = torch.tensor([[0, 1, 2, 3, 4, 5, 5, 5, 5, 5],
                                [5, 5, 5, 5, 5, 0, 1, 2, 3, 4]])
+    if layout != torch.strided:
+        edge_index = to_torch_sparse_tensor(edge_index, layout=layout)
     out = assortativity(edge_index)
     assert pytest.approx(out, abs=1e-5) == -1.0
-
-    if torch_geometric.typing.WITH_TORCH_SPARSE:
-        adj = SparseTensor.from_edge_index(edge_index, sparse_sizes=[6, 6])
-        out = assortativity(adj)
-        assert pytest.approx(out, abs=1e-5) == -1.0

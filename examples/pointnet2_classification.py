@@ -10,7 +10,7 @@ from torch_geometric.nn import MLP, PointNetConv, fps, global_max_pool, radius
 from torch_geometric.typing import WITH_PYG_LIB
 
 if not WITH_PYG_LIB:
-    quit("This example requires 'pyg-lib>=0.6.0'")
+    quit("This example requires 'pyg-lib>=0.11.0'")
 
 
 class SAModule(torch.nn.Module):

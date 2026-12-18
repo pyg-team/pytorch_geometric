@@ -587,12 +587,16 @@ def test_to_dgl_graph():
 
 
 @withPackage('dgl')
-def test_to_dgl_hetero_graph():
+@pytest.mark.parametrize('sparse', [False, True])
+def test_to_dgl_hetero_graph(sparse):
+    from torch_geometric.transforms import ToSparseTensor
     data = HeteroData()
     data['v1'].x = torch.randn(4, 3)
     data['v2'].x = torch.randn(4, 3)
-    data['v1', 'v2'].edge_index = torch.tensor([[0, 1, 2, 3], [0, 1, 2, 3]])
+    data['v1', 'v2'].edge_index = torch.tensor([[0, 1, 2, 3], [1, 3, 0, 2]])
     data['v1', 'v2'].edge_attr = torch.randn(4, 2)
+    if sparse:
+        data = ToSparseTensor()(data)
 
     g = to_dgl(data)
 
@@ -607,19 +611,20 @@ def test_to_dgl_hetero_graph():
     assert torch.equal(g.edata['edge_attr'], data['v1', 'v2'].edge_attr)
 
 
-@withPackage('dgl', 'torch_sparse')
-def test_to_dgl_sparse():
+@withPackage('dgl')
+@pytest.mark.parametrize('layout', [torch.sparse_csr, torch.sparse_coo])
+def test_to_dgl_sparse(layout):
     from torch_geometric.transforms import ToSparseTensor
     x = torch.randn(5, 3)
     edge_index = torch.tensor([[0, 1, 1, 2, 3, 0], [1, 0, 2, 1, 4, 4]])
     edge_attr = torch.randn(edge_index.size(1), 2)
     data = Data(x=x, edge_index=edge_index, edge_attr=edge_attr)
-    data = ToSparseTensor()(data)
+    data = ToSparseTensor(layout=layout)(data)
 
     g = to_dgl(data)
 
     assert torch.equal(data.x, g.ndata["x"])
-    pyg_row, pyg_col, _ = data.adj_t.t().coo()
+    pyg_row, pyg_col = sort_edge_index(edge_index, sort_by_row=False)
     dgl_row, dgl_col = g.edges()
     assert torch.equal(pyg_row, dgl_row)
     assert torch.equal(pyg_col, dgl_col)

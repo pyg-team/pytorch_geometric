@@ -6,8 +6,9 @@ from torch.nn import Parameter
 
 from torch_geometric.nn.conv import MessagePassing
 from torch_geometric.nn.dense.linear import Linear
-from torch_geometric.typing import Adj, SparseTensor
-from torch_geometric.utils import is_torch_sparse_tensor, spmm
+from torch_geometric.typing import Adj
+from torch_geometric.utils import degree, is_torch_sparse_tensor, spmm
+from torch_geometric.utils.sparse import set_sparse_value
 
 
 class PANConv(MessagePassing):
@@ -39,7 +40,9 @@ class PANConv(MessagePassing):
         - **input:**
           node features :math:`(|\mathcal{V}|, F_{in})`,
           edge indices :math:`(2, |\mathcal{E}|)`,
-        - **output:** node features :math:`(|\mathcal{V}|, F_{out})`
+        - **output:** node features :math:`(|\mathcal{V}|, F_{out})` and
+          the MET matrix :math:`(|\mathcal{V}|, |\mathcal{V}|)` as a
+          sparse COO tensor
     """
     def __init__(self, in_channels: int, out_channels: int, filter_size: int,
                  **kwargs):
@@ -64,37 +67,25 @@ class PANConv(MessagePassing):
     def forward(
         self,
         x: Tensor,
-        edge_index: Adj,
-    ) -> Tuple[Tensor, SparseTensor]:
+        edge_index: Tensor,
+    ) -> Tuple[Tensor, Tensor]:
 
-        adj_t: Optional[SparseTensor] = None
-        if isinstance(edge_index, Tensor):
-            if is_torch_sparse_tensor(edge_index):
-                # TODO Handle PyTorch sparse tensor directly.
-                if edge_index.layout == torch.sparse_coo:
-                    adj_t = SparseTensor.from_torch_sparse_coo_tensor(
-                        edge_index)
-                elif edge_index.layout == torch.sparse_csr:
-                    adj_t = SparseTensor.from_torch_sparse_csr_tensor(
-                        edge_index)
-                else:
-                    raise ValueError(f"Unexpected sparse tensor layout "
-                                     f"(got '{edge_index.layout}')")
-            else:
-                adj_t = SparseTensor(row=edge_index[1], col=edge_index[0],
-                                     sparse_sizes=(x.size(0), x.size(0)))
+        if is_torch_sparse_tensor(edge_index):
+            adj_t = edge_index.to_sparse()
+        else:
+            # Keep the multiplicity of parallel edges when coalescing.
+            adj_t = torch.sparse_coo_tensor(edge_index.flip([0]),
+                                            x.new_ones(edge_index.size(1)),
+                                            (x.size(0), x.size(0)))
 
-        elif isinstance(edge_index, SparseTensor):
-            adj_t = edge_index.set_value(None)
+        adj_t = self.panentropy(adj_t.coalesce(), dtype=x.dtype)
+        row, col = adj_t.indices().unbind(0)
+        deg = degree(row, adj_t.size(0), dtype=x.dtype)
+        deg_inv_sqrt = deg.clamp_min_(1).pow_(-0.5)
+        value = deg_inv_sqrt[row] * adj_t.values() * deg_inv_sqrt[col]
+        M = set_sparse_value(adj_t, value)
 
-        adj_t = self.panentropy(adj_t, dtype=x.dtype)
-
-        deg = adj_t.storage.rowcount().to(x.dtype)
-        deg_inv_sqrt = deg.pow_(-0.5)
-        deg_inv_sqrt[deg_inv_sqrt == float('inf')] = 0.
-        M = deg_inv_sqrt.view(1, -1) * adj_t * deg_inv_sqrt.view(-1, 1)
-
-        out = self.propagate(M, x=x, edge_weight=None)
+        out = self.propagate(M, x=x, edge_weight=value)
         out = self.lin(out)
         return out, M
 
@@ -102,32 +93,28 @@ class PANConv(MessagePassing):
         return edge_weight.view(-1, 1) * x_j
 
     def message_and_aggregate(self, adj_t: Adj, x: Tensor) -> Tensor:
+        if isinstance(adj_t, Tensor) and self.aggr in ['add', 'sum']:
+            return torch.sparse.mm(adj_t, x)
         return spmm(adj_t, x, reduce=self.aggr)
 
-    def panentropy(self, adj_t: SparseTensor,
-                   dtype: Optional[int] = None) -> SparseTensor:
+    def panentropy(self, adj_t: Tensor,
+                   dtype: Optional[torch.dtype] = None) -> Tensor:
+        adj_t = adj_t.to(dtype=dtype)
+        diag = torch.arange(adj_t.size(0), device=adj_t.device)
+        # Each hop multiplies the previous term by its learned weight.
+        # Apply the cumulative weights outside the sparse matrix products.
+        coeff = self.weight.cumprod(dim=0)
+        out = torch.sparse_coo_tensor(torch.stack([diag, diag]),
+                                      coeff[0].expand(diag.numel()),
+                                      adj_t.size(), dtype=dtype)
 
-        if not adj_t.has_value():
-            adj_t = adj_t.fill_value(1.0)
-
-        tmp = SparseTensor.eye(adj_t.size(0), adj_t.size(1), has_value=True,
-                               dtype=dtype, device=adj_t.device())
-        tmp = tmp.mul_nnz(self.weight[0], layout='coo')
-
-        outs = [tmp]
+        power = adj_t
         for i in range(1, self.filter_size + 1):
-            tmp = tmp @ adj_t
-            tmp = tmp.mul_nnz(self.weight[i], layout='coo')
-            outs += [tmp]
+            if i > 1:
+                power = torch.sparse.mm(power, adj_t)
+            out = out + power * coeff[i]
 
-        row = torch.cat([out.storage.row() for out in outs], dim=0)
-        col = torch.cat([out.storage.col() for out in outs], dim=0)
-        value = torch.cat([out.storage.value() for out in outs], dim=0)
-
-        out = SparseTensor(row=row, col=col, value=value,
-                           sparse_sizes=adj_t.sparse_sizes()).coalesce()
-
-        return out
+        return out.coalesce()
 
     def __repr__(self) -> str:
         return (f'{self.__class__.__name__}({self.in_channels}, '

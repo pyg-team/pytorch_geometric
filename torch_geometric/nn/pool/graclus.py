@@ -30,7 +30,7 @@ def graclus(edge_index: Tensor, weight: Optional[Tensor] = None,
     :rtype: :class:`torch.Tensor`
     """
     if not torch_geometric.typing.WITH_GRACLUS:
-        raise ImportError('`graclus` requires `pyg-lib>=0.6.0`.')
+        raise ImportError('`graclus` requires `pyg-lib>=0.11.0`.')
 
     num_nodes = maybe_num_nodes(edge_index, num_nodes)
     edge_index, weight = sort_edge_index(edge_index, weight,

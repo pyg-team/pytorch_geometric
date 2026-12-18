@@ -3,9 +3,13 @@ from itertools import product
 import pytest
 import torch
 
-import torch_geometric.typing
 from torch_geometric.profile import benchmark
-from torch_geometric.testing import withCUDA, withDevice, withPackage
+from torch_geometric.testing import (
+    withCUDA,
+    withDevice,
+    withoutExtensions,
+    withPackage,
+)
 from torch_geometric.utils import group_argsort, group_cat, scatter
 from torch_geometric.utils._scatter import scatter_argmax
 
@@ -24,34 +28,24 @@ def test_scatter_validate():
         scatter(src, index, reduce='std')
 
 
-@withDevice
-@withPackage('torch_scatter')
+@withCUDA
 @pytest.mark.parametrize('reduce', ['sum', 'add', 'mean', 'min', 'max'])
-def test_scatter(reduce, device):
-    import torch_scatter
+@pytest.mark.parametrize('dim', [0, 1])
+def test_scatter(reduce, dim, device):
+    src = torch.randn((100, 16) if dim == 0 else (8, 100, 16), device=device)
+    index = torch.arange(100, device=device) % 8
 
-    src = torch.randn(100, 16, device=device)
-    index = torch.randint(0, 8, (100, ), device=device)
+    op = getattr(torch, 'sum' if reduce == 'add' else reduce)
+    groups = []
+    for i in range(8):
+        value = op(src.movedim(dim, 0)[index == i], dim=0)
+        groups.append(value[0] if isinstance(value, tuple) else value)
+    expected = torch.stack(groups, dim=dim)
 
-    if device.type == 'mps' and reduce in ['min', 'max']:
-        with pytest.raises(NotImplementedError, match="for the MPS device"):
-            scatter(src, index, dim=0, reduce=reduce)
-        return
-
-    out1 = scatter(src, index, dim=0, reduce=reduce)
-    out2 = torch_scatter.scatter(src, index, dim=0, reduce=reduce)
-    assert out1.device == device
-    assert torch.allclose(out1, out2, atol=1e-6)
-
+    out = scatter(src, index, dim=dim, reduce=reduce)
+    torch.testing.assert_close(out, expected)
     jit = torch.jit.script(scatter)
-    out3 = jit(src, index, dim=0, reduce=reduce)
-    assert torch.allclose(out1, out3, atol=1e-6)
-
-    src = torch.randn(8, 100, 16, device=device)
-    out1 = scatter(src, index, dim=1, reduce=reduce)
-    out2 = torch_scatter.scatter(src, index, dim=1, reduce=reduce)
-    assert out1.device == device
-    assert torch.allclose(out1, out2, atol=1e-6)
+    torch.testing.assert_close(jit(src, index, dim=dim, reduce=reduce), out)
 
 
 @withDevice
@@ -60,12 +54,13 @@ def test_scatter_backward(reduce, device):
     src = torch.randn(8, 100, 16, device=device, requires_grad=True)
     index = torch.randint(0, 8, (100, ), device=device)
 
-    if device.type == 'mps' and reduce in ['min', 'max']:
-        with pytest.raises(NotImplementedError, match="for the MPS device"):
-            scatter(src, index, dim=1, reduce=reduce)
-        return
-
-    out = scatter(src, index, dim=1, reduce=reduce)
+    try:
+        out = scatter(src, index, dim=1, reduce=reduce)
+    except NotImplementedError as e:
+        if (device.type == 'mps' and reduce in ['min', 'max']
+                and 'for the MPS device' in str(e)):
+            pytest.skip('This PyTorch build lacks MPS scatter reduction')
+        raise
 
     assert src.grad is None
     out.mean().backward()
@@ -109,15 +104,38 @@ def test_group_argsort(num_groups, descending, device):
 
 
 @withCUDA
-def test_scatter_argmax(device):
+@withoutExtensions
+def test_scatter_argmax(device, without_extensions):
     src = torch.arange(5, device=device)
     index = torch.tensor([2, 2, 0, 0, 3], device=device)
 
-    old_state = torch_geometric.typing.WITH_TORCH_SCATTER
-    torch_geometric.typing.WITH_TORCH_SCATTER = False
-    argmax = scatter_argmax(src, index, dim_size=6)
-    torch_geometric.typing.WITH_TORCH_SCATTER = old_state
-    assert argmax.tolist() == [3, 5, 1, 4, 5, 5]
+    argmax = scatter_argmax(src, index, dim_size=4)
+    assert argmax.tolist() == [3, 5, 1, 4]
+
+
+@withCUDA
+@withPackage('pyg_lib')
+def test_pyg_scatter(device):
+    src = torch.tensor([[2., 3., 4.], [6., 5., 7.]], device=device,
+                       requires_grad=True)
+    index = torch.tensor([0, 0, 2], device=device)
+
+    with torch.inference_mode():
+        argmax = scatter_argmax(src, index, dim=-1, dim_size=3)
+        assert argmax.tolist() == [[1, 3, 2], [0, 3, 2]]
+        per_element = torch.tensor([[0, 1, 0], [1, 0, 1]], device=device)
+        argmax = scatter_argmax(src, per_element, dim=1, dim_size=2)
+        assert argmax.tolist() == [[2, 1], [1, 2]]
+
+    for reduce, op in [('min', 'amin'), ('max', 'amax'), ('mul', 'prod')]:
+        out = scatter(src, index, dim=-1, dim_size=3, reduce=reduce)
+        expected = src.new_full((2, 3), 1. if reduce == 'mul' else 0.)
+        expected.scatter_reduce_(-1, index.expand_as(src), src, op,
+                                 include_self=False)
+        torch.testing.assert_close(out, expected)
+        torch.testing.assert_close(
+            torch.autograd.grad(out.sum(), src)[0],
+            torch.autograd.grad(expected.sum(), src)[0])
 
 
 @withDevice
@@ -146,8 +164,8 @@ if __name__ == '__main__':
     # * "mean": Prefer manual implementation via `scatter_add_` + `count`
     # * "min"/"max":
     #   * Prefer `scatter_reduce_` implementation without gradients
-    #   * Prefer `torch_sparse` implementation with gradients
-    # * "mul": Prefer `torch_sparse` implementation
+    #   * Prefer `pyg_lib` implementation with gradients
+    # * "mul": Prefer `pyg_lib` implementation
     #
     # Insights on CPU:
     # ================
@@ -156,10 +174,10 @@ if __name__ == '__main__':
     # * "min"/"max": Prefer `scatter_reduce_` implementation
     # * "mul" (probably not worth branching for this):
     #   * Prefer `scatter_reduce_` implementation without gradients
-    #   * Prefer `torch_sparse` implementation with gradients
+    #   * Prefer `pyg_lib` implementation with gradients
     import argparse
 
-    from torch_geometric.typing import WITH_TORCH_SCATTER, torch_scatter
+    from torch_geometric.typing import WITH_PYG_LIB, pyg_lib
 
     parser = argparse.ArgumentParser()
     parser.add_argument('--device', type=str, default='cuda')
@@ -193,8 +211,8 @@ if __name__ == '__main__':
         return out
 
     def own_scatter(x, index, dim_size, reduce):
-        return torch_scatter.scatter(x, index, dim=0, dim_size=num_nodes,
-                                     reduce=reduce)
+        return pyg_lib.ops.scatter(x, index, dim=0, dim_size=dim_size,
+                                   reduce=reduce)
 
     def optimized_scatter(x, index, dim_size, reduce):
         return scatter(x, index, dim=0, dim_size=dim_size, reduce=reduce)
@@ -213,9 +231,9 @@ if __name__ == '__main__':
             funcs.append(pytorch_index_add)
             func_names.append('PyTorch index_add')
 
-        if WITH_TORCH_SCATTER:
+        if WITH_PYG_LIB:
             funcs.append(own_scatter)
-            func_names.append('torch_scatter')
+            func_names.append('pyg_lib')
 
         funcs.append(optimized_scatter)
         func_names.append('Optimized PyG Scatter')

@@ -123,8 +123,8 @@ class HANConv(MessagePassing):
             edge_index_dict (Dict[Tuple[str, str, str], torch.Tensor]): A
                 dictionary holding graph connectivity information for each
                 individual edge type, either as a :class:`torch.Tensor` of
-                shape :obj:`[2, num_edges]` or a
-                :class:`torch_sparse.SparseTensor`.
+                shape :obj:`[2, num_edges]` or a transposed sparse adjacency
+                matrix.
             return_semantic_attention_weights (bool, optional): If set to
                 :obj:`True`, will additionally return the semantic-level
                 attention weights for each destination node type.

@@ -6,7 +6,6 @@ import pytest
 import torch
 from torch import Tensor
 
-import torch_geometric.typing
 from torch_geometric import HashTensor
 from torch_geometric.io import fs
 from torch_geometric.testing import (
@@ -14,7 +13,6 @@ from torch_geometric.testing import (
     onlyLinux,
     withCUDA,
     withHashTensor,
-    withPackage,
 )
 
 KEY_DTYPES = [
@@ -304,10 +302,9 @@ def test_squeeze(num_keys, device):
     assert isinstance(out, HashTensor)
     assert out.size() == (num_keys, )
 
-    if torch_geometric.typing.WITH_PT20:
-        out = tensor.squeeze([0])
-        assert isinstance(out, HashTensor)
-        assert out.size() == (num_keys, )
+    out = tensor.squeeze([0])
+    assert isinstance(out, HashTensor)
+    assert out.size() == (num_keys, )
 
     with pytest.raises(IndexError, match="out of range"):
         tensor.squeeze(1)
@@ -330,10 +327,9 @@ def test_squeeze(num_keys, device):
     assert isinstance(out, HashTensor)
     assert out.size() == (num_keys, 1)
 
-    if torch_geometric.typing.WITH_PT20:
-        out = tensor.squeeze([0, 1, 2])
-        assert isinstance(out, HashTensor)
-        assert out.size() == (num_keys, )
+    out = tensor.squeeze([0, 1, 2])
+    assert isinstance(out, HashTensor)
+    assert out.size() == (num_keys, )
 
 
 @withCUDA
@@ -567,7 +563,6 @@ def test_getitem(dtype, device):
 
 @onlyLinux
 @withHashTensor
-@withPackage('torch>=2.3')
 @pytest.mark.skip(reason="Does not work currently")
 def test_compile_basic():
     import torch._dynamo as dynamo

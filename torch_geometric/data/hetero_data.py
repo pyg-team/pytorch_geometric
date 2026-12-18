@@ -4,16 +4,15 @@ import warnings
 from collections import defaultdict, namedtuple
 from collections.abc import Mapping
 from itertools import chain
-from typing import Any, Dict, List, NamedTuple, Optional, Tuple, Union
+from typing import Any, Dict, List, NamedTuple, Optional, Self, Tuple, Union
 
 import torch
 from torch import Tensor
-from typing_extensions import Self
 
 from torch_geometric import Index
 from torch_geometric.data import EdgeAttr, FeatureStore, GraphStore, TensorAttr
 from torch_geometric.data.data import BaseData, Data, size_repr, warn_or_raise
-from torch_geometric.data.graph_store import EdgeLayout
+from torch_geometric.data.graph_store import EdgeLayout, _get_csr, _to_adj
 from torch_geometric.data.storage import BaseStorage, EdgeStorage, NodeStorage
 from torch_geometric.typing import (
     DEFAULT_REL,
@@ -23,7 +22,6 @@ from torch_geometric.typing import (
     NodeOrEdgeType,
     NodeType,
     QueryType,
-    SparseTensor,
     TensorFrame,
     torch_frame,
 )
@@ -1138,23 +1136,14 @@ class HeteroData(BaseData, FeatureStore, GraphStore):
 
         if edge_attr.layout == EdgeLayout.COO:
             store.edge_index = torch.stack([row, col], dim=0)
-        elif edge_attr.layout == EdgeLayout.CSR:
-            store.adj = SparseTensor(
-                rowptr=row,
-                col=col,
-                sparse_sizes=edge_attr.size,
-                is_sorted=True,
-                trust_data=True,
-            )
-        else:  # edge_attr.layout == EdgeLayout.CSC:
-            size = edge_attr.size[::-1] if edge_attr.size is not None else None
-            store.adj_t = SparseTensor(
-                rowptr=col,
-                col=row,
-                sparse_sizes=size,
-                is_sorted=True,
-                trust_data=True,
-            )
+        else:
+            size = edge_attr.size or store.size()
+            if edge_attr.layout == EdgeLayout.CSR:
+                store.adj = _to_adj(row, col, size)
+                edge_attr.size = tuple(store.adj.size())
+            else:  # CSC is the CSR of the transposed adjacency.
+                store.adj_t = _to_adj(col, row, size[::-1])
+                edge_attr.size = tuple(store.adj_t.size())[::-1]
         return True
 
     def _get_edge_index(self, edge_attr: EdgeAttr) -> Optional[EdgeTensorType]:
@@ -1171,10 +1160,9 @@ class HeteroData(BaseData, FeatureStore, GraphStore):
             row, col = store.edge_index
             return row, col
         elif edge_attr.layout == EdgeLayout.CSR and 'adj' in store:
-            rowptr, col, _ = store.adj.csr()
-            return rowptr, col
+            return _get_csr(store.adj)
         elif edge_attr.layout == EdgeLayout.CSC and 'adj_t' in store:
-            colptr, row, _ = store.adj_t.csr()
+            colptr, row = _get_csr(store.adj_t)
             return row, colptr
         return None
 
@@ -1208,12 +1196,12 @@ class HeteroData(BaseData, FeatureStore, GraphStore):
                     store._key, 'coo', is_sorted=False)
             if ('adj' in store
                     and (store._key, EdgeLayout.CSR) not in edge_attrs):
-                size = store.adj.sparse_sizes()
+                size = (store.adj.size(0), store.adj.size(1))
                 edge_attrs[(store._key, EdgeLayout.CSR)] = EdgeAttr(
                     store._key, 'csr', size=size)
             if ('adj_t' in store
                     and (store._key, EdgeLayout.CSC) not in edge_attrs):
-                size = store.adj_t.sparse_sizes()[::-1]
+                size = (store.adj_t.size(1), store.adj_t.size(0))
                 edge_attrs[(store._key, EdgeLayout.CSC)] = EdgeAttr(
                     store._key, 'csc', size=size)
 

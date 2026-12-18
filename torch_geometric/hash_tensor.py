@@ -312,12 +312,7 @@ class HashTensor(Tensor):
         mask = index != -1
         mask = mask.view([-1] + [1] * (out.dim() - 1))
         fill_value = float('NaN') if out.is_floating_point() else -1
-        if torch_geometric.typing.WITH_PT20:
-            other: Union[int, float, Tensor] = fill_value
-        else:
-            other = torch.full_like(out, fill_value)
-
-        return out.where(mask, other)
+        return out.where(mask, fill_value)
 
     # Methods #################################################################
 
@@ -392,7 +387,7 @@ class HashTensor(Tensor):
         """"""  # noqa: D419
         return self.as_tensor().numpy(force=force)
 
-    def index_select(  # type: ignore
+    def index_select(
         self,
         dim: int,
         index: Any,
@@ -400,7 +395,7 @@ class HashTensor(Tensor):
         """"""  # noqa: D419
         return torch.index_select(self, dim, index)
 
-    def select(  # type: ignore
+    def select(
         self,
         dim: int,
         index: Any,
@@ -672,12 +667,12 @@ _old_index_select = torch.index_select
 
 def _new_index_select(
     input: Tensor,
-    dim: Union[int, str],
+    dim: int,
     index: Tensor,
     out: Optional[Tensor] = None,
 ) -> Tensor:
 
-    if isinstance(dim, int) and (dim < -input.dim() or dim >= input.dim()):
+    if dim < -input.dim() or dim >= input.dim():
         raise IndexError(f"Dimension out of range (expected to be in range of "
                          f"[{-input.dim()}, {input.dim()-1}], but got {dim})")
 
@@ -685,22 +680,15 @@ def _new_index_select(
     # means that downstream handling (i.e. in `aten.index_select.default`)
     # needs to take this pre-conversion into account.
     if (not torch.jit.is_scripting() and isinstance(input, HashTensor)
-            and isinstance(dim, int) and (dim == 0 or dim == -input.dim())):
+            and (dim == 0 or dim == -input.dim())):
         index = as_key_tensor(index, device=input.device)
 
-    if isinstance(dim, int):  # Type narrowing...
-        if out is None:
-            return _old_index_select(input, dim, index)
-        else:
-            return _old_index_select(input, dim, index, out=out)
-    else:
-        if out is None:
-            return _old_index_select(input, dim, index)
-        else:
-            return _old_index_select(input, dim, index, out=out)
+    if out is None:
+        return _old_index_select(input, dim, index)
+    return _old_index_select(input, dim, index, out=out)
 
 
-torch.index_select = _new_index_select  # type: ignore
+torch.index_select = _new_index_select
 
 
 @implements(aten.index_select.default)
@@ -730,11 +718,11 @@ _old_select = torch.select
 
 def _new_select(
     input: Tensor,
-    dim: Union[int, str],
+    dim: int,
     index: int,
 ) -> Tensor:
 
-    if isinstance(dim, int) and (dim < -input.dim() or dim >= input.dim()):
+    if dim < -input.dim() or dim >= input.dim():
         raise IndexError(f"Dimension out of range (expected to be in range of "
                          f"[{-input.dim()}, {input.dim()-1}], but got {dim})")
 
@@ -742,13 +730,10 @@ def _new_select(
     # that downstream handling (i.e. in `aten.select.int`) needs to take this
     # pre-conversion into account.
     if (not torch.jit.is_scripting() and isinstance(input, HashTensor)
-            and isinstance(dim, int) and (dim == 0 or dim == -input.dim())):
+            and (dim == 0 or dim == -input.dim())):
         index = int(as_key_tensor([index]))
 
-    if isinstance(dim, int):  # Type narrowing...
-        return _old_select(input, dim, index)
-    else:
-        return _old_select(input, dim, index)
+    return _old_select(input, dim, index)
 
 
 torch.select = _new_select  # type: ignore

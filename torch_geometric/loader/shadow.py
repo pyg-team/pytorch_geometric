@@ -4,8 +4,11 @@ from typing import Optional
 import torch
 from torch import Tensor
 
+from torch_geometric import EdgeIndex
 from torch_geometric.data import Batch, Data
-from torch_geometric.typing import WITH_TORCH_SPARSE, SparseTensor
+from torch_geometric.index import index2ptr, ptr2index
+from torch_geometric.typing import WITH_PYG_LIB, pyg_lib
+from torch_geometric.utils import sort_edge_index
 
 
 class ShaDowKHopSampler(torch.utils.data.DataLoader):
@@ -22,7 +25,9 @@ class ShaDowKHopSampler(torch.utils.data.DataLoader):
         pytorch_geometric/blob/master/examples/shadow.py>`_.
 
     Args:
-        data (torch_geometric.data.Data): The graph data object.
+        data (torch_geometric.data.Data): The graph data object with a
+            :obj:`[2, num_edges]` edge index or a transposed sparse CSR
+            adjacency matrix in :obj:`data.adj_t`.
         depth (int): The depth/number of hops of the localized subgraph.
         num_neighbors (int): The number of neighbors to sample for each node in
             each hop.
@@ -40,27 +45,38 @@ class ShaDowKHopSampler(torch.utils.data.DataLoader):
                  node_idx: Optional[Tensor] = None, replace: bool = False,
                  **kwargs):
 
-        if not WITH_TORCH_SPARSE:
+        if not WITH_PYG_LIB:
             raise ImportError(
-                f"'{self.__class__.__name__}' requires 'torch-sparse'")
+                f"'{self.__class__.__name__}' requires 'pyg-lib>=0.11.0'")
 
         self.data = copy.copy(data)
         self.depth = depth
         self.num_neighbors = num_neighbors
         self.replace = replace
 
-        if data.edge_index is not None:
-            self.is_sparse_tensor = False
-            row, col = data.edge_index.cpu()
-            self.adj_t = SparseTensor(
-                row=row, col=col, value=torch.arange(col.size(0)),
-                sparse_sizes=(data.num_nodes, data.num_nodes)).t()
+        self.is_sparse_tensor = data.edge_index is None
+        if not self.is_sparse_tensor:
+            # Sample incoming edges and remember their original positions.
+            edge_index = data.edge_index
+            if isinstance(edge_index, EdgeIndex):
+                edge_index = edge_index.as_tensor()
+            (self.col, row), self.value = sort_edge_index(
+                edge_index.cpu().long(),
+                torch.arange(edge_index.size(1)),
+                num_nodes=data.num_nodes,
+                sort_by_row=False,
+            )
+            self.rowptr = index2ptr(row, data.num_nodes)
         else:
-            self.is_sparse_tensor = True
-            self.adj_t = data.adj_t.cpu()
+            adj_t = data.adj_t.cpu()
+            if adj_t.layout != torch.sparse_csr:
+                raise ValueError("Expected 'adj_t' in sparse CSR format")
+            self.rowptr = adj_t.crow_indices().long()
+            self.col = adj_t.col_indices().long()
+            self.value = adj_t.values()
 
         if node_idx is None:
-            node_idx = torch.arange(self.adj_t.sparse_size(0))
+            node_idx = torch.arange(self.rowptr.numel() - 1)
         elif node_idx.dtype == torch.bool:
             node_idx = node_idx.nonzero(as_tuple=False).view(-1)
         self.node_idx = node_idx
@@ -71,34 +87,35 @@ class ShaDowKHopSampler(torch.utils.data.DataLoader):
     def __collate__(self, n_id):
         n_id = torch.tensor(n_id)
 
-        rowptr, col, value = self.adj_t.csr()
-        out = torch.ops.torch_sparse.ego_k_hop_sample_adj(
-            rowptr, col, n_id, self.depth, self.num_neighbors, self.replace)
+        out = pyg_lib.sampler.ego_k_hop_sample_adj(self.rowptr, self.col, n_id,
+                                                   self.depth,
+                                                   self.num_neighbors,
+                                                   self.replace)
         rowptr, col, n_id, e_id, ptr, root_n_id = out
 
-        adj_t = SparseTensor(rowptr=rowptr, col=col,
-                             value=value[e_id] if value is not None else None,
-                             sparse_sizes=(n_id.numel(), n_id.numel()),
-                             is_sorted=True, trust_data=True)
-
-        batch = Batch(batch=torch.ops.torch_sparse.ptr2ind(ptr, n_id.numel()),
-                      ptr=ptr)
+        batch = Batch(batch=ptr2index(ptr, n_id.numel()), ptr=ptr)
         batch.root_n_id = root_n_id
 
         if self.is_sparse_tensor:
-            batch.adj_t = adj_t
+            batch.adj_t = torch.sparse_csr_tensor(
+                rowptr, col, self.value[e_id],
+                size=(n_id.numel(), n_id.numel()) + self.value.shape[1:])
         else:
-            row, col, e_id = adj_t.t().coo()
-            batch.edge_index = torch.stack([row, col], dim=0)
+            row = ptr2index(rowptr, col.numel())
+            batch.edge_index, e_id = sort_edge_index(
+                torch.stack([col, row]),
+                self.value[e_id],
+                num_nodes=n_id.numel(),
+            )
 
         for k, v in self.data:
             if k in ['edge_index', 'adj_t', 'num_nodes', 'batch', 'ptr']:
                 continue
             if k == 'y' and v.size(0) == self.data.num_nodes:
                 batch[k] = v[n_id][root_n_id]
-            elif isinstance(v, Tensor) and v.size(0) == self.data.num_nodes:
+            elif isinstance(v, Tensor) and self.data.is_node_attr(k):
                 batch[k] = v[n_id]
-            elif isinstance(v, Tensor) and v.size(0) == self.data.num_edges:
+            elif isinstance(v, Tensor) and self.data.is_edge_attr(k):
                 batch[k] = v[e_id]
             else:
                 batch[k] = v

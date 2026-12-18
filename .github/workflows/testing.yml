@@ -33,7 +33,8 @@ jobs:
           if [ "${{ github.event_name }}" = "push" ]; then
             BASE=${{ github.event.before }}
           else
-            BASE=${{ github.event.pull_request.base.sha }}
+            git fetch --no-tags origin "${{ github.event.pull_request.base.ref }}"
+            BASE=FETCH_HEAD
           fi
 
           PATHS=(
@@ -64,12 +65,12 @@ jobs:
     uses: ./.github/workflows/_testing.yml
     with:
       test-matrix: |
-        { include: [
-          { "os": "ubuntu-22.04", "python-version": "3.10", "torch-version": "nightly", "cuda-version": "cpu" },
-          { "os": "ubuntu-22.04", "python-version": "3.10", "torch-version": "2.12.0", "cuda-version": "cpu" },
-          { "os": "ubuntu-22.04", "python-version": "3.10", "torch-version": "2.11.0", "cuda-version": "cpu" },
-          { "os": "ubuntu-22.04", "python-version": "3.10", "torch-version": "2.10.0", "cuda-version": "cpu" },
-        ]}
+        {
+          "os": ["ubuntu-22.04"],
+          "torch-version": ["2.13.0", "2.14.0", "2.15.0", "2.16.0"],
+          "cuda-version": ["cpu"],
+          "pyg-lib": [true]
+        }
 
   pytest-full:
     # Run on the nightly schedule, or on demand for PRs labeled `ci: full`:
@@ -79,10 +80,16 @@ jobs:
       test-matrix: |
         {
           "os": ["ubuntu-22.04", "macos-14", "windows-2022"],
-          "python-version": ["3.10"],
-          "torch-version": ["2.10.0", "2.11.0", "2.12.0", "nightly"],
+          "torch-version": ["2.13.0", "2.14.0", "2.15.0", "2.16.0", "nightly"],
           "cuda-version": ["cpu"],
-          "full_test": ["1"]
+          "pyg-lib": [false],
+          "full_test": ["1"],
+          "include": [
+            { "os": "ubuntu-22.04", "torch-version": "2.13.0", "cuda-version": "cpu", "pyg-lib": true, "full_test": "1" },
+            { "os": "ubuntu-22.04", "torch-version": "2.14.0", "cuda-version": "cpu", "pyg-lib": true, "full_test": "1" },
+            { "os": "ubuntu-22.04", "torch-version": "2.15.0", "cuda-version": "cpu", "pyg-lib": true, "full_test": "1" },
+            { "os": "ubuntu-22.04", "torch-version": "2.16.0", "cuda-version": "cpu", "pyg-lib": true, "full_test": "1" }
+          ]
         }
 
   status:

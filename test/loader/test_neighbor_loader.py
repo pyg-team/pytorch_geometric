@@ -4,7 +4,6 @@ import numpy as np
 import pytest
 import torch
 
-import torch_geometric.typing
 from torch_geometric import EdgeIndex
 from torch_geometric.data import Data, HeteroData
 from torch_geometric.loader import NeighborLoader
@@ -20,13 +19,7 @@ from torch_geometric.testing import (
     withCUDA,
     withPackage,
 )
-from torch_geometric.typing import (
-    WITH_EDGE_TIME_NEIGHBOR_SAMPLE,
-    WITH_PYG_LIB,
-    WITH_TORCH_SPARSE,
-    WITH_WEIGHTED_NEIGHBOR_SAMPLE,
-    TensorFrame,
-)
+from torch_geometric.typing import TensorFrame
 from torch_geometric.utils import (
     is_undirected,
     sort_edge_index,
@@ -71,14 +64,6 @@ def test_homo_neighbor_loader_basic(
     dtype,
     filter_per_worker,
 ):
-    if dtype != torch.int64 and not torch_geometric.typing.WITH_PT20:
-        return
-    induced = SubgraphType.induced
-    if subgraph_type == SubgraphType.induced and not WITH_TORCH_SPARSE:
-        return
-    if dtype != torch.int64 and (not WITH_PYG_LIB or subgraph_type == induced):
-        return
-
     torch.manual_seed(12345)
 
     data = Data()
@@ -145,14 +130,6 @@ def test_homo_neighbor_loader_basic(
 @pytest.mark.parametrize('dtype', DTYPES)
 @pytest.mark.parametrize('subgraph_type', SUBGRAPH_TYPES)
 def test_hetero_neighbor_loader_basic(subgraph_type, dtype):
-    if dtype != torch.int64 and not torch_geometric.typing.WITH_PT20:
-        return
-    induced = SubgraphType.induced
-    if subgraph_type == SubgraphType.induced and not WITH_TORCH_SPARSE:
-        return
-    if dtype != torch.int64 and (not WITH_PYG_LIB or subgraph_type == induced):
-        return
-
     torch.manual_seed(12345)
 
     data = HeteroData()
@@ -309,12 +286,31 @@ def test_hetero_neighbor_loader_basic(subgraph_type, dtype):
         assert not batch.has_isolated_nodes()
 
 
+@onlyNeighborSampler
+def test_induced_neighbor_loader():
+    # Sampling one hop from node 0 finds 1 -> 0. The induced subgraph
+    # also contains 0 -> 1, but excludes 2 -> 1.
+    data = Data(edge_index=torch.tensor([[0, 1, 2], [1, 0, 1]]), num_nodes=3)
+    loader = NeighborLoader(data, num_neighbors=[-1], input_nodes=[0],
+                            subgraph_type='induced')
+    batch = next(iter(loader))
+    assert batch.n_id.tolist() == [0, 1]
+    assert 'num_sampled_nodes' not in batch
+    assert 'num_sampled_edges' not in batch
+    assert batch.e_id.sort().values.tolist() == [0, 1]
+    assert torch.equal(batch.n_id[batch.edge_index],
+                       data.edge_index[:, batch.e_id])
+
+    loader = NeighborLoader(data, num_neighbors=[-1], input_nodes=[0],
+                            subgraph_type='induced', disjoint=True)
+    with pytest.raises(ValueError, match="'disjoint' sampling not supported"):
+        next(iter(loader))
+
+
 @pytest.mark.dataset
 @onlyNeighborSampler
 @pytest.mark.parametrize('subgraph_type', SUBGRAPH_TYPES)
 def test_homo_neighbor_loader_on_karate(get_dataset, subgraph_type):
-    if subgraph_type == SubgraphType.induced and not WITH_TORCH_SPARSE:
-        return
     dataset = get_dataset(name='karate')
     data = dataset[0]
 
@@ -359,8 +355,6 @@ def test_homo_neighbor_loader_on_karate(get_dataset, subgraph_type):
 @onlyNeighborSampler
 @pytest.mark.parametrize('subgraph_type', SUBGRAPH_TYPES)
 def test_hetero_neighbor_loader_on_karate(get_dataset, subgraph_type):
-    if subgraph_type == SubgraphType.induced and not WITH_TORCH_SPARSE:
-        return
     dataset = get_dataset(name='karate')
     data = dataset[0]
 
@@ -639,75 +633,37 @@ def test_temporal_custom_neighbor_loader_on_karate(get_dataset):
         assert torch.equal(batch1['v'].time, batch2['v'].time)
 
 
-@withPackage('pyg_lib', 'torch_sparse')
-def test_pyg_lib_and_torch_sparse_homo_equality():
-    edge_index = get_random_edge_index(20, 20, 100)
-    adj = to_torch_csr_tensor(edge_index.flip([0]), size=(20, 20))
-    colptr, row = adj.crow_indices(), adj.col_indices()
+@onlyNeighborSampler
+def test_homo_neighbor_loader_full_two_hops():
+    # The original edge order differs from the order of sampling.
+    edge_index = torch.tensor([[2, 3, 1], [1, 2, 0]])
+    data = Data(edge_index=edge_index, num_nodes=4)
+    loader = NeighborLoader(data, num_neighbors=[-1, -1], input_nodes=[0])
+    batch = next(iter(loader))
 
-    seed = torch.arange(10)
-
-    sample = torch.ops.pyg.neighbor_sample
-    out1 = sample(colptr, row, seed, [-1, -1], None, None, None, None, True)
-    sample = torch.ops.torch_sparse.neighbor_sample
-    out2 = sample(colptr, row, seed, [-1, -1], False, True)
-
-    row1, col1, node_id1, edge_id1 = out1[:4]
-    node_id2, row2, col2, edge_id2 = out2
-    assert torch.equal(node_id1, node_id2)
-    assert torch.equal(row1, row2)
-    assert torch.equal(col1, col2)
-    assert torch.equal(edge_id1, edge_id2)
+    assert batch.n_id.tolist() == [0, 1, 2]
+    assert batch.edge_index.tolist() == [[1, 2], [0, 1]]
+    assert batch.e_id.tolist() == [2, 0]
 
 
-@withPackage('pyg_lib', 'torch_sparse')
-def test_pyg_lib_and_torch_sparse_hetero_equality():
-    edge_index = get_random_edge_index(20, 10, 50)
-    adj = to_torch_csr_tensor(edge_index.flip([0]), size=(10, 20))
-    colptr1, row1 = adj.crow_indices(), adj.col_indices()
+@onlyNeighborSampler
+def test_hetero_neighbor_loader_full_two_hops():
+    data = HeteroData()
+    data['author'].num_nodes = 2
+    data['paper'].num_nodes = 3
+    data['paper', 'author'].edge_index = torch.tensor([[0, 2], [1, 0]])
+    data['author', 'paper'].edge_index = torch.tensor([[0, 1], [0, 2]])
 
-    edge_index = get_random_edge_index(10, 20, 50)
-    adj = to_torch_csr_tensor(edge_index.flip([0]), size=(20, 10))
-    colptr2, row2 = adj.crow_indices(), adj.col_indices()
+    loader = NeighborLoader(data, num_neighbors=[-1, -1],
+                            input_nodes=('paper', [2]))
+    batch = next(iter(loader))
 
-    node_types = ['paper', 'author']
-    edge_types = [('paper', 'to', 'author'), ('author', 'to', 'paper')]
-    colptr_dict = {
-        'paper__to__author': colptr1,
-        'author__to__paper': colptr2,
-    }
-    row_dict = {
-        'paper__to__author': row1,
-        'author__to__paper': row2,
-    }
-    seed_dict = {'paper': torch.arange(1)}
-    num_neighbors_dict = {
-        'paper__to__author': [-1, -1],
-        'author__to__paper': [-1, -1],
-    }
-
-    sample = torch.ops.pyg.hetero_neighbor_sample
-    out1 = sample(node_types, edge_types, colptr_dict, row_dict, seed_dict,
-                  num_neighbors_dict, None, None, None, None, True, False,
-                  True, False, "uniform", True)
-    sample = torch.ops.torch_sparse.hetero_neighbor_sample
-    out2 = sample(node_types, edge_types, colptr_dict, row_dict, seed_dict,
-                  num_neighbors_dict, 2, False, True)
-
-    row1_dict, col1_dict, node_id1_dict, edge_id1_dict = out1[:4]
-    node_id2_dict, row2_dict, col2_dict, edge_id2_dict = out2
-    assert len(node_id1_dict) == len(node_id2_dict)
-    for key in node_id1_dict.keys():
-        assert torch.equal(node_id1_dict[key], node_id2_dict[key])
-    assert len(row1_dict) == len(row2_dict)
-    for key in row1_dict.keys():
-        assert torch.equal(row1_dict[key], row2_dict[key])
-    assert len(col1_dict) == len(col2_dict)
-    for key in col1_dict.keys():
-        assert torch.equal(col1_dict[key], col2_dict[key])
-    assert len(edge_id1_dict) == len(edge_id2_dict)
-    for key in edge_id1_dict.keys():
-        assert torch.equal(edge_id1_dict[key], edge_id2_dict[key])
+    assert batch['paper'].n_id.tolist() == [2, 0]
+    assert batch['author'].n_id.tolist() == [1]
+    assert batch['author', 'paper'].edge_index.tolist() == [[0], [0]]
+    assert batch['author', 'paper'].e_id.tolist() == [1]
+    assert batch['paper', 'author'].edge_index.tolist() == [[1], [0]]
+    assert batch['paper', 'author'].e_id.tolist() == [0]
 
 
 @onlyLinux
@@ -815,10 +771,7 @@ def test_neighbor_loader_mapping():
         )
 
 
-@pytest.mark.skipif(
-    not WITH_WEIGHTED_NEIGHBOR_SAMPLE,
-    reason="'pyg-lib' does not support weighted neighbor sampling",
-)
+@onlyNeighborSampler
 def test_weighted_homo_neighbor_loader():
     edge_index = torch.tensor([
         [1, 3, 0, 4],
@@ -845,10 +798,7 @@ def test_weighted_homo_neighbor_loader():
     assert batch.n_id[batch.edge_index].tolist() == [[3, 4], [2, 3]]
 
 
-@pytest.mark.skipif(
-    not WITH_WEIGHTED_NEIGHBOR_SAMPLE,
-    reason="'pyg-lib' does not support weighted neighbor sampling",
-)
+@onlyNeighborSampler
 def test_weighted_hetero_neighbor_loader():
     edge_index = torch.tensor([
         [1, 3, 0, 4],
@@ -879,10 +829,7 @@ def test_weighted_hetero_neighbor_loader():
     assert global_edge_index.tolist() == [[3, 4], [2, 3]]
 
 
-@pytest.mark.skipif(
-    not WITH_EDGE_TIME_NEIGHBOR_SAMPLE,
-    reason="'pyg-lib' does not support weighted neighbor sampling",
-)
+@onlyNeighborSampler
 def test_edge_level_temporal_homo_neighbor_loader():
     edge_index = torch.tensor([
         [0, 1, 1, 2, 2, 3, 3, 4],
@@ -906,10 +853,7 @@ def test_edge_level_temporal_homo_neighbor_loader():
             assert batch.edge_time.max() <= 4
 
 
-@pytest.mark.skipif(
-    not WITH_EDGE_TIME_NEIGHBOR_SAMPLE,
-    reason="'pyg-lib' does not support weighted neighbor sampling",
-)
+@onlyNeighborSampler
 def test_edge_level_temporal_hetero_neighbor_loader():
     edge_index = torch.tensor([
         [0, 1, 1, 2, 2, 3, 3, 4],

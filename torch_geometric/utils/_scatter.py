@@ -5,7 +5,7 @@ from torch import Tensor
 
 import torch_geometric.typing
 from torch_geometric import is_compiling, is_in_onnx_export, warnings
-from torch_geometric.typing import torch_scatter
+from torch_geometric.typing import pyg_lib
 from torch_geometric.utils.functions import cumsum
 
 warnings.filterwarnings('ignore', '.*is in beta and the API may change.*')
@@ -19,9 +19,7 @@ def scatter(
     reduce: str = 'sum',
 ) -> Tensor:
     r"""Reduces all values from the :obj:`src` tensor at the indices specified
-    in the :obj:`index` tensor along a given dimension ``dim``. See the
-    `documentation <https://pytorch-scatter.readthedocs.io/en/latest/functions/scatter.html>`__  # noqa: E501
-    of the ``torch_scatter`` package for more information.
+    in the :obj:`index` tensor along a given dimension ``dim``.
 
     Args:
         src (torch.Tensor): The source tensor.
@@ -49,7 +47,7 @@ def scatter(
 
     # For now, we maintain various different code paths, based on whether
     # the input requires gradients and whether it lays on the CPU/GPU.
-    # For example, `torch_scatter` is usually faster than
+    # For example, the extension kernels are usually faster than
     # `torch.scatter_reduce` on GPU, while `torch.scatter_reduce` is faster
     # on CPU.
     # `torch.scatter_reduce` has a faster forward implementation for
@@ -82,58 +80,52 @@ def scatter(
     # For "min" and "max" reduction, we prefer `scatter_reduce_` on CPU or
     # in case the input does not require gradients:
     if reduce in ['min', 'max', 'amin', 'amax']:
-        if (not torch_geometric.typing.WITH_TORCH_SCATTER or is_compiling()
-                or is_in_onnx_export() or not src.is_cuda
-                or not src.requires_grad):
+        if (src.is_cuda and src.requires_grad and not is_compiling()
+                and not is_in_onnx_export()):
+            if torch_geometric.typing.WITH_PYG_LIB:
+                index = broadcast(index.long(), src, dim)
+                if reduce in ['min', 'amin']:
+                    return pyg_lib.ops.scatter_min(src, index, dim,
+                                                   dim_size=dim_size)[0]
+                return pyg_lib.ops.scatter_max(src, index, dim,
+                                               dim_size=dim_size)[0]
+            warnings.warn(
+                f"The usage of `scatter(reduce='{reduce}')` "
+                f"can be accelerated by installing 'pyg-lib'", stacklevel=2)
 
-            if (src.is_cuda and src.requires_grad and not is_compiling()
-                    and not is_in_onnx_export()):
-                warnings.warn(
-                    f"The usage of `scatter(reduce='{reduce}')` "
-                    f"can be accelerated via the 'torch-scatter'"
-                    f" package, but it was not found", stacklevel=2)
+        index = broadcast(index, src, dim)
+        if not is_in_onnx_export():
+            return src.new_zeros(size).scatter_reduce_(
+                dim, index, src, reduce=f'a{reduce[-3:]}', include_self=False)
 
-            index = broadcast(index, src, dim)
-            if not is_in_onnx_export():
-                return src.new_zeros(size).scatter_reduce_(
-                    dim, index, src, reduce=f'a{reduce[-3:]}',
-                    include_self=False)
-
-            fill = torch.full(  # type: ignore
-                size=(1, ),
-                fill_value=src.min() if 'max' in reduce else src.max(),
-                dtype=src.dtype,
-                device=src.device,
-            ).expand_as(src)
-            out = src.new_zeros(size).scatter_reduce_(dim, index, fill,
-                                                      reduce=f'a{reduce[-3:]}',
-                                                      include_self=True)
-            return out.scatter_reduce_(dim, index, src,
-                                       reduce=f'a{reduce[-3:]}',
-                                       include_self=True)
-
-        return torch_scatter.scatter(src, index, dim, dim_size=dim_size,
-                                     reduce=reduce[-3:])
+        fill = torch.full(  # type: ignore
+            size=(1, ),
+            fill_value=src.min() if 'max' in reduce else src.max(),
+            dtype=src.dtype,
+            device=src.device,
+        ).expand_as(src)
+        out = src.new_zeros(size).scatter_reduce_(dim, index, fill,
+                                                  reduce=f'a{reduce[-3:]}',
+                                                  include_self=True)
+        return out.scatter_reduce_(dim, index, src, reduce=f'a{reduce[-3:]}',
+                                   include_self=True)
 
     # For "mul" reduction, we prefer `scatter_reduce_` on CPU:
     if reduce == 'mul':
-        if (not torch_geometric.typing.WITH_TORCH_SCATTER or is_compiling()
-                or not src.is_cuda):
+        if src.is_cuda and not is_compiling() and not is_in_onnx_export():
+            if torch_geometric.typing.WITH_PYG_LIB:
+                index = broadcast(index.long(), src, dim)
+                return pyg_lib.ops.scatter_mul(src, index, dim,
+                                               dim_size=dim_size)
+            warnings.warn(
+                f"The usage of `scatter(reduce='{reduce}')` "
+                f"can be accelerated by installing 'pyg-lib'", stacklevel=2)
 
-            if src.is_cuda and not is_compiling():
-                warnings.warn(
-                    f"The usage of `scatter(reduce='{reduce}')` "
-                    f"can be accelerated via the 'torch-scatter'"
-                    f" package, but it was not found", stacklevel=2)
-
-            index = broadcast(index, src, dim)
-            # We initialize with `one` here to match `scatter_mul` output:
-            return src.new_ones(size).scatter_reduce_(dim, index, src,
-                                                      reduce='prod',
-                                                      include_self=True)
-
-        return torch_scatter.scatter(src, index, dim, dim_size=dim_size,
-                                     reduce='mul')
+        index = broadcast(index, src, dim)
+        # We initialize with `one` here to match `scatter_mul` output:
+        return src.new_ones(size).scatter_reduce_(dim, index, src,
+                                                  reduce='prod',
+                                                  include_self=True)
 
     raise ValueError(f"Encountered invalid `reduce` argument '{reduce}'")
 
@@ -151,10 +143,17 @@ def scatter_argmax(
     dim_size: Optional[int] = None,
 ) -> Tensor:
 
-    if (torch_geometric.typing.WITH_TORCH_SCATTER and not is_compiling()
-            and not is_in_onnx_export()):
-        out = torch_scatter.scatter_max(src, index, dim=dim, dim_size=dim_size)
-        return out[1]
+    if (torch_geometric.typing.WITH_PYG_LIB and not is_compiling()
+            and not is_in_onnx_export()
+            and src.device.type in ['cpu', 'cuda']):
+        index = index.long()
+        if index.dim() == 1:
+            index = broadcast(index, src, dim)
+        else:
+            while index.dim() < src.dim():
+                index = index.unsqueeze(-1)
+            index = index.expand_as(src)
+        return pyg_lib.ops.scatter_max(src, index, dim, dim_size=dim_size)[1]
 
     # Only implemented under certain conditions for now :(
     assert src.dim() == 1 and index.dim() == 1
@@ -177,7 +176,7 @@ def scatter_argmax(
         res.scatter_reduce_(0, index, src.detach(), reduce="amax",
                             include_self=True)
 
-    out = index.new_full((dim_size, ), fill_value=dim_size - 1)
+    out = index.new_full((dim_size, ), fill_value=src.size(0))
     nonzero = (src == res[index]).nonzero().view(-1)
     out[index[nonzero]] = nonzero
 

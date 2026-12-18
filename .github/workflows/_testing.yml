@@ -27,9 +27,9 @@ jobs:
       - name: Set up packages
         uses: ./.github/actions/setup
         with:
-          python-version: ${{ matrix.python-version }}
           torch-version: ${{ matrix.torch-version }}
           cuda-version: ${{ matrix.cuda-version }}
+          pyg-lib: ${{ matrix.pyg-lib }}
 
       - name: Install graphviz
         if: ${{ runner.os == 'Linux' && matrix.full_test == '1' }}
@@ -48,10 +48,16 @@ jobs:
 
       - name: Check installation
         run: |
-          python -c "import torch; print('PyTorch:', torch.__version__)"
-          python -c "import torch; print('CUDA available:', torch.cuda.is_available())"
-          python -c "import torch; print('CUDA:', torch.version.cuda)"
-        shell: bash
+          python - <<'PY'
+          import torch
+          from torch_geometric.typing import WITH_PYG_LIB
+
+          print('PyTorch:', torch.__version__)
+          print('CUDA available:', torch.cuda.is_available())
+          print('CUDA:', torch.version.cuda)
+          expected = '${{ matrix.pyg-lib }}' == 'true'
+          assert WITH_PYG_LIB == expected
+          PY
 
       - name: Run tests
         timeout-minutes: 20

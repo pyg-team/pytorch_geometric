@@ -2,11 +2,10 @@ import sys
 import traceback
 from dataclasses import dataclass
 from io import StringIO
-from typing import Any, Callable, List, Tuple
+from typing import Any, Callable, List, Self, Tuple
 
 import pytest
 from torch.multiprocessing import Manager, Queue
-from typing_extensions import Self
 
 
 @dataclass

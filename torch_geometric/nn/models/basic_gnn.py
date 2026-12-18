@@ -190,7 +190,7 @@ class BasicGNN(torch.nn.Module):
 
         Args:
             x (torch.Tensor): The input node features.
-            edge_index (torch.Tensor or SparseTensor): The edge indices.
+            edge_index (torch.Tensor): The edge indices.
             edge_weight (torch.Tensor, optional): The edge weights (if
                 supported by the underlying GNN layer). (default: :obj:`None`)
             edge_attr (torch.Tensor, optional): The edge features (if supported

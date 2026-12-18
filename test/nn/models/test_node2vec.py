@@ -38,3 +38,14 @@ def test_node2vec(device, p, q):
 
         pos_rw, neg_rw = jit.sample(torch.arange(3))
         assert float(jit.loss(pos_rw.to(device), neg_rw.to(device))) >= 0
+
+
+@withPackage('pyg_lib')
+def test_node2vec_biased():
+    edge_index = torch.tensor([[0, 1, 1, 2], [1, 0, 2, 1]], dtype=torch.int32)
+    model = Node2Vec(edge_index, embedding_dim=4, walk_length=3,
+                     context_size=3, p=0.25, q=2.0, walks_per_node=512)
+    torch.manual_seed(42)
+    walks = model.pos_sample(torch.tensor([0]))
+    assert walks.shape == (512, 3)
+    assert (walks[:, 2] == 0).float().mean() > 0.8

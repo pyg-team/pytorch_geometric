@@ -1,7 +1,6 @@
 # flake8: noqa
 
 import torch
-import torch_geometric.typing
 
 from .feature_store import FeatureStore, TensorAttr
 from .graph_store import GraphStore, EdgeAttr, EdgeLayout
@@ -73,16 +72,15 @@ from torch_geometric.loader import DenseDataLoader
 
 # Serialization ###############################################################
 
-if torch_geometric.typing.WITH_PT24:
-    torch.serialization.add_safe_globals([
-        Data,
-        HeteroData,
-        TemporalData,
-        ClusterData,
-        TensorAttr,
-        EdgeAttr,
-        EdgeLayout,
-    ])
+torch.serialization.add_safe_globals([
+    Data,
+    HeteroData,
+    TemporalData,
+    ClusterData,
+    TensorAttr,
+    EdgeAttr,
+    EdgeLayout,
+])
 
 # Deprecations ################################################################
 

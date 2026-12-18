@@ -36,7 +36,7 @@ def voxel_grid(
     :rtype: :class:`torch.Tensor`
     """
     if not torch_geometric.typing.WITH_GRID_CLUSTER:
-        raise ImportError('`voxel_grid` requires `pyg-lib>=0.6.0`.')
+        raise ImportError('`voxel_grid` requires `pyg-lib>=0.11.0`.')
 
     pos = pos.unsqueeze(-1) if pos.dim() == 1 else pos
     dim = pos.size(1)

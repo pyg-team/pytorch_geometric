@@ -11,7 +11,7 @@ from packaging.version import Version
 
 import torch_geometric
 import torch_geometric.typing
-from torch_geometric.typing import WITH_METIS, WITH_PYG_LIB, WITH_TORCH_SPARSE
+from torch_geometric.typing import WITH_METIS, WITH_PYG_LIB
 from torch_geometric.visualization.graph import has_graphviz
 
 
@@ -161,7 +161,7 @@ def onlyNeighborSampler(func: Callable) -> Callable:
     """
     import pytest
     return pytest.mark.skipif(
-        not WITH_PYG_LIB and not WITH_TORCH_SPARSE,
+        not WITH_PYG_LIB,
         reason="No neighbor sampler installed",
     )(func)
 
@@ -172,11 +172,17 @@ def has_package(package: str) -> bool:
         return any(has_package(p) for p in package.split('|'))
 
     req = Requirement(package)
-    if find_spec(req.name) is None:
+    name = req.name.replace('-', '_')
+    if name in ('torch_scatter', 'torch_sparse', 'torch_cluster',
+                'torch_spline_conv'):
+        return False
+    if name == 'pyg_lib' and not torch_geometric.typing.WITH_PYG_LIB:
+        return False
+    if find_spec(name) is None:
         return False
 
     try:
-        module = import_module(req.name)
+        module = import_module(name)
         if not hasattr(module, '__version__'):
             return True
 
@@ -249,20 +255,8 @@ def withMETIS(func: Callable) -> Callable:
     r"""A decorator to only test in case a valid METIS method is available."""
     import pytest
 
-    with_metis = WITH_METIS
-
-    if with_metis:
-        try:  # Test that METIS can successfully execute:
-            # TODO Using `pyg-lib` metis partitioning leads to some weird bugs
-            # in the # CI. As such, we require `torch-sparse` for now.
-            rowptr = torch.tensor([0, 2, 4, 6])
-            col = torch.tensor([1, 2, 0, 2, 1, 0])
-            torch.ops.torch_sparse.partition(rowptr, col, None, 2, True)
-        except Exception:
-            with_metis = False
-
     return pytest.mark.skipif(
-        not with_metis,
+        not WITH_METIS,
         reason="METIS not enabled",
     )(func)
 
@@ -280,8 +274,7 @@ def withHashTensor(func: Callable) -> Callable:
 
 def disableExtensions(func: Callable) -> Callable:
     r"""A decorator to temporarily disable the usage of the
-    :obj:`torch_scatter`, :obj:`torch_sparse` and :obj:`pyg_lib` extension
-    packages.
+    :obj:`pyg_lib` extension package.
     """
     import pytest
 
@@ -290,8 +283,7 @@ def disableExtensions(func: Callable) -> Callable:
 
 def withoutExtensions(func: Callable) -> Callable:
     r"""A decorator to test both with and without the usage of extension
-    packages such as :obj:`torch_scatter`, :obj:`torch_sparse` and
-    :obj:`pyg_lib`.
+    packages such as :obj:`pyg_lib`.
     """
     import pytest
 
