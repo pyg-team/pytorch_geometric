@@ -44,14 +44,16 @@ class DocumentRetriever(VectorRetriever):
 
         if self.model is not None:
             self.encoder = self.model
-            self.model_kwargs = model_kwargs
+            self.model_kwargs = (dict(model_kwargs)
+                                 if model_kwargs is not None else {})
 
         if self.embedded_docs is None:
             assert self.model is not None, \
                 "Model must be provided if embedded_docs is not provided"
-            self.model_kwargs = model_kwargs or {}
             self.embedded_docs = self.encoder(self.raw_docs,
                                               **self.model_kwargs)
+
+        if self.model is not None:
             # we don't want to print the verbose output in `query`
             self.model_kwargs.pop("verbose", None)
 
@@ -114,10 +116,6 @@ class DocumentRetriever(VectorRetriever):
                 f"No saved document retriever found at {path}")
 
         save_dict = torch.load(path, weights_only=False)
-        if save_dict['embedded_docs'] is not None \
-                and isinstance(save_dict['embedded_docs'], Tensor)\
-                and model_kwargs is not None:
-            model_kwargs.pop("verbose", None)
         # Create a new DocumentRetriever with the loaded data
         return cls(raw_docs=save_dict['raw_docs'],
                    embedded_docs=save_dict['embedded_docs'],
