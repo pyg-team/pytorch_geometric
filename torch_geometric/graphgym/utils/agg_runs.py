@@ -70,7 +70,7 @@ def name_to_dict(run):
             print(col)
         keys.append(key)
         vals.append(string_to_python(val))
-    vals.append(cols[-1])
+    vals.append(string_to_python(cols[-1]))
     return dict(zip(keys, vals))
 
 
