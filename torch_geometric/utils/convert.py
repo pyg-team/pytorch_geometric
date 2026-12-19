@@ -185,7 +185,12 @@ def to_networkx(
             for key in edge_attrs or []:
                 edge_kwargs[key] = to_networkx_value(edge_store[key][i])
 
-            G.add_edge(v, w, **edge_kwargs)
+            if to_multi and 'key' in edge_kwargs:
+                # NetworkX uses the 'key' argument to identify parallel edges.
+                edge_key = G.add_edge(v, w)
+                G.edges[v, w, edge_key].update(edge_kwargs)
+            else:
+                G.add_edge(v, w, **edge_kwargs)
 
     return G
 
