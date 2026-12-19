@@ -3,7 +3,7 @@ from typing import Optional
 import pytest
 import torch
 
-from torch_geometric.explain import Explainer, Explanation
+from torch_geometric.explain import Explainer, Explanation, GNNExplainer
 from torch_geometric.explain.algorithm import CaptumExplainer
 from torch_geometric.explain.config import (
     MaskType,
@@ -256,3 +256,60 @@ def test_captum_explainer_supports(node_mask_type):
             model_config=model_config,
             explanation_type='model',
         )
+
+
+@withPackage('captum')
+def test_captum_explainer_after_gnn_explainer(data, hetero_data, hetero_model):
+    model_config = ModelConfig(
+        mode='multiclass_classification',
+        task_level='node',
+        return_type='raw',
+    )
+    model = GCN(model_config)
+
+    gnn_explainer = Explainer(
+        model=model,
+        algorithm=GNNExplainer(epochs=2),
+        explanation_type='model',
+        node_mask_type='attributes',
+        edge_mask_type='object',
+        model_config=model_config,
+    )
+    captum_explainer = Explainer(
+        model=model,
+        algorithm=CaptumExplainer('IntegratedGradients'),
+        explanation_type='model',
+        node_mask_type='attributes',
+        edge_mask_type='object',
+        model_config=model_config,
+    )
+
+    gnn_explainer(data.x, data.edge_index, index=0)
+    assert '_edge_mask' not in model.conv1._parameters
+    explanation = captum_explainer(data.x, data.edge_index, index=0)
+    check_explanation(explanation, MaskType.attributes, MaskType.object)
+
+    # Heterogeneous model:
+    hetero_cfg = ModelConfig(mode='regression', task_level='node')
+    h_model = hetero_model(hetero_data.metadata(), hetero_cfg)
+
+    hetero_gnn_explainer = Explainer(
+        model=h_model,
+        algorithm=GNNExplainer(epochs=2),
+        explanation_type='model',
+        edge_mask_type='object',
+        model_config=hetero_cfg,
+    )
+    hetero_captum_explainer = Explainer(
+        model=h_model,
+        algorithm=CaptumExplainer('IntegratedGradients'),
+        explanation_type='model',
+        edge_mask_type='object',
+        model_config=hetero_cfg,
+    )
+
+    hetero_gnn_explainer(hetero_data.x_dict, hetero_data.edge_index_dict,
+                         index=0)
+    hetero_exp = hetero_captum_explainer(hetero_data.x_dict,
+                                         hetero_data.edge_index_dict, index=0)
+    hetero_exp.validate(raise_on_error=True)
