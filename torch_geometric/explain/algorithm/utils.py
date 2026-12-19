@@ -24,12 +24,12 @@ def set_masks(
             if module.explain is False:
                 continue
 
-            # Convert mask to a param if it was previously registered as one.
-            # This is a workaround for the fact that PyTorch does not allow
-            # assignments of pure tensors to parameter attributes:
+            # Remove `_edge_mask` from `_parameters` if it was previously
+            # registered as a parameter so that a pure tensor can be assigned
+            # without detaching it from the autograd graph:
             if (not isinstance(mask, Parameter)
                     and '_edge_mask' in module._parameters):
-                mask = Parameter(mask)
+                del module._parameters['_edge_mask']
 
             module.explain = True
             module._edge_mask = mask
@@ -70,6 +70,8 @@ def clear_masks(model: torch.nn.Module):
         if isinstance(module, MessagePassing):
             if module.explain is True:
                 module.explain = None
+            if '_edge_mask' in module._parameters:
+                del module._parameters['_edge_mask']
             module._edge_mask = None
             module._loop_mask = None
             module._apply_sigmoid = True
