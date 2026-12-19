@@ -107,18 +107,13 @@ def {{collect_name}}(
         _{{name[:-2]}}_0, _{{name[:-2]}}_1 = {{name[:-2]}}[0], {{name[:-2]}}[1]
         if isinstance(_{{name[:-2]}}_0, Tensor):
             self._set_size(size, 0, _{{name[:-2]}}_0)
-{%- if name.endswith('_j') %}
-            {{name}} = self._index_select(_{{name[:-2]}}_0, edge_index_{{name[-1]}})
-        else:
-            {{name}} = None
-{%- endif %}
         if isinstance(_{{name[:-2]}}_1, Tensor):
             self._set_size(size, 1, _{{name[:-2]}}_1)
-{%- if name.endswith('_i') %}
-            {{name}} = self._index_select(_{{name[:-2]}}_1, edge_index_{{name[-1]}})
+        _{{name}}_data = {{name[:-2]}}[{{name[-1]}}]
+        if isinstance(_{{name}}_data, Tensor):
+            {{name}} = self._index_select(_{{name}}_data, edge_index_{{name[-1]}})
         else:
             {{name}} = None
-{%- endif %}
     elif isinstance({{name[:-2]}}, Tensor):
         self._set_size(size, {{name[-1]}}, {{name[:-2]}})
         {{name}} = self._index_select({{name[:-2]}}, edge_index_{{name[-1]}})
