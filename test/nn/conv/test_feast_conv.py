@@ -33,3 +33,22 @@ def test_feast_conv():
     if torch_geometric.typing.WITH_TORCH_SPARSE:
         adj2 = SparseTensor.from_edge_index(edge_index, sparse_sizes=(4, 2))
         assert torch.allclose(conv((x1, x2), adj2.t()), out, atol=1e-6)
+
+
+def test_feast_conv_bipartite_more_dst_nodes():
+    x_src = torch.randn(4, 16)
+    x_dst = torch.randn(6, 16)
+    edge_index = torch.tensor([[0, 1, 2], [0, 1, 2]])
+
+    conv = FeaStConv(16, 32, heads=2, add_self_loops=True)
+    out = conv((x_src, x_dst), edge_index)
+    assert out.size() == (6, 32)
+
+
+def test_feast_conv_empty_edges():
+    x = torch.randn(4, 16)
+    edge_index = torch.empty(2, 0, dtype=torch.long)
+
+    conv = FeaStConv(16, 32, heads=2, add_self_loops=False)
+    out = conv(x, edge_index)
+    assert out.size() == (4, 32)

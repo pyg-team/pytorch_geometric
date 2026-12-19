@@ -86,9 +86,11 @@ class FeaStConv(MessagePassing):
 
         if self.add_self_loops:
             if isinstance(edge_index, Tensor):
+                # We only want to add self-loops for nodes that appear both as
+                # source and target nodes:
+                num_nodes = min(x[0].size(0), x[1].size(0))
                 edge_index, _ = remove_self_loops(edge_index)
-                edge_index, _ = add_self_loops(edge_index,
-                                               num_nodes=x[1].size(0))
+                edge_index, _ = add_self_loops(edge_index, num_nodes=num_nodes)
             elif isinstance(edge_index, SparseTensor):
                 edge_index = torch_sparse.set_diag(edge_index)
 
@@ -103,8 +105,8 @@ class FeaStConv(MessagePassing):
     def message(self, x_i: Tensor, x_j: Tensor) -> Tensor:
         q = self.u(x_j - x_i) + self.c  # Translation invariance.
         q = F.softmax(q, dim=1)
-        x_j = self.lin(x_j).view(x_j.size(0), self.heads, -1)
-        return (x_j * q.view(-1, self.heads, 1)).sum(dim=1)
+        x_j = self.lin(x_j).view(x_j.size(0), self.heads, self.out_channels)
+        return (x_j * q.view(x_j.size(0), self.heads, 1)).sum(dim=1)
 
     def __repr__(self) -> str:
         return (f'{self.__class__.__name__}({self.in_channels}, '
