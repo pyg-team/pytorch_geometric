@@ -44,6 +44,20 @@ def test_pyg_segment_csr(device):
     torch.testing.assert_close(src.grad, torch.ones_like(src))
 
 
+@pytest.mark.parametrize('compiling', [False, True])
+def test_segment_batched_offsets_error(monkeypatch, compiling):
+    src = torch.tensor([[2.0, 3.0, -4.0]])
+    ptr = torch.tensor([[0, 2, 3]])
+    monkeypatch.setattr(torch_geometric.typing, 'WITH_SEGMENT_CSR', compiling)
+    monkeypatch.setattr('torch_geometric.utils._segment.is_compiling',
+                        lambda: compiling)
+
+    match = (r"does not support batched CSR offsets" if compiling else
+             r"in an arbitrary dimension requires pyg-lib>=0\.11\.0")
+    with pytest.raises(ImportError, match=match):
+        segment(src, ptr)
+
+
 @withCUDA
 @withoutExtensions
 def test_segment_logsumexp(device, without_extensions) -> None:

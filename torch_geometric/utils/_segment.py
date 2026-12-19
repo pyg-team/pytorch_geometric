@@ -28,17 +28,26 @@ def segment(src: Tensor, ptr: Tensor, reduce: str = 'sum') -> Tensor:
             and reduce == 'mean' and src.is_floating_point()):
         return _torch_segment(src, ptr, reduce)
 
-    if (torch_geometric.typing.WITH_SEGMENT_CSR and not is_in_onnx_export()
-            and src.device.type in ['cpu', 'cuda']
+    if (not is_in_onnx_export() and src.device.type in ['cpu', 'cuda']
             and reduce in ['sum', 'mean', 'min', 'max']):
-        return pyg_lib.ops.segment_csr(src, ptr.long(), reduce=reduce)
+        if torch_geometric.typing.WITH_SEGMENT_CSR:
+            return pyg_lib.ops.segment_csr(src, ptr.long(), reduce=reduce)
+
+        if ptr.dim() > 1:
+            raise ImportError("'segment' in an arbitrary dimension "
+                              "requires pyg-lib>=0.11.0")
+        if not torch_geometric.typing.WITH_PT20:
+            raise ImportError("'segment' requires pyg-lib>=0.11.0")
 
     return _torch_segment(src, ptr, reduce)
 
 
 def _torch_segment(src: Tensor, ptr: Tensor, reduce: str = 'sum') -> Tensor:
-    if not torch_geometric.typing.WITH_PT20 or ptr.dim() > 1:
-        raise ImportError("'segment' requires pyg-lib>=0.11.0")
+    if not torch_geometric.typing.WITH_PT20:
+        raise ImportError("Native 'segment' requires PyTorch 2.0 or newer")
+    if ptr.dim() > 1:
+        raise ImportError("Native 'segment' does not support batched CSR "
+                          "offsets")
 
     if reduce == 'min' or reduce == 'max':
         reduce = f'a{reduce}'  # `amin` or `amax`
