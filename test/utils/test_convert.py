@@ -155,6 +155,21 @@ def test_to_networkx_undirected_options():
 
 
 @withPackage('networkx')
+@pytest.mark.parametrize('to_undirected', [False, True])
+@pytest.mark.parametrize('key', [[7, 7], [[7, 1], [7, 2]]])
+def test_to_networkx_multi_key_attribute(to_undirected, key):
+    data = Data(edge_index=torch.tensor([[0, 0], [1, 1]]), num_nodes=2,
+                key=torch.tensor(key), weight=torch.tensor([3, 5]))
+
+    G = to_networkx(data, edge_attrs=['key', 'weight'], to_multi=True,
+                    to_undirected=to_undirected)
+
+    assert G.number_of_edges(0, 1) == 2
+    by_weight = {attr['weight']: attr['key'] for attr in G[0][1].values()}
+    assert by_weight == {3: key[0], 5: key[1]}
+
+
+@withPackage('networkx')
 def test_to_networkx_hetero():
     edge_index = get_random_edge_index(5, 10, 20, coalesce=True)
 
