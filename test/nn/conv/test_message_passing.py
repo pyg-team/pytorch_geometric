@@ -256,6 +256,36 @@ def test_my_conv_aggr(aggr):
     assert out.size() == (4, 32)
 
 
+class MyBipartiteConv(MessagePassing):
+    def forward(self, x: Tuple[Tensor, Tensor], edge_index: Tensor,
+                size: Tuple[int, int]) -> Tensor:
+        return self.propagate(edge_index, x=x, size=size)
+
+    def message(self, x_i: Tensor, x_j: Tensor) -> Tensor:
+        return 2 * x_j + x_i
+
+
+@pytest.mark.parametrize('flow', ['source_to_target', 'target_to_source'])
+@pytest.mark.parametrize('aggr', ['sum', 'mean', 'max'])
+def test_bipartite_flow(flow, aggr):
+    x0, x1 = torch.randn(4, 8), torch.randn(6, 8)
+    edge_index = torch.stack([
+        torch.randint(0, 4, (20, )),
+        torch.randint(0, 6, (20, )),
+    ])
+
+    conv = MyBipartiteConv(aggr=aggr, flow=flow)
+    out = conv((x0, x1), edge_index, size=(4, 6))
+
+    # `j` sends and `i` receives; with `target_to_source`, side 1 sends.
+    j, i = (0, 1) if flow == 'source_to_target' else (1, 0)
+    x_j = (x0, x1)[j][edge_index[j]]
+    x_i = (x0, x1)[i][edge_index[i]]
+    expected = scatter(2 * x_j + x_i, edge_index[i], dim=0, dim_size=(4, 6)[i],
+                       reduce=aggr)
+    assert torch.allclose(out, expected)
+
+
 def test_my_static_graph_conv():
     x1 = torch.randn(3, 4, 8)
     x2 = torch.randn(3, 2, 16)
