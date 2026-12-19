@@ -81,8 +81,7 @@ class LayerNorm(torch.nn.Module):
         """
         if self.mode == 'graph':
             if batch is None:
-                x = x - x.mean()
-                out = x / (x.std(unbiased=False) + self.eps)
+                out = F.layer_norm(x, x.size(), eps=self.eps)
 
             else:
                 if batch_size is None:
