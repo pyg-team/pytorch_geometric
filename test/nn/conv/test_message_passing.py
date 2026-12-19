@@ -687,3 +687,28 @@ def test_my_optional_edge_attr_conv():
 
     out = conv(x, edge_index)
     assert out.size() == (4, 8)
+
+
+class MyWeightedConv(MessagePassing):
+    def forward(self, x: Tensor, adj_t: Tensor) -> Tensor:
+        return self.propagate(adj_t, x=x, edge_weight=None)
+
+    def message(self, x_j: Tensor, edge_weight: Tensor) -> Tensor:
+        return x_j * edge_weight.view(-1, 1)
+
+
+@pytest.mark.parametrize('requires_grad', [False, True])
+def test_sparse_coo_backward_with_decomposed_layers(requires_grad):
+    x = torch.tensor([[2.0, 2.0]], requires_grad=True)
+    weight = torch.tensor([3.0], requires_grad=requires_grad)
+    adj_t = torch.sparse_coo_tensor([[0], [0]], weight, (1, 1)).coalesce()
+
+    conv = MyWeightedConv()
+    conv.decomposed_layers = 2  # Runs the base `propagate`.
+    out = conv(x, adj_t)
+    assert out.tolist() == [[6.0, 6.0]]
+
+    out.sum().backward()
+    assert x.grad.tolist() == [[3.0, 3.0]]
+    if requires_grad:
+        assert weight.grad.tolist() == [4.0]
