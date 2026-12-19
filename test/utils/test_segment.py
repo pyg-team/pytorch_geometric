@@ -19,7 +19,7 @@ def test_segment(device, without_extensions, reduce):
 
     if (not torch_geometric.typing.WITH_SEGMENT_CSR
             and not torch_geometric.typing.WITH_PT20):
-        with pytest.raises(ImportError, match="requires PyTorch 2.0"):
+        with pytest.raises(ImportError, match=r"requires pyg-lib>=0\.11\.0"):
             segment(src, ptr, reduce=reduce)
     else:
         out = segment(src, ptr, reduce=reduce)

@@ -37,13 +37,8 @@ def segment(src: Tensor, ptr: Tensor, reduce: str = 'sum') -> Tensor:
 
 
 def _torch_segment(src: Tensor, ptr: Tensor, reduce: str = 'sum') -> Tensor:
-    if not torch_geometric.typing.WITH_PT20:
-        raise ImportError("'segment' requires PyTorch 2.0 or a 'pyg-lib' "
-                          "build with CSR segment support")
-    if ptr.dim() > 1:
-        raise ImportError("'segment' in an arbitrary dimension "
-                          "requires a 'pyg-lib' build with CSR segment "
-                          "support")
+    if not torch_geometric.typing.WITH_PT20 or ptr.dim() > 1:
+        raise ImportError("'segment' requires pyg-lib>=0.11.0")
 
     if reduce == 'min' or reduce == 'max':
         reduce = f'a{reduce}'  # `amin` or `amax`

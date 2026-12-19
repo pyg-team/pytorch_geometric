@@ -25,7 +25,7 @@ def test_attentional_aggregation(dim):
 
     if (not torch_geometric.typing.WITH_SEGMENT_CSR
             and (dim == 3 or not torch_geometric.typing.WITH_PT20)):
-        with pytest.raises(ImportError, match="CSR segment support"):
+        with pytest.raises(ImportError, match=r"requires pyg-lib>=0\.11\.0"):
             aggr(x, ptr=ptr)
     else:
         assert torch.allclose(out, aggr(x, ptr=ptr))

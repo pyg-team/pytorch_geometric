@@ -41,7 +41,7 @@ def test_multi_aggr(multi_aggr_tuple):
 
     if (not torch_geometric.typing.WITH_SEGMENT_CSR
             and not torch_geometric.typing.WITH_PT20):
-        with pytest.raises(ImportError, match="requires PyTorch 2.0"):
+        with pytest.raises(ImportError, match=r"requires pyg-lib>=0\.11\.0"):
             aggr(x, ptr=ptr)
     else:
         assert torch.allclose(out, aggr(x, ptr=ptr))

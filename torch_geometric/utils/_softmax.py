@@ -3,7 +3,7 @@ from typing import Optional
 from torch import Tensor
 
 import torch_geometric.typing
-from torch_geometric import is_compiling, is_in_onnx_export
+from torch_geometric import is_compiling
 from torch_geometric.typing import pyg_lib
 from torch_geometric.utils import scatter, segment
 from torch_geometric.utils.num_nodes import maybe_num_nodes
@@ -57,11 +57,9 @@ def softmax(
             and not is_compiling()):  # pragma: no cover
         return pyg_lib.ops.softmax_csr(src, ptr, dim)
 
-    if (ptr is not None
-            and (ptr.dim() == 1 or (ptr.dim() > 1 and index is None) or
-                 (torch_geometric.typing.WITH_SEGMENT_CSR
-                  and src.device.type in ['cpu', 'cuda']
-                  and not is_compiling() and not is_in_onnx_export()))):
+    if (ptr is not None and
+        (ptr.dim() == 1 or (ptr.dim() > 1 and index is None) or
+         (torch_geometric.typing.WITH_TORCH_SCATTER and not is_compiling()))):
 
         dim = dim + src.dim() if dim < 0 else dim
         size = ([1] * dim) + [-1]
