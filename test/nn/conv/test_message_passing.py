@@ -373,6 +373,25 @@ def test_my_edge_conv():
         assert torch.allclose(conv(x, adj2.t()), out)
 
 
+class MyCustomEdgeUpdaterConv(MessagePassing):
+    # A custom `edge_updater` is not compiled into a template, so the base
+    # `MessagePassing.edge_updater` runs:
+    def edge_updater(self, edge_index, size=None, **kwargs):
+        return super().edge_updater(edge_index, size=size, **kwargs)
+
+    def edge_update(self, x_j: Tensor, size_i: int) -> Tensor:
+        return x_j.new_full((x_j.size(0), ), size_i)
+
+
+def test_edge_updater_with_explicit_size():
+    x = torch.randn(2, 4)
+    edge_index = torch.tensor([[0, 1], [1, 2]])
+
+    conv = MyCustomEdgeUpdaterConv()
+    out = conv.edge_updater(edge_index, size=(2, 5), x=x)
+    assert out.tolist() == [5.0, 5.0]
+
+
 num_pre_hook_calls = 0
 num_hook_calls = 0
 

@@ -644,7 +644,7 @@ class MessagePassing(torch.nn.Module):
             if res is not None:
                 edge_index, size, kwargs = res
 
-        mutable_size = self._check_input(edge_index, size=None)
+        mutable_size = self._check_input(edge_index, size)
 
         coll_dict = self._collect(self._edge_user_args, edge_index,
                                   mutable_size, kwargs)
