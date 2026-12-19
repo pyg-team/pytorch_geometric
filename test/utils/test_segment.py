@@ -17,9 +17,9 @@ def test_segment(device, without_extensions, reduce):
     src = torch.randn(20, 16, device=device)
     ptr = torch.tensor([0, 0, 5, 10, 15, 20], device=device)
 
-    if (not torch_geometric.typing.WITH_TORCH_SCATTER
+    if (not torch_geometric.typing.WITH_SEGMENT_CSR
             and not torch_geometric.typing.WITH_PT20):
-        with pytest.raises(ImportError, match="requires the 'torch-scatter'"):
+        with pytest.raises(ImportError, match=r"requires pyg-lib>=0\.11\.0"):
             segment(src, ptr, reduce=reduce)
     else:
         out = segment(src, ptr, reduce=reduce)
@@ -28,7 +28,34 @@ def test_segment(device, without_extensions, reduce):
         expected = expected[0] if isinstance(expected, tuple) else expected
 
         assert torch.allclose(out[:1], torch.zeros(1, 16, device=device))
-        assert torch.allclose(out[1:], expected)
+        torch.testing.assert_close(out[1:], expected)
+
+
+@withCUDA
+@pytest.mark.skipif(not torch_geometric.typing.WITH_SEGMENT_CSR,
+                    reason='pyg-lib CSR segment operator is unavailable')
+def test_pyg_segment_csr(device):
+    src = torch.tensor([[2.0, 3.0, -4.0]], device=device, requires_grad=True)
+    ptr = torch.tensor([[0, 2, 2, 3]], dtype=torch.int32, device=device)
+
+    out = segment(src, ptr, reduce='sum')
+    torch.testing.assert_close(out, src.new_tensor([[5.0, 0.0, -4.0]]))
+    out.sum().backward()
+    torch.testing.assert_close(src.grad, torch.ones_like(src))
+
+
+@pytest.mark.parametrize('compiling', [False, True])
+def test_segment_batched_offsets_error(monkeypatch, compiling):
+    src = torch.tensor([[2.0, 3.0, -4.0]])
+    ptr = torch.tensor([[0, 2, 3]])
+    monkeypatch.setattr(torch_geometric.typing, 'WITH_SEGMENT_CSR', compiling)
+    monkeypatch.setattr('torch_geometric.utils._segment.is_compiling',
+                        lambda: compiling)
+
+    match = (r"does not support batched CSR offsets" if compiling else
+             r"in an arbitrary dimension requires pyg-lib>=0\.11\.0")
+    with pytest.raises(ImportError, match=match):
+        segment(src, ptr)
 
 
 @withCUDA
@@ -54,18 +81,9 @@ def test_segment_logsumexp(device, without_extensions) -> None:
 
 
 if __name__ == '__main__':
-    # Insights on GPU:
-    # ================
-    # * "mean": Prefer `torch._segment_reduce` implementation
-    # * others: Prefer `torch_scatter` implementation
-    #
-    # Insights on CPU:
-    # ================
-    # * "all": Prefer `torch_scatter` implementation (but `scatter(...)`
-    #          implementation is far superior due to multi-threading usage.
     import argparse
 
-    from torch_geometric.typing import WITH_TORCH_SCATTER, torch_scatter
+    from torch_geometric.typing import WITH_SEGMENT_CSR, pyg_lib
 
     parser = argparse.ArgumentParser()
     parser.add_argument('--device', type=str, default='cuda')
@@ -86,7 +104,7 @@ if __name__ == '__main__':
         return torch._segment_reduce(x, reduce, offsets=ptr)
 
     def own_segment(x, ptr, reduce):
-        return torch_scatter.segment_csr(x, ptr, reduce=reduce)
+        return pyg_lib.ops.segment_csr(x, ptr.long(), reduce=reduce)
 
     def optimized_scatter(x, index, reduce, dim_size):
         return scatter(x, index, dim=0, dim_size=dim_size, reduce=reduce)
@@ -107,9 +125,9 @@ if __name__ == '__main__':
         func_names = ['PyTorch segment_reduce']
         arg_list = [(x, ptr, aggr)]
 
-        if WITH_TORCH_SCATTER:
+        if WITH_SEGMENT_CSR:
             funcs.append(own_segment)
-            func_names.append('torch_scatter')
+            func_names.append('pyg-lib')
             arg_list.append((x, ptr, aggr))
 
         funcs.append(optimized_scatter)
