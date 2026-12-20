@@ -5,6 +5,7 @@ from torch import Tensor
 
 from torch_geometric.experimental import disable_dynamic_shapes
 from torch_geometric.utils import cumsum, scatter
+from torch_geometric.utils.functions import to_int
 
 
 @disable_dynamic_shapes(required_args=['batch_size', 'max_num_nodes'])
@@ -103,14 +104,14 @@ def to_dense_batch(
         batch = x.new_zeros(x.size(0), dtype=torch.long)
 
     if batch_size is None:
-        batch_size = int(batch.max()) + 1
+        batch_size = to_int(batch.max()) + 1
 
     num_nodes = scatter(batch.new_ones(x.size(0)), batch, dim=0,
                         dim_size=batch_size, reduce='sum')
     cum_nodes = cumsum(num_nodes)
 
     if max_num_nodes is None:
-        max_num_nodes = int(num_nodes.max())
+        max_num_nodes = to_int(num_nodes.max())
 
     tmp = torch.arange(batch.size(0), device=x.device) - cum_nodes[batch]
     idx = tmp + (batch * max_num_nodes)

@@ -3,6 +3,8 @@ from typing import Optional
 import torch
 from torch import Tensor
 
+from torch_geometric.utils.functions import to_int
+
 
 def one_hot(
     index: Tensor,
@@ -31,7 +33,7 @@ def one_hot(
         raise ValueError("'index' tensor needs to be one-dimensional")
 
     if num_classes is None:
-        num_classes = int(index.max()) + 1
+        num_classes = to_int(index.max()) + 1
 
     out = torch.zeros((index.size(0), num_classes), dtype=dtype,
                       device=index.device)
