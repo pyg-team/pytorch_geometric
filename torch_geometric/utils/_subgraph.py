@@ -340,7 +340,8 @@ def k_hop_subgraph(
     if isinstance(node_idx, int):
         node_idx = torch.tensor([node_idx], device=row.device)
     elif isinstance(node_idx, (list, tuple)):
-        node_idx = torch.tensor(node_idx, device=row.device)
+        dtype = torch.long if len(node_idx) == 0 else None
+        node_idx = torch.tensor(node_idx, dtype=dtype, device=row.device)
     else:
         node_idx = node_idx.to(row.device)
 

@@ -142,3 +142,26 @@ def test_k_hop_subgraph():
     assert edge_index.tolist() == [[2, 3, 4, 5], [4, 4, 6, 6]]
     assert mapping.tolist() == [4]
     assert edge_mask.tolist() == [False, False, True, True, False, True, True]
+
+
+def test_k_hop_subgraph_empty_seed():
+    edge_index = torch.tensor([
+        [0, 1, 2],
+        [1, 2, 3],
+    ])
+
+    for node_idx in [[], (), torch.empty(0, dtype=torch.long)]:
+        for num_hops in [0, 1, 2]:
+            subset, out, mapping, edge_mask = k_hop_subgraph(
+                node_idx,
+                num_hops,
+                edge_index,
+            )
+
+            assert subset.numel() == 0
+            assert subset.dtype == torch.long
+            assert out.shape == (2, 0)
+            assert out.dtype == torch.long
+            assert mapping.numel() == 0
+            assert mapping.dtype == torch.long
+            assert edge_mask.tolist() == [False, False, False]
