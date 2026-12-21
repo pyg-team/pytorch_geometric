@@ -183,7 +183,7 @@ class NodeLoader(
                 else:
                     data = filter_custom_store(  #
                         *self.data, out.node, out.row, out.col, out.edge,
-                        self.custom_cls)
+                        self.custom_cls, self.node_sampler.edge_permutation)
 
             if 'n_id' not in data:
                 data.n_id = out.node
@@ -226,7 +226,7 @@ class NodeLoader(
                 else:
                     data = filter_custom_hetero_store(  #
                         *self.data, out.node, out.row, out.col, out.edge,
-                        self.custom_cls)
+                        self.custom_cls, self.node_sampler.edge_permutation)
 
             for key, node in out.node.items():
                 if 'n_id' not in data[key]:

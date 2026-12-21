@@ -214,6 +214,7 @@ def filter_custom_store(
     col: Tensor,
     edge: OptTensor,
     custom_cls: Optional[Data] = None,
+    perm: OptTensor = None,
 ) -> Data:
     r"""Constructs a :class:`~torch_geometric.data.Data` object from a feature
     store and graph store instance.
@@ -222,21 +223,31 @@ def filter_custom_store(
     data = custom_cls() if custom_cls is not None else Data()
 
     data.edge_index = torch.stack([row, col], dim=0)
+    data.num_nodes = node.size(0)
 
-    # Filter node storage:
+    edge_index = edge
+    if edge_index is not None and perm is not None:
+        edge_index = perm[edge_index.to(torch.int64)]
+
+    # Filter node and edge storage:
     required_attrs = []
     for attr in feature_store.get_all_tensor_attrs():
-        attr.index = node  # TODO Support edge features.
+        if isinstance(attr.group_name, tuple):
+            if edge_index is None:
+                continue
+            attr.index = edge_index
+        else:
+            attr.index = node
         required_attrs.append(attr)
-        data.num_nodes = attr.index.size(0)
 
     # NOTE Here, we utilize `feature_store.multi_get` to give the feature store
     # full control over optimizing how it returns features (since the call is
     # synchronous, this amounts to giving the feature store control over all
     # iteration).
-    tensors = feature_store.multi_get_tensor(required_attrs)
-    for i, attr in enumerate(required_attrs):
-        data[attr.attr_name] = tensors[i]
+    if required_attrs:
+        tensors = feature_store.multi_get_tensor(required_attrs)
+        for i, attr in enumerate(required_attrs):
+            data[attr.attr_name] = tensors[i]
 
     return data
 
@@ -249,6 +260,7 @@ def filter_custom_hetero_store(
     col_dict: Dict[str, Tensor],
     edge_dict: Dict[str, OptTensor],
     custom_cls: Optional[HeteroData] = None,
+    perm_dict: Optional[Dict[EdgeType, OptTensor]] = None,
 ) -> HeteroData:
     r"""Constructs a :class:`~torch_geometric.data.HeteroData` object from a
     feature store and graph store instance.
@@ -256,24 +268,32 @@ def filter_custom_hetero_store(
     # Construct a new `HeteroData` object:
     data = custom_cls() if custom_cls is not None else HeteroData()
 
-    # Filter node storage:
+    # Filter node and edge storage:
     required_attrs = []
     for attr in feature_store.get_all_tensor_attrs():
         if attr.group_name in node_dict:
             attr.index = node_dict[attr.group_name]
             required_attrs.append(attr)
             data[attr.group_name].num_nodes = attr.index.size(0)
+        elif (attr.group_name in edge_dict
+              and edge_dict[attr.group_name] is not None):
+            edge = edge_dict[attr.group_name]
+            perm = perm_dict.get(attr.group_name, None) if perm_dict else None
+            if perm is not None:
+                edge = perm[edge.to(torch.int64)]
+            attr.index = edge
+            required_attrs.append(attr)
 
     # NOTE Here, we utilize `feature_store.multi_get` to give the feature store
     # full control over optimizing how it returns features (since the call is
     # synchronous, this amounts to giving the feature store control over all
     # iteration).
-    tensors = feature_store.multi_get_tensor(required_attrs)
-    for i, attr in enumerate(required_attrs):
-        data[attr.group_name][attr.attr_name] = tensors[i]
+    if required_attrs:
+        tensors = feature_store.multi_get_tensor(required_attrs)
+        for i, attr in enumerate(required_attrs):
+            data[attr.group_name][attr.attr_name] = tensors[i]
 
     # Filter edge storage:
-    # TODO support edge attributes
     for attr in graph_store.get_all_edge_attrs():
         key = attr.edge_type
         if key in row_dict and key in col_dict:
