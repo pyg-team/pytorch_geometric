@@ -60,6 +60,7 @@ class HGTConv(MessagePassing):
         self.in_channels = in_channels
         self.out_channels = out_channels
         self.heads = heads
+        self._alpha = None
         self.node_types = metadata[0]
         self.edge_types = metadata[1]
         self.edge_types_map = {
@@ -197,6 +198,7 @@ class HGTConv(MessagePassing):
             num_nodes=k.size(0))
 
         out = self.propagate(edge_index, k=k, q=q, v=v, edge_attr=edge_attr)
+        self._alpha = None
 
         # Reconstruct output node embeddings dict:
         for node_type, start_offset in dst_offset.items():
@@ -228,6 +230,7 @@ class HGTConv(MessagePassing):
         alpha = (q_i * k_j).sum(dim=-1) * edge_attr
         alpha = alpha / math.sqrt(q_i.size(-1))
         alpha = softmax(alpha, index, ptr, size_i)
+        self._alpha = alpha
         out = v_j * alpha.view(-1, self.heads, 1)
         return out.view(-1, self.out_channels)
 

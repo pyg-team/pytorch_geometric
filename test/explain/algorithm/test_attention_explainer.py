@@ -16,10 +16,13 @@ from torch_geometric.nn import (
     AttentiveFP,
     GATConv,
     GATv2Conv,
+    HANConv,
+    HGTConv,
     TransformerConv,
     to_hetero,
 )
 from torch_geometric.nn.conv import HeteroConv
+from torch_geometric.utils import scatter
 
 
 class AttentionGNN(torch.nn.Module):
@@ -171,6 +174,35 @@ class HeteroConvAttentionGNN(torch.nn.Module):
         return out
 
 
+class HeteroMultiEdgeTypeAttentionGNN(torch.nn.Module):
+    """A model whose attention layers handle all edge types at once."""
+    def __init__(self, *convs):
+        super().__init__()
+        self.convs = torch.nn.ModuleList(convs)
+        self.lin = torch.nn.Linear(32, 7)
+
+    def forward(self, x_dict, edge_index_dict):
+        x_dict = self.convs[0](x_dict, edge_index_dict)
+        for conv in self.convs[1:]:  # Also test passing keyword arguments:
+            x_dict = conv(x_dict, edge_index_dict=edge_index_dict)
+        return self.lin(x_dict['paper'])
+
+
+class HomoToHeteroAttentionGNN(torch.nn.Module):
+    """A model that turns a homogeneous graph into two edge types."""
+    edge_types = [('paper', 'to', 'paper'), ('paper', 'rev_to', 'paper')]
+
+    def __init__(self, conv_cls):
+        super().__init__()
+        metadata = (['paper'], self.edge_types)
+        self.conv = conv_cls(-1, 32, metadata, heads=2)
+
+    def forward(self, x, edge_index):
+        edge_index_dict = dict(
+            zip(self.edge_types, [edge_index, edge_index.flip([0])]))
+        return self.conv({'paper': x}, edge_index_dict)['paper']
+
+
 x = torch.randn(8, 3)
 edge_index = torch.tensor([
     [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7],
@@ -310,3 +342,134 @@ def test_attention_explainer_hetero_conv(index, hetero_data,
     assert isinstance(explanation, HeteroExplanation)
     check_explanation_hetero(explanation, None, explainer.edge_mask_type,
                              hetero_data)
+
+
+@pytest.mark.parametrize('conv_cls', [HANConv, HGTConv])
+@pytest.mark.parametrize('index', [None, 2, torch.arange(3)])
+def test_attention_explainer_han_hgt(conv_cls, index, hetero_data,
+                                     check_explanation_hetero):
+    model = HeteroMultiEdgeTypeAttentionGNN(
+        conv_cls(-1, 32, hetero_data.metadata(), heads=2))
+
+    explainer = Explainer(
+        model=model,
+        algorithm=AttentionExplainer(),
+        explanation_type='model',
+        edge_mask_type='object',
+        model_config=dict(
+            mode='multiclass_classification',
+            task_level='node',
+            return_type='raw',
+        ),
+    )
+
+    explanation = explainer(
+        hetero_data.x_dict,
+        hetero_data.edge_index_dict,
+        index=index,
+    )
+    assert isinstance(explanation, HeteroExplanation)
+    check_explanation_hetero(explanation, None, explainer.edge_mask_type,
+                             hetero_data)
+    for edge_type in hetero_data.edge_types:
+        assert explanation[edge_type].edge_mask.size() == (
+            hetero_data[edge_type].num_edges, )
+
+
+@pytest.mark.parametrize('conv_cls', [HANConv, HGTConv])
+def test_attention_explainer_han_hgt_edge_type_mapping(conv_cls, hetero_data):
+    # Use a different number of edges for each edge type:
+    for store, num_edges in zip(hetero_data.edge_stores, [9, 4, 7]):
+        store.edge_index = store.edge_index[:, :num_edges]
+
+    model = HeteroMultiEdgeTypeAttentionGNN(
+        conv_cls(-1, 32, hetero_data.metadata(), heads=2))
+
+    explainer = Explainer(
+        model=model,
+        algorithm=AttentionExplainer(reduce='mean'),
+        explanation_type='model',
+        edge_mask_type='object',
+        model_config=dict(
+            mode='multiclass_classification',
+            task_level='node',
+            return_type='raw',
+        ),
+    )
+
+    explanation = explainer(hetero_data.x_dict, hetero_data.edge_index_dict)
+    for edge_type, store in zip(hetero_data.edge_types,
+                                hetero_data.edge_stores):
+        assert explanation[edge_type].edge_mask.numel() == store.num_edges
+
+    # Averaged over heads, the attention coefficients of the incoming edges of
+    # a node sum up to one, either per edge type (`HANConv`) or across all
+    # edge types (`HGTConv`):
+    if conv_cls == HANConv:
+        groups = [[edge_type] for edge_type in hetero_data.edge_types]
+    else:
+        groups = [[
+            edge_type for edge_type in hetero_data.edge_types
+            if edge_type[-1] == node_type
+        ] for node_type in hetero_data.node_types]
+
+    for group in groups:
+        index = torch.cat([hetero_data[key].edge_index[1] for key in group])
+        mask = torch.cat([explanation[key].edge_mask for key in group])
+        num_nodes = hetero_data[group[0][-1]].num_nodes
+        out = scatter(mask, index, dim_size=num_nodes, reduce='sum')
+        assert torch.allclose(out[index], torch.ones(index.numel()))
+
+
+@pytest.mark.parametrize('conv_cls', [HANConv, HGTConv])
+def test_attention_explainer_han_hgt_multi_layer(conv_cls, hetero_data):
+    metadata = hetero_data.metadata()
+    conv1 = conv_cls(-1, 32, metadata, heads=2)
+    conv2 = conv_cls(-1, 32, metadata, heads=2)
+
+    x_dict, edge_index_dict = hetero_data.x_dict, hetero_data.edge_index_dict
+    with torch.no_grad():
+        h_dict = conv1(x_dict, edge_index_dict)
+
+    def explain(convs, x_dict):
+        explainer = Explainer(
+            model=HeteroMultiEdgeTypeAttentionGNN(*convs),
+            algorithm=AttentionExplainer(reduce='mean'),
+            explanation_type='model',
+            edge_mask_type='object',
+            model_config=dict(
+                mode='multiclass_classification',
+                task_level='node',
+                return_type='raw',
+            ),
+        )
+        return explainer(x_dict, edge_index_dict)
+
+    # The mask of both layers is the mean of the masks of each layer:
+    explanation = explain([conv1, conv2], x_dict)
+    explanation1 = explain([conv1], x_dict)
+    explanation2 = explain([conv2], h_dict)
+    for edge_type in hetero_data.edge_types:
+        expected = (explanation1[edge_type].edge_mask +
+                    explanation2[edge_type].edge_mask) / 2
+        assert torch.allclose(explanation[edge_type].edge_mask, expected)
+
+
+@pytest.mark.parametrize('conv_cls', [HANConv, HGTConv])
+def test_attention_explainer_han_hgt_homo_input(conv_cls):
+    explainer = Explainer(
+        model=HomoToHeteroAttentionGNN(conv_cls),
+        algorithm=AttentionExplainer(),
+        explanation_type='model',
+        edge_mask_type='object',
+        model_config=dict(
+            mode='regression',
+            task_level='node',
+            return_type='raw',
+        ),
+    )
+
+    # The edge types are created inside the model, so their attention
+    # coefficients cannot be mapped back to `edge_index`:
+    with pytest.raises(ValueError, match="Could not collect any attention"):
+        explainer(x, edge_index)

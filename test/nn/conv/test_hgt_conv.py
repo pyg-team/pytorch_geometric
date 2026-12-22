@@ -34,6 +34,7 @@ def test_hgt_conv_same_dimensions():
     conv = HGTConv(16, 16, metadata, heads=2)
     assert str(conv) == 'HGTConv(-1, 16, heads=2)'
     out_dict1 = conv(x_dict, edge_index_dict)
+    assert conv._alpha is None
     assert len(out_dict1) == 2
     assert out_dict1['author'].size() == (4, 16)
     assert out_dict1['paper'].size() == (6, 16)
