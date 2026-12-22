@@ -83,6 +83,7 @@ class HANConv(MessagePassing):
         self.negative_slope = negative_slope
         self.metadata = metadata
         self.dropout = dropout
+        self._alpha = None
         self.k_lin = nn.Linear(out_channels, out_channels)
         self.q = nn.Parameter(torch.empty(1, out_channels))
 
@@ -151,6 +152,7 @@ class HANConv(MessagePassing):
             # propagate_type: (x: PairTensor, alpha: PairTensor)
             out = self.propagate(edge_index, x=(x_src, x_dst),
                                  alpha=(alpha_src, alpha_dst))
+            self._alpha = None
 
             out = F.relu(out)
             out_dict[dst_type].append(out)
@@ -174,6 +176,7 @@ class HANConv(MessagePassing):
         alpha = alpha_j + alpha_i
         alpha = F.leaky_relu(alpha, self.negative_slope)
         alpha = softmax(alpha, index, ptr, size_i)
+        self._alpha = alpha
         alpha = F.dropout(alpha, p=self.dropout, training=self.training)
         out = x_j * alpha.view(-1, self.heads, 1)
         return out.view(-1, self.out_channels)

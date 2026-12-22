@@ -7,6 +7,7 @@ from torch import Tensor
 from torch_geometric.explain import Explanation, HeteroExplanation
 from torch_geometric.explain.algorithm import ExplainerAlgorithm
 from torch_geometric.explain.config import ExplanationType, ModelTaskLevel
+from torch_geometric.nn import HANConv, HGTConv
 from torch_geometric.nn.conv.message_passing import MessagePassing
 from torch_geometric.typing import EdgeType, NodeType
 
@@ -15,10 +16,19 @@ class AttentionExplainer(ExplainerAlgorithm):
     r"""An explainer that uses the attention coefficients produced by an
     attention-based GNN (*e.g.*,
     :class:`~torch_geometric.nn.conv.GATConv`,
-    :class:`~torch_geometric.nn.conv.GATv2Conv`, or
-    :class:`~torch_geometric.nn.conv.TransformerConv`) as edge explanation.
+    :class:`~torch_geometric.nn.conv.GATv2Conv`,
+    :class:`~torch_geometric.nn.conv.TransformerConv`,
+    :class:`~torch_geometric.nn.conv.HANConv`, or
+    :class:`~torch_geometric.nn.conv.HGTConv`) as edge explanation.
     Attention scores across layers and heads will be aggregated according to
     the :obj:`reduce` argument.
+
+    .. note::
+        For :class:`~torch_geometric.nn.conv.HANConv`, only its node-level
+        attention is used, which is normalized per edge type, while its
+        semantic-level attention is ignored.
+        :class:`~torch_geometric.nn.conv.HGTConv` normalizes attention across
+        all edge types pointing to the same destination node.
 
     Args:
         reduce (str, optional): The method to reduce the attention scores
@@ -149,6 +159,31 @@ class AttentionExplainer(ExplainerAlgorithm):
                         msg_kwargs[0]['alpha'].detach())
                 elif getattr(module, '_alpha', None) is not None:
                     alphas_dict[edge_type].append(module._alpha.detach())
+
+            # `HANConv` and `HGTConv` handle all edge types in a single module,
+            # so we map their attention coefficients back to edge types once
+            # their forward pass has finished:
+            multi_alphas: List[Tensor] = []
+
+            def multi_hook(module, msg_kwargs, out):
+                multi_alphas.append(module._alpha.detach())
+
+            def multi_forward_hook(module, args, kwargs, out):
+                if len(args) > 1:
+                    edge_index_dict = args[1]
+                else:
+                    edge_index_dict = kwargs['edge_index_dict']
+
+                alphas = multi_alphas.copy()
+                multi_alphas.clear()
+                if isinstance(module, HGTConv):  # Concatenated edge types:
+                    sizes = [e.size(1) for e in edge_index_dict.values()]
+                    alphas = alphas[0].split(sizes)
+
+                for edge_type, alpha in zip(edge_index_dict.keys(), alphas):
+                    # Skip edge types that are not part of the input graph:
+                    if edge_type in edge_types:
+                        alphas_dict.setdefault(edge_type, []).append(alpha)
         else:
             # For homogeneous graphs, store all alphas in a list
             alphas: List[Tensor] = []
@@ -164,6 +199,17 @@ class AttentionExplainer(ExplainerAlgorithm):
         for name, module in model.named_modules():
             if isinstance(module,
                           MessagePassing) and module.explain is not False:
+                if isinstance(module, (HANConv, HGTConv)):
+                    # Their attention coefficients can only be mapped to edges
+                    # of a heterogeneous input graph:
+                    if self.is_hetero:
+                        hook_handles.append(
+                            module.register_message_forward_hook(multi_hook))
+                        hook_handles.append(
+                            module.register_forward_hook(
+                                multi_forward_hook, with_kwargs=True))
+                    continue
+
                 # Store name for hetero graph lookup in the hook
                 if self.is_hetero:
                     module._name = name
