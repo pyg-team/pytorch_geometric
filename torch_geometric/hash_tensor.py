@@ -36,6 +36,12 @@ def implements(torch_function: Callable) -> Callable:
     return decorator
 
 
+def _hash_key(x: Union[str, bytes]) -> int:
+    if isinstance(x, str):
+        x = x.encode("utf-8")
+    return xxhash.xxh64(x).intdigest() & 0x7FFFFFFFFFFFFFFF
+
+
 def as_key_tensor(
     key: Any,
     *,
@@ -45,9 +51,8 @@ def as_key_tensor(
         key = torch.as_tensor(key, device=device)
     except Exception:
         device = device or torch.get_default_device()
-        key = torch.tensor(
-            [xxhash.xxh64(x).intdigest() & 0x7FFFFFFFFFFFFFFF for x in key],
-            dtype=torch.int64, device=device)
+        key = torch.tensor([_hash_key(x) for x in key], dtype=torch.int64,
+                           device=device)
 
     if key.element_size() == 1:
         key = key.view(torch.uint8)
@@ -679,8 +684,8 @@ def _new_index_select(
     # We convert any index tensor in the first dimension into a tensor. This
     # means that downstream handling (i.e. in `aten.index_select.default`)
     # needs to take this pre-conversion into account.
-    if (not torch.jit.is_scripting() and isinstance(input, HashTensor)
-            and isinstance(dim, int) and (dim == 0 or dim == -input.dim())):
+    if (isinstance(input, HashTensor) and isinstance(dim, int)
+            and (dim == 0 or dim == -input.dim())):
         index = as_key_tensor(index, device=input.device)
 
     if isinstance(dim, int):  # Type narrowing...
@@ -736,8 +741,8 @@ def _new_select(
     # We convert any index in the first dimension into an integer. This means
     # that downstream handling (i.e. in `aten.select.int`) needs to take this
     # pre-conversion into account.
-    if (not torch.jit.is_scripting() and isinstance(input, HashTensor)
-            and isinstance(dim, int) and (dim == 0 or dim == -input.dim())):
+    if (isinstance(input, HashTensor) and isinstance(dim, int)
+            and (dim == 0 or dim == -input.dim())):
         index = int(as_key_tensor([index]))
 
     if isinstance(dim, int):  # Type narrowing...
