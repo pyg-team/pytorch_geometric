@@ -1,6 +1,6 @@
 import copy
 import warnings
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from itertools import chain
@@ -636,7 +636,16 @@ class Data(BaseData, FeatureStore, GraphStore):
         return [self._store]
 
     def to_dict(self) -> Dict[str, Any]:
-        return self._store.to_dict()
+        r"""Returns the graph attributes as a dictionary. Pass this mapping
+        directly to :meth:`from_dict` to preserve known attribute roles.
+        Copying only its key-value pairs discards that information.
+        """
+        mapping = self._store.to_dict()
+        if self._store._attr_hints:
+            # Keep the role metadata separate from the public feature keys.
+            mapping = OrderedDict(mapping)
+            mapping._attr_hints = dict(self._store._attr_hints)
+        return mapping
 
     def to_namedtuple(self) -> NamedTuple:
         return self._store.to_namedtuple()
@@ -966,7 +975,14 @@ class Data(BaseData, FeatureStore, GraphStore):
         r"""Creates a :class:`~torch_geometric.data.Data` object from a
         dictionary.
         """
-        return cls(**mapping)
+        data = cls(**mapping)
+        hints = getattr(mapping, '_attr_hints', None)
+        if hints:
+            data._store._attr_hints = {
+                k: v
+                for k, v in hints.items() if k in data
+            }
+        return data
 
     @property
     def num_node_features(self) -> int:

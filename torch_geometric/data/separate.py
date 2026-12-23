@@ -5,7 +5,7 @@ from torch import Tensor
 
 from torch_geometric import EdgeIndex, Index
 from torch_geometric.data.data import BaseData
-from torch_geometric.data.storage import BaseStorage
+from torch_geometric.data.storage import BaseStorage, GlobalStorage
 from torch_geometric.typing import SparseTensor, TensorFrame
 from torch_geometric.utils import narrow
 
@@ -47,6 +47,9 @@ def separate(
 
             data_store[attr] = _separate(attr, batch_store[attr], idx, slices,
                                          incs, batch, batch_store, decrement)
+
+        if isinstance(data_store, GlobalStorage):
+            data_store._separate_attr_hints(batch_store._attr_hints, idx)
 
         # The `num_nodes` attribute needs special treatment, as we cannot infer
         # the real number of nodes from the total number of nodes alone:

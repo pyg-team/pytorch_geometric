@@ -7,7 +7,7 @@ from torch_geometric import EdgeIndex, Index
 from torch_geometric.data import Data, HeteroData, InMemoryDataset
 from torch_geometric.datasets import KarateClub
 from torch_geometric.testing import withPackage
-from torch_geometric.transforms import BaseTransform
+from torch_geometric.transforms import BaseTransform, ToUndirected
 from torch_geometric.typing import SparseTensor
 
 
@@ -97,6 +97,50 @@ def test_stored_in_memory_dataset(tmp_path):
     assert dataset[1].num_nodes == 4
     assert torch.equal(dataset[1].test_int, torch.tensor([2]))
     assert dataset[1].test_str == '2'
+
+
+def test_stored_attribute_roles(tmp_path):
+    data = HeteroData()
+    data.target = torch.tensor([9])
+    data['v'].num_nodes = 2
+    data['v', 'v'].edge_index = torch.tensor([[0], [1]])
+    data['v', 'v'].y = torch.tensor([7])
+    graph = data.to_homogeneous()
+
+    dataset = MyStoredTestDataset(tmp_path, [graph, graph],
+                                  transform=ToUndirected())
+    out = dataset[0]
+    assert out.target.tolist() == [9]
+    assert out.y.tolist() == [7, 7]
+    assert out.is_edge_attr('y')
+    assert set(out.to_dict()) == set(graph.keys())
+
+
+@withPackage('sqlite3')
+@pytest.mark.parametrize('mixed', [False, True])
+def test_on_disk_attribute_roles(tmp_path, mixed):
+    data = HeteroData()
+    data['v'].num_nodes = 3
+    data['v', 'v'].edge_index = torch.tensor([[0], [1]])
+    data['v', 'v'].y = torch.tensor([5])
+    edge = data.to_homogeneous()
+    del data['v', 'v'].y
+    data.y = torch.tensor([7])
+    graph = data.to_homogeneous()
+    graphs = [edge, graph] if mixed else [edge, edge]
+    expected = [[5, 5], [7]] if mixed else [[5, 5], [5, 5]]
+
+    dataset = MyStoredTestDataset(tmp_path, graphs, transform=ToUndirected())
+    if mixed:
+        dataset = dataset.index_select([1, 0])
+        expected = expected[::-1]
+    disk = dataset.to_on_disk_dataset(str(tmp_path / 'db'), log=False)
+    try:
+        assert [disk[i].y.tolist() for i in range(2)] == expected
+        assert [g.y.tolist() for g in disk.multi_get([1, 0])] == expected[::-1]
+        assert [dataset[i].y.tolist() for i in range(2)] == expected
+    finally:
+        disk.close()
 
 
 def test_stored_hetero_in_memory_dataset(tmp_path):
