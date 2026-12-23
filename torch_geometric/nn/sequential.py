@@ -235,7 +235,7 @@ class Sequential(torch.nn.Module):
 
         return outs
 
-    # TorchScript Support #####################################################
+    # Forward Template #####################################################
 
     def _set_jittable_template(self, raise_on_error: bool = False) -> None:
         try:  # Optimize `forward()` via `*.jinja` templates:
@@ -265,9 +265,3 @@ class Sequential(torch.nn.Module):
         except Exception as e:  # pragma: no cover
             if raise_on_error:
                 raise e
-
-    def __prepare_scriptable__(self) -> 'Sequential':
-        # Prevent type sharing when scripting `Sequential` modules:
-        type_store = torch.jit._recursive.concrete_type_store.type_store
-        type_store.pop(self.__class__, None)
-        return self

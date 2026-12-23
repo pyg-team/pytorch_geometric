@@ -15,6 +15,7 @@ from peft.
 import argparse
 import os
 import os.path as osp
+import re
 import time
 
 import psutil
@@ -39,6 +40,77 @@ def get_n_params(model):
     return pp
 
 
+def is_html_page(path: str) -> bool:
+    # What `download_url` leaves behind when Google Drive serves its quota
+    # page instead of the file.
+    try:
+        with open(path, 'rb') as f:
+            head = f.read(1024)
+    except OSError:
+        return False
+    head = head.lstrip().removeprefix(b'\xef\xbb\xbf').lstrip().lower()
+    return re.match(br'<(?:!doctype\s+html|html)(?:\s|>)', head) is not None
+
+
+def load_ext_predictions(root: str, device: torch.device) -> torch.Tensor:
+    # Kept outside the OGB dataset folder, which `ogb` deletes and
+    # re-creates when its release file is missing or outdated.
+    ext_pred_path = osp.join(root, 'ext_preds', 'giant_sagn_scr.pt')
+    legacy_path = osp.join(root, 'ogbn_products', 'ext_preds',
+                           'giant_sagn_scr.pt')
+    if is_html_page(legacy_path):
+        # A quota page left behind by earlier versions of this example.
+        # Drop it and the emptied folders so that `ogb` does not find a
+        # dataset folder without its release file and prompt to update it.
+        try:
+            os.remove(legacy_path)
+            os.rmdir(osp.dirname(legacy_path))
+            os.rmdir(osp.dirname(osp.dirname(legacy_path)))
+        except OSError:
+            pass
+    elif osp.isfile(legacy_path) and not osp.exists(ext_pred_path):
+        # Written there by earlier versions of this example. Read it in
+        # place: the user may share or symlink it.
+        ext_pred_path = legacy_path
+    try:
+        if is_html_page(ext_pred_path):
+            # A quota page left behind by an earlier run; `download_url`
+            # would otherwise keep it as the file and skip the download.
+            os.remove(ext_pred_path)
+        download_google_url(id='15sO2m7BeW7C1Upmdw3Cx1JS__6nxTAzY',
+                            folder=osp.dirname(ext_pred_path),
+                            filename=osp.basename(ext_pred_path), log=True)
+        ext_pred = torch.load(ext_pred_path, map_location=device)
+    except Exception as e:
+        hint = 'retry later'
+        if is_html_page(ext_pred_path):
+            # Google Drive serves an HTML quota page instead of the file
+            # once its daily download quota is exhausted, and `torch.load`
+            # then fails on it. Remove the page so the next run downloads
+            # again.
+            try:
+                os.remove(ext_pred_path)
+            except FileNotFoundError:
+                pass  # Another run already removed it.
+            except OSError:
+                hint = 'delete the file and retry later'
+        elif osp.lexists(ext_pred_path) or isinstance(e, PermissionError):
+            # Anything else on disk is left alone: a valid checkpoint that
+            # failed to load for an unrelated reason (CUDA OOM, a bad
+            # `--gpu` index), a file the user placed there, or a download
+            # another run is still writing. A `PermissionError` with
+            # nothing on disk is a local problem (e.g. a read-only
+            # `root`), raised before any request is made.
+            raise
+        raise RuntimeError(
+            f"Could not download or load the external predictions "
+            f"'{ext_pred_path}' for 'ogbn-products' "
+            f"({type(e).__name__}). Google Drive may have hit its daily "
+            f"quota for this file; {hint}, place the file at that path "
+            f"manually, or run with '--train_without_ext_pred'.") from e
+    return ext_pred
+
+
 def main(args):
     gpu = args.gpu
     dataset_name = args.dataset
@@ -59,6 +131,7 @@ def main(args):
     lm_use_lora = args.lm_use_lora
     token_on_disk = args.token_on_disk
     num_em_iters = args.num_em_iters
+    num_workers = args.num_workers
     start_time = time.time()
     train_with_ext_pred = not args.train_without_ext_pred and \
         dataset_name == 'products'
@@ -71,11 +144,7 @@ def main(args):
     torch.cuda.empty_cache()
 
     if train_with_ext_pred:
-        ext_pred_path = download_google_url(
-            id='15sO2m7BeW7C1Upmdw3Cx1JS__6nxTAzY',
-            folder='data/ogb/ogbn_products/ext_preds',
-            filename='giant_sagn_scr.pt', log=True)
-        ext_pred = torch.load(ext_pred_path, map_location=device)
+        ext_pred = load_ext_predictions(root, device)
         ext_pseudo_labels = ext_pred.argmax(dim=-1)
         pretrain_augmented = True
 
@@ -153,8 +222,8 @@ def main(args):
         num_neighbors=[15, 10, 5],
         batch_size=gnn_batch_size,
         shuffle=True,
-        num_workers=12,
-        persistent_workers=True,
+        num_workers=num_workers,
+        persistent_workers=num_workers > 0,
     )
 
     # graph data loader w/ pseudo labels in M-step
@@ -164,8 +233,8 @@ def main(args):
         num_neighbors=[15, 10, 5],
         batch_size=gnn_batch_size,
         shuffle=True,
-        num_workers=12,
-        persistent_workers=True,
+        num_workers=num_workers,
+        persistent_workers=num_workers > 0,
     )
 
     # for gnn inference
@@ -174,8 +243,8 @@ def main(args):
         input_nodes=None,
         num_neighbors=[-1],
         batch_size=gnn_batch_size * 4,
-        num_workers=12,
-        persistent_workers=True,
+        num_workers=num_workers,
+        persistent_workers=num_workers > 0,
     )
     # =========================== internal function ===========================
 
@@ -405,6 +474,11 @@ if __name__ == '__main__':
                         help='number of runs')
     parser.add_argument('--num_em_iters', type=int, default=1,
                         help='number of iterations')
+    parser.add_argument(
+        '--num_workers', type=int, default=12,
+        help='Number of DataLoader workers for each of the '
+        'three GNN NeighborLoaders (36 processes in total '
+        'with the default; lower it on shared machines)')
     parser.add_argument("--dataset", type=str, default='products',
                         help='arxiv or products')
     parser.add_argument(
@@ -457,5 +531,7 @@ if __name__ == '__main__':
         help='train glem without using additional pseudo labels '
         'for augmenting data only available for ogbn-products')
     args = parser.parse_args()
+    if args.num_workers < 0:
+        parser.error('--num_workers must be non-negative')
     print(args)
     main(args)
