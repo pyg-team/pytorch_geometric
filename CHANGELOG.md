@@ -33,6 +33,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Fixed `config_store` on Python 3.14, where `typing.Union`/`typing.Optional` annotations could no longer be remapped in-place via the now read-only `__args__` attribute
 
+- Fixed `KeyError: 'default'` in `graphgym.utils.match_baseline_cfg` when `gnn.head` is not specified ([#10995](https://github.com/pyg-team/pytorch_geometric/pull/10995))
+
 ### Security
 
 ## [2.8.0] - 2026-06-05

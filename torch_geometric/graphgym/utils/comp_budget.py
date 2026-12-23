@@ -1,6 +1,6 @@
 import math
 
-from torch_geometric.graphgym.config import cfg, set_cfg
+from torch_geometric.graphgym.config import assert_cfg, cfg, set_cfg
 from torch_geometric.graphgym.model_builder import create_model
 
 
@@ -61,6 +61,7 @@ def dict_to_stats(cfg_dict):
     set_cfg(cfg)
     cfg_new = CN(cfg_dict)
     cfg.merge_from_other_cfg(cfg_new)
+    assert_cfg(cfg)
     stats = get_stats()
     set_cfg(cfg)
     return stats
@@ -80,11 +81,12 @@ def match_baseline_cfg(cfg_dict, cfg_dict_baseline, verbose=True):
     set_cfg(cfg)
     cfg_new = CN(cfg_dict)
     cfg.merge_from_other_cfg(cfg_new)
+    assert_cfg(cfg)
     stats = match_computation(stats_baseline, key=['gnn', 'dim_inner'])
     if 'gnn' in cfg_dict:
         cfg_dict['gnn']['dim_inner'] = cfg.gnn.dim_inner
     else:
-        cfg_dict['gnn'] = {'dim_inner', cfg.gnn.dim_inner}
+        cfg_dict['gnn'] = {'dim_inner': cfg.gnn.dim_inner}
     set_cfg(cfg)
     if verbose:
         print(f"Computational budget has matched - Baseline params: "
