@@ -137,9 +137,12 @@ class OnDiskDataset(Dataset):
         self.db.multi_insert(range(start, end), data_list, batch_size)
         self._numel += (end - start)
 
+    def _deserialize(self, idx: int, row: Any) -> BaseData:
+        return self.deserialize(row)
+
     def get(self, idx: int) -> BaseData:
         r"""Gets the data object at index :obj:`idx`."""
-        return self.deserialize(self.db.get(idx))
+        return self._deserialize(idx, self.db.get(idx))
 
     def multi_get(
         self,
@@ -152,7 +155,10 @@ class OnDiskDataset(Dataset):
         else:
             data_list = self.db.multi_get(indices, batch_size)
 
-        data_list = [self.deserialize(data) for data in data_list]
+        data_list = [
+            self._deserialize(idx, row)
+            for idx, row in zip(indices, data_list)
+        ]
         if self.transform is not None:
             data_list = [self.transform(data) for data in data_list]
         return data_list

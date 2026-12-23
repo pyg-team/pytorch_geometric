@@ -4,6 +4,7 @@ import weakref
 from collections import defaultdict, namedtuple
 from collections.abc import Mapping, MutableMapping, Sequence
 from enum import Enum
+from types import MappingProxyType
 from typing import (
     Any,
     Callable,
@@ -118,10 +119,10 @@ class BaseStorage(MutableMapping):
         return self._mapping[key]
 
     def __setitem__(self, key: str, value: Any) -> None:
-        self._pop_cache(key)
-        if value is None and key in self._mapping:
-            del self._mapping[key]
-        elif value is not None:
+        if value is None:
+            del self[key]
+        else:
+            self._pop_cache(key)
             self._mapping[key] = value
 
     def __delitem__(self, key: str) -> None:
@@ -758,6 +759,77 @@ class EdgeStorage(BaseStorage):
 
 class GlobalStorage(NodeStorage, EdgeStorage):
     r"""A storage for both node-level and edge-level information."""
+    # Hints survive shallow copies, so replace them on write. Use primitive
+    # values for weights-only loading. A tuple is only needed if the role of
+    # a field differs across graphs in a batch.
+    _attr_hints: Mapping[str, Union[str, Tuple[Optional[str],
+                                               ...]]] = (MappingProxyType({}))
+
+    def _get_attr_hint(self, key: str) -> Optional[AttrType]:
+        role = self._attr_hints.get(key)
+        if isinstance(role, tuple):  # No single role for the entire batch.
+            return AttrType.OTHER
+        return AttrType(role) if role is not None else None
+
+    def _set_conversion_hints(
+        self, graph_attrs: Iterable[str] = (), edge_attrs: Iterable[str] = ()
+    ) -> None:
+        hints = {k: AttrType.OTHER.value for k in graph_attrs if k in self}
+        # A source graph may explicitly use the conventional target name
+        # for an edge attribute. Other edge keys retain normal inference.
+        if 'y' in edge_attrs and 'y' in self and 'y' not in hints:
+            hints['y'] = AttrType.EDGE.value
+        if hints:
+            self._attr_hints = hints
+
+    def _set_default_attr_hint(self, key: str, hint: AttrType) -> None:
+        if key in self and key not in self._attr_hints:
+            self._pop_cache(key)
+            self._attr_hints = {**self._attr_hints, key: hint.value}
+
+    def _collate_attr_hints(self, stores: List['GlobalStorage']) -> None:
+        keys = {k for store in stores for k in store._attr_hints}
+        if not keys:
+            return
+
+        hints = {}
+        for key in keys.intersection(self):
+            roles = tuple(store._attr_hints.get(key) for store in stores)
+            hints[key] = roles[0] if len(set(roles)) == 1 else roles
+        self._attr_hints = hints
+
+    def _separate_attr_hints(self, roles: Mapping, idx: int) -> None:
+        if not roles:
+            return
+
+        hints = {}
+        for key, role in roles.items():
+            if isinstance(role, tuple):
+                role = role[idx]
+            if role is not None and key in self:
+                hints[key] = role
+        self._attr_hints = hints
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        # A replacement may change a graph target into a node feature.
+        # Keep the role on shape-preserving operations such as clone/to.
+        if self._attr_hints and self._get_attr_hint(key) == AttrType.OTHER:
+            old_shape = getattr(self.get(key), 'shape', None)
+            if getattr(value, 'shape', None) != old_shape:
+                self._remove_attr_hint(key)
+        super().__setitem__(key, value)
+
+    def __delitem__(self, key: str) -> None:
+        super().__delitem__(key)
+        self._remove_attr_hint(key)
+
+    def _remove_attr_hint(self, key: str) -> None:
+        if key in self._attr_hints:
+            self._attr_hints = {
+                k: v
+                for k, v in self._attr_hints.items() if k != key
+            }
+
     @property
     def _key(self) -> Any:
         return None
@@ -791,6 +863,11 @@ class GlobalStorage(NodeStorage, EdgeStorage):
         if key in self._cached_attr[AttrType.OTHER]:
             return False
 
+        hint = self._get_attr_hint(key)
+        if hint == AttrType.OTHER:
+            self._cached_attr[AttrType.OTHER].add(key)
+            return False
+
         value = self[key]
 
         if (isinstance(value, (list, tuple, TensorFrame))
@@ -813,7 +890,7 @@ class GlobalStorage(NodeStorage, EdgeStorage):
         num_nodes, num_edges = self.num_nodes, self.num_edges
 
         if value.shape[cat_dim] != num_nodes:
-            if value.shape[cat_dim] == num_edges:
+            if value.shape[cat_dim] == num_edges and hint != AttrType.NODE:
                 self._cached_attr[AttrType.EDGE].add(key)
             else:
                 self._cached_attr[AttrType.OTHER].add(key)
@@ -823,7 +900,7 @@ class GlobalStorage(NodeStorage, EdgeStorage):
             self._cached_attr[AttrType.NODE].add(key)
             return True
 
-        if 'edge' not in key:
+        if 'edge' not in key and hint != AttrType.EDGE:
             self._cached_attr[AttrType.NODE].add(key)
             return True
         else:
@@ -839,6 +916,10 @@ class GlobalStorage(NodeStorage, EdgeStorage):
         if key in self._cached_attr[AttrType.NODE]:
             return False
         if key in self._cached_attr[AttrType.OTHER]:
+            return False
+
+        hint = self._get_attr_hint(key)
+        if hint is not None and hint != AttrType.EDGE:
             return False
 
         value = self[key]
@@ -873,7 +954,7 @@ class GlobalStorage(NodeStorage, EdgeStorage):
             self._cached_attr[AttrType.EDGE].add(key)
             return True
 
-        if 'edge' in key:
+        if 'edge' in key or hint == AttrType.EDGE:
             self._cached_attr[AttrType.EDGE].add(key)
             return True
         else:

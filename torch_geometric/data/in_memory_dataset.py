@@ -231,6 +231,13 @@ class InMemoryDataset(Dataset):
 
         # Create the on-disk dataset ==========================================
 
+        # Keep roles alongside the source schema, including the original
+        # indices for subsets. This also works with existing databases.
+        roles = {}
+        if isinstance(self._data, Data):
+            roles = self._data._store._attr_hints
+        indices = self.indices()
+
         class OnDiskDataset(torch_geometric.data.OnDiskDataset):
             def __init__(
                 self,
@@ -245,10 +252,7 @@ class InMemoryDataset(Dataset):
                 )
 
             def process(self):
-                _iter = [
-                    in_memory_dataset.get(i)
-                    for i in in_memory_dataset.indices()
-                ]
+                _iter = [in_memory_dataset.get(i) for i in indices]
                 if log:  # pragma: no cover
                     _iter = tqdm(_iter, desc='Converting to OnDiskDataset')
 
@@ -264,6 +268,12 @@ class InMemoryDataset(Dataset):
 
             def deserialize(self, data: Dict[str, Any]) -> Data:
                 return Data.from_dict(data)
+
+            def _deserialize(self, idx: int, row: Dict[str, Any]) -> Data:
+                data = self.deserialize(row)
+                if roles and idx < len(indices):
+                    data._store._separate_attr_hints(roles, indices[idx])
+                return data
 
             def __repr__(self) -> str:
                 arg_repr = str(len(self)) if len(self) > 1 else ''

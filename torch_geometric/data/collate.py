@@ -18,7 +18,11 @@ from torch import Tensor
 import torch_geometric.typing
 from torch_geometric import EdgeIndex, Index
 from torch_geometric.data.data import BaseData
-from torch_geometric.data.storage import BaseStorage, NodeStorage
+from torch_geometric.data.storage import (
+    BaseStorage,
+    GlobalStorage,
+    NodeStorage,
+)
 from torch_geometric.edge_index import SortOrder
 from torch_geometric.typing import (
     SparseTensor,
@@ -135,6 +139,9 @@ def collate(
                 batch, ptr = _batch_and_ptr(slices, device)
                 out_store[f'{attr}_batch'] = batch
                 out_store[f'{attr}_ptr'] = ptr
+
+        if isinstance(out_store, GlobalStorage):
+            out_store._collate_attr_hints(stores)
 
         # In case of node-level storages, we add a top-level batch vector it:
         if (add_batch and isinstance(stores[0], NodeStorage)

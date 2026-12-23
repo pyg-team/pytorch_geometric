@@ -264,11 +264,13 @@ def from_networkx(
             key = f'edge_{key}' if key in node_attrs else key
             data_dict[str(key)].append(value)
 
+    graph_attrs = []
     for key, value in G.graph.items():
         if key == 'node_default' or key == 'edge_default':
             continue  # Do not load default attributes.
         key = f'graph_{key}' if key in node_attrs else key
         data_dict[str(key)] = value
+        graph_attrs.append(str(key))
 
     for key, value in data_dict.items():
         if isinstance(value, (tuple, list)) and isinstance(value[0], Tensor):
@@ -302,6 +304,9 @@ def from_networkx(
 
     if data.x is None and data.pos is None:
         data.num_nodes = G.number_of_nodes()
+
+    data._store._set_conversion_hints(graph_attrs,
+                                      set(edge_attrs) - set(node_attrs))
 
     return data
 
@@ -628,6 +633,7 @@ def from_dgl(
             data[attr] = value
         for attr, value in g.edata.items():
             data[attr] = value
+        data._store._set_conversion_hints(edge_attrs=g.edata.keys())
 
         return data
 

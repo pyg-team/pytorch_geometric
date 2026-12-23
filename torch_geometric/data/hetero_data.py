@@ -1052,6 +1052,10 @@ class HeteroData(BaseData, FeatureStore, GraphStore):
             value = torch.cat(values, dim) if len(values) > 1 else values[0]
             data[key] = value
 
+        graph_attrs = set(self._global_store).difference(
+            node_attrs, edge_attrs)
+        data._store._set_conversion_hints(graph_attrs, edge_attrs)
+
         if 'edge_label_index' in self:
             edge_label_index_dict = self.edge_label_index_dict
             for edge_type, edge_label_index in edge_label_index_dict.items():
