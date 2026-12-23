@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Added a `--num_workers` option to `examples/llm/glem.py` ([#10805](https://github.com/pyg-team/pytorch_geometric/pull/10805))
 - Improved error handling in `txt2kg` multi-process execution. ([#10771](https://github.com/pyg-team/pytorch_geometric/pull/10771))
 - Clarified in the `radius` and `radius_graph` docstrings that the CPU implementation uses a `k`-d tree while the GPU implementation performs a brute-force `O(N * M)` search ([#10757](https://github.com/pyg-team/pytorch_geometric/pull/10757))
 
@@ -18,7 +19,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
+- Dropped support for `torch.jit.script` in line with its removal in PyTorch 2.16
+- Dropped support for Python 3.10
+
 ### Fixed
+
+- Fixed `examples/llm/glem.py` to recover from the Google Drive quota page served instead of `giant_sagn_scr.pt`, to keep that file in `data/ogb/ext_preds/` outside the folder `ogb` deletes (an existing copy is read in place), and to raise a descriptive `RuntimeError` when the download still fails ([#10806](https://github.com/pyg-team/pytorch_geometric/pull/10806))
+
+- Fixed `HashTensor` string keys with `xxhash>=4.0` ([#10779](https://github.com/pyg-team/pytorch_geometric/pull/10779))
+
+- Fixed bounded Nemotron triple extraction producing reasoning-only output and rejected empty cloud responses
+
+- Fixed the heterogeneous CSV example with pandas Arrow-backed strings by passing text as a Python list
 
 - Fixed `config_store` on Python 3.14, where `typing.Union`/`typing.Optional` annotations could no longer be remapped in-place via the now read-only `__args__` attribute
 
