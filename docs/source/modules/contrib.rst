@@ -88,3 +88,21 @@ Explainer
 
 .. automodule:: torch_geometric.contrib.explain
     :members:
+
+Utilities
+---------
+
+.. currentmodule:: torch_geometric.contrib.utils
+
+.. autosummary::
+    :nosignatures:
+
+    from_cnf
+    from_dimacs
+    parse_dimacs
+    literal_index
+
+.. autofunction:: from_cnf
+.. autofunction:: from_dimacs
+.. autofunction:: parse_dimacs
+.. autofunction:: literal_index
