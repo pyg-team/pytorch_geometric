@@ -57,7 +57,7 @@ def get_numa_nodes_cores() -> Dict[str, Any]:
                                           for k, v in thread_siblings.items()])
 
     except (OSError, ValueError, IndexError):
-        Warning('Failed to read NUMA info')
+        warnings.warn('Failed to read NUMA info', stacklevel=2)
         return {}
 
     return nodes
