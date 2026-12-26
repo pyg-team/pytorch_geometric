@@ -206,8 +206,7 @@ class RGCNConv(MessagePassing):
 
         if self.num_blocks is not None:  # Block-diagonal-decomposition =====
 
-            if not torch.is_floating_point(
-                    x_r) and self.num_blocks is not None:
+            if not torch.is_floating_point(x_l):
                 raise ValueError('Block-diagonal decomposition not supported '
                                  'for non-continuous input features.')
 
@@ -256,7 +255,7 @@ class RGCNConv(MessagePassing):
                 for i in range(self.num_relations):
                     tmp = masked_edge_index(edge_index, edge_type == i)
 
-                    if not torch.is_floating_point(x_r):
+                    if not torch.is_floating_point(x_l):
                         out = out + self.propagate(
                             tmp,
                             x=weight[i, x_l],
@@ -336,6 +335,7 @@ class FastRGCNConv(RGCNConv):
 
         return out
 
+    # Keep edge_index_j for propagation templates in saved modules.
     def message(self, x_j: Tensor, edge_type: Tensor,
                 edge_index_j: Tensor) -> Tensor:
         weight = self.weight
@@ -354,7 +354,7 @@ class FastRGCNConv(RGCNConv):
 
         else:  # No regularization/Basis-decomposition ========================
             if not torch.is_floating_point(x_j):
-                weight_index = edge_type * weight.size(1) + edge_index_j
+                weight_index = edge_type * weight.size(1) + x_j
                 return weight.view(-1, self.out_channels)[weight_index]
 
             return torch.bmm(x_j.unsqueeze(-2), weight[edge_type]).squeeze(-2)
