@@ -172,3 +172,9 @@ def test_save_load(tmp_path):
 
     indexer.save(str(tmp_path))
     assert indexer == LargeGraphIndexer.from_disk(str(tmp_path))
+
+
+def test_add_node_feature_wrong_size():
+    indexer = LargeGraphIndexer.from_triplets([('a', 'to', 'b')])
+    with pytest.raises(AttributeError, match="for 2 unique .* got 3 enc"):
+        indexer.add_node_feature('x', torch.randn(3, 4))

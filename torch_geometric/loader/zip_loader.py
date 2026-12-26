@@ -46,11 +46,11 @@ class ZipLoader(torch.utils.data.DataLoader):
 
         for loader in loaders:
             if not callable(getattr(loader, 'collate_fn', None)):
-                raise ValueError("'{loader.__class__.__name__}' does not have "
-                                 "a 'collate_fn' method")
+                raise ValueError(f"'{loader.__class__.__name__}' does not "
+                                 f"have a 'collate_fn' method")
             if not callable(getattr(loader, 'filter_fn', None)):
-                raise ValueError("'{loader.__class__.__name__}' does not have "
-                                 "a 'filter_fn' method")
+                raise ValueError(f"'{loader.__class__.__name__}' does not "
+                                 f"have a 'filter_fn' method")
             loader.filter_per_worker = filter_per_worker
 
         iterator = range(min([len(loader.dataset) for loader in loaders]))

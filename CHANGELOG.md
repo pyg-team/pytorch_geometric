@@ -31,6 +31,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Fixed the heterogeneous CSV example with pandas Arrow-backed strings by passing text as a Python list
 
+- Fixed error messages and warnings that showed a placeholder instead of its value in `ZipLoader`, `GravNetConv` and `LargeGraphIndexer`
+
 - Fixed `config_store` on Python 3.14, where `typing.Union`/`typing.Optional` annotations could no longer be remapped in-place via the now read-only `__args__` attribute
 
 ### Security
