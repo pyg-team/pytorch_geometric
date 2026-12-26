@@ -99,3 +99,33 @@ def test_rgcn_conv_basic(cls, conf, device):
         if torch_geometric.typing.WITH_TORCH_SPARSE:
             assert torch.allclose(conv((None, idx2), adj.t()), out2, atol=1e-3)
             assert torch.allclose(conv((idx1, idx2), adj.t()), out2, atol=1e-3)
+
+
+@pytest.mark.parametrize('cls', classes)
+@pytest.mark.parametrize('conf', confs)
+@pytest.mark.parametrize('aggr', ['sum', 'mean'])
+@pytest.mark.parametrize('source_ids', [True, False])
+def test_rgcn_conv_bipartite_node_ids(cls, conf, aggr, source_ids):
+    num_bases, num_blocks = conf
+    conv = cls((6, 4), 4, 2, num_bases, num_blocks, aggr=aggr)
+    edge_index = torch.tensor([[0, 1, 2, 0], [0, 0, 1, 1]])
+    edge_type = torch.tensor([0, 0, 1, 0])
+
+    # Node IDs in a sampled subgraph need not match local edge indices.
+    src = torch.tensor([4, 1, 3])
+    dst = torch.tensor([2, 0])
+    x_src, x_dst = torch.eye(6)[src], torch.eye(4)[dst]
+    x = (src, x_dst) if source_ids else (x_src, dst)
+
+    if num_blocks is not None and source_ids:
+        with pytest.raises(ValueError, match='Block-diagonal decomposition'):
+            conv(x, edge_index, edge_type)
+        return
+
+    out = conv(x, edge_index, edge_type)
+    expected = conv((x_src, x_dst), edge_index, edge_type)
+    torch.testing.assert_close(out, expected)
+
+    grad, = torch.autograd.grad(out.sum(), conv.weight)
+    expected_grad, = torch.autograd.grad(expected.sum(), conv.weight)
+    torch.testing.assert_close(grad, expected_grad)
