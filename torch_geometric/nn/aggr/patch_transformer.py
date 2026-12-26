@@ -107,11 +107,13 @@ class PatchTransformerAggregation(Aggregation):
             else:
                 count = scatter(torch.ones_like(index), index, dim=0,
                                 dim_size=dim_size, reduce='sum')
-            max_num_elements = int(count.max()) + 1
+            max_num_elements = int(count.max())
+            if self.patch_size == 1:  # Keep the extra patch of padding.
+                max_num_elements += 1
 
-        # Set `max_num_elements` to a multiple of `patch_size`:
-        max_num_elements = (math.floor(max_num_elements / self.patch_size) *
-                            self.patch_size)
+        # Round `max_num_elements` up to a multiple of `patch_size`:
+        num_patches = max(math.ceil(max_num_elements / self.patch_size), 1)
+        max_num_elements = num_patches * self.patch_size
 
         x = self.lin(x)
 
