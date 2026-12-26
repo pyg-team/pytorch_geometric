@@ -1,5 +1,7 @@
 # PyG in C++
 
+> These instructions apply to PyG 2.8 and earlier. The [PyG 2.8 example files](https://github.com/pyg-team/pytorch_geometric/tree/2.8.0/examples/cpp) are available in the release tag.
+
 This is a minimal example of getting PyG to work in C++ with CMake.
 
 In order to successfully compile this example, make sure you have both the C++ APIs of [`TorchScatter`](https://github.com/rusty1s/pytorch_scatter#c-api) and [`TorchSparse`](https://github.com/rusty1s/pytorch_sparse/#c-api) installed.
