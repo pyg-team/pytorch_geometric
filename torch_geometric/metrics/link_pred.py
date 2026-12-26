@@ -84,6 +84,9 @@ class LinkPredMetricData:
                 pred_rel_mat.new_zeros(1),
             )
         pred_rel_mat = pred_rel_mat.view(self.pred_index_mat.size())
+        # KNNIndex pads short rows with -1, which can match the last item
+        # of the preceding row after adding the row offset.
+        pred_rel_mat.masked_fill_(self.pred_index_mat < 0, 0)
 
         self._pred_rel_mat = pred_rel_mat
         return pred_rel_mat

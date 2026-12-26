@@ -105,6 +105,19 @@ def test_recall():
     metric.reset()
 
 
+@pytest.mark.parametrize('weighted', [False, True])
+def test_recall_with_padded_predictions(weighted):
+    # KNNIndex pads the second row with -1 after excluding seen items.
+    # It must not match item 2 of the first row when flattening the indices.
+    pred_index_mat = torch.tensor([[2, 1], [0, -1]])
+    edge_label_index = torch.tensor([[0, 1], [2, 0]])
+    edge_label_weight = torch.tensor([3., 1.]) if weighted else None
+
+    metric = LinkPredRecall(k=2, weighted=weighted)
+    metric.update(pred_index_mat, edge_label_index, edge_label_weight)
+    assert metric.compute() == 1.0
+
+
 def test_f1():
     pred_index_mat = torch.tensor([[1, 0], [1, 2], [0, 2]])
     edge_label_index = torch.tensor([[0, 0, 0, 2, 2], [0, 1, 2, 2, 1]])
