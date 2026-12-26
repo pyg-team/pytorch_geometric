@@ -1229,7 +1229,9 @@ class EdgeIndex(Tensor):
         suffixes.append(f'nnz={self._data.size(1)}')
         if (self.device.type != torch._C._get_default_device()
                 or (self.device.type == 'cuda'
-                    and torch.cuda.current_device() != self.device.index)
+                    and torch.cuda.current_device() != self.device.index) or
+            (self.device.type == 'tpu' and hasattr(torch, 'accelerator')
+             and torch.accelerator.current_device_index() != self.device.index)
                 or (self.device.type == 'mps')):
             suffixes.append(f"device='{self.device}'")
         if self.dtype != torch.int64:
@@ -1839,7 +1841,7 @@ class _TorchSPMM(torch.autograd.Function):
             assert input.is_sorted_by_col
             adj = input.to_sparse_csc(value).t()
 
-        if torch_geometric.typing.WITH_PT20 and not other.is_cuda:
+        if torch_geometric.typing.WITH_PT20 and other.device.type == 'cpu':
             return torch.sparse.mm(adj, other, reduce)
         else:  # pragma: no cover
             assert reduce == 'sum'
@@ -1948,11 +1950,13 @@ def _spmm(
         return _torch_sparse_spmm(input, other, value, reduce, transpose)
 
     if value is not None and value.requires_grad:
-        if torch_geometric.typing.WITH_TORCH_SPARSE and not is_compiling():
+        if (torch_geometric.typing.WITH_TORCH_SPARSE and not is_compiling()
+                and other.device.type in ('cpu', 'cuda')):
             return _torch_sparse_spmm(input, other, value, reduce, transpose)
         return _scatter_spmm(input, other, value, reduce, transpose)
 
-    if torch_geometric.typing.WITH_PT20:
+    if (torch_geometric.typing.WITH_PT20
+            and other.device.type in ('cpu', 'cuda')):
         if reduce == 'sum' or reduce == 'add':
             return _TorchSPMM.apply(input, other, value, 'sum', transpose)
 
@@ -1964,7 +1968,8 @@ def _spmm(
         if not other.is_cuda and not other.requires_grad:
             return _TorchSPMM.apply(input, other, value, reduce, transpose)
 
-    if torch_geometric.typing.WITH_TORCH_SPARSE and not is_compiling():
+    if (torch_geometric.typing.WITH_TORCH_SPARSE and not is_compiling()
+            and other.device.type in ('cpu', 'cuda')):
         return _torch_sparse_spmm(input, other, value, reduce, transpose)
 
     return _scatter_spmm(input, other, value, reduce, transpose)
