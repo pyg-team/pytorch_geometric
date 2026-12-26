@@ -1,12 +1,18 @@
 from math import sqrt
 
+import pytest
 import torch
 
 from torch_geometric.data import Data
 from torch_geometric.transforms import NormalizeRotation
 
 
-def test_normalize_rotation():
+@pytest.mark.parametrize('max_points,sort', [
+    (-1, False),
+    (3, False),
+    (-1, True),
+])
+def test_normalize_rotation(max_points, sort):
     assert str(NormalizeRotation()) == 'NormalizeRotation()'
 
     pos = torch.tensor([
@@ -23,9 +29,7 @@ def test_normalize_rotation():
         [-1.0, 1.0],
         [-1.0, 1.0],
     ])
-    data = Data(pos=pos)
-    data.normal = normal
-    data = NormalizeRotation()(data)
+    data = NormalizeRotation(max_points, sort)(Data(pos=pos, normal=normal))
     assert len(data) == 2
 
     expected_pos = torch.tensor([
@@ -35,23 +39,21 @@ def test_normalize_rotation():
         [sqrt(2), 0.0],
         [2 * sqrt(2), 0.0],
     ])
-    expected_normal = [[0, 1], [0, 1], [0, 1], [0, 1], [0, 1]]
+    expected_normal = torch.tensor([[0., 1.]]).expand_as(normal)
 
-    assert torch.allclose(data.pos, expected_pos, atol=1e-04)
-    assert data.normal.tolist() == expected_normal
+    # Eigenvector signs are arbitrary, as is the axis order unless sorted.
+    if not sort:
+        order = data.pos.var(dim=0).argsort(descending=True)
+        data.pos = data.pos[:, order]
+        data.normal = data.normal[:, order]
 
-    data = Data(pos=pos)
-    data.normal = normal
-    data = NormalizeRotation(max_points=3)(data)
-    assert len(data) == 2
+    actual_pos = data.pos if data.pos[-1, 0] > 0 else -data.pos
+    torch.testing.assert_close(actual_pos, expected_pos)
+    torch.testing.assert_close(data.normal.abs(), expected_normal)
 
-    assert torch.allclose(data.pos, expected_pos, atol=1e-04)
-    assert data.normal.tolist() == expected_normal
 
-    data = Data(pos=pos)
-    data.normal = normal
-    data = NormalizeRotation(sort=True)(data)
-    assert len(data) == 2
-
-    assert torch.allclose(data.pos, expected_pos, atol=1e-04)
-    assert data.normal.tolist() == expected_normal
+def test_normalize_rotation_repeated_eigenvalues():
+    # An equilateral triangle has two equal principal variances.
+    pos = torch.tensor([[1., -1., 0.], [0., 1., -1.], [-1., 0., 1.]])
+    out = NormalizeRotation()(Data(pos=pos))
+    torch.testing.assert_close(torch.pdist(out.pos), torch.pdist(pos))

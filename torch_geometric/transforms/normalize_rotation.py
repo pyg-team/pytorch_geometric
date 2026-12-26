@@ -18,7 +18,7 @@ class NormalizeRotation(BaseTransform):
             only a random number of :obj:`max_points` points are sampled and
             used to compute eigenvectors. (default: :obj:`-1`)
         sort (bool, optional): If set to :obj:`True`, will sort eigenvectors
-            according to their eigenvalues. (default: :obj:`False`)
+            by descending eigenvalue. (default: :obj:`False`)
     """
     def __init__(self, max_points: int = -1, sort: bool = False) -> None:
         self.max_points = max_points
@@ -34,12 +34,10 @@ class NormalizeRotation(BaseTransform):
 
         pos = pos - pos.mean(dim=0, keepdim=True)
         C = torch.matmul(pos.t(), pos)
-        e, v = torch.linalg.eig(C)  # v[:,j] is j-th eigenvector
-        e, v = torch.view_as_real(e), v.real
-
+        # Keep the axes orthogonal even when eigenvalues coincide.
+        _, v = torch.linalg.eigh(C)
         if self.sort:
-            indices = e[:, 0].argsort(descending=True)
-            v = v.t()[indices].t()
+            v = v.flip([1])
 
         data.pos = torch.matmul(data.pos, v)
 
