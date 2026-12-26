@@ -44,3 +44,12 @@ def test_zip_loader(filter_per_worker):
             assert batch2.batch_size == 5
             assert torch.equal(n_id1, torch.arange(0 + i * 10, 5 + i * 10))
             assert torch.equal(n_id2, torch.arange(50 + i * 10, 55 + i * 10))
+
+
+def test_zip_loader_unsupported_loader():
+    loader = torch.utils.data.DataLoader(range(10))
+    with pytest.raises(ValueError, match="'DataLoader' .* 'filter_fn' method"):
+        ZipLoader([loader], filter_per_worker=True)
+
+    with pytest.raises(ValueError, match="'list' .* 'collate_fn' method"):
+        ZipLoader([[0, 1]], filter_per_worker=True)

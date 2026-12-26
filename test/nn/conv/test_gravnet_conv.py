@@ -1,5 +1,7 @@
+import pytest
 import torch
 
+import torch_geometric.typing
 from torch_geometric.nn import GravNetConv
 from torch_geometric.testing import withPackage
 
@@ -25,3 +27,10 @@ def test_gravnet_conv():
 
     out22 = conv((x1, x2), (batch1, batch2))
     assert out22.size() == (4, 32)
+
+
+def test_gravnet_conv_num_workers_deprecated(monkeypatch):
+    monkeypatch.setattr(torch_geometric.typing, 'WITH_KNN', True)
+    with pytest.warns(UserWarning, match="in 'GravNetConv' is deprecated"):
+        GravNetConv(16, 32, space_dimensions=4, propagate_dimensions=8, k=2,
+                    num_workers=1)
