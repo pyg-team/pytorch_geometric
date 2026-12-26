@@ -33,6 +33,7 @@ from torch_geometric.utils import (
     is_sparse,
     is_undirected,
     mask_select,
+    select,
 )
 
 NodeOrEdgeStorage = Union[NodeStorage, EdgeStorage]
@@ -777,7 +778,10 @@ class HeteroData(BaseData, FeatureStore, GraphStore):
                     else:
                         data[node_type].num_nodes = subset.size(0)
                 elif self[node_type].is_node_attr(key):
-                    data[node_type][key] = value[subset]
+                    if isinstance(value, (list, tuple)):
+                        data[node_type][key] = select(value, subset, dim=0)
+                    else:
+                        data[node_type][key] = value[subset]
                 else:
                     data[node_type][key] = value
 
