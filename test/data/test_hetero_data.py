@@ -333,6 +333,28 @@ def test_hetero_data_subgraph():
     assert out['paper', 'paper'].edge_attr.size() == (4, 8)
 
 
+@pytest.mark.parametrize('subset,expected', [
+    (torch.tensor([2, 0]), ['c', 'a']),
+    (torch.tensor([1]), ['b']),
+    (torch.tensor([True, False, True]), ['a', 'c']),
+    (torch.tensor([False, False, False]), []),
+])
+def test_hetero_data_subgraph_node_sequences(subset, expected):
+    data = HeteroData()
+    data['paper'].x = torch.arange(3)
+    data['paper'].title = ['a', 'b', 'c']
+    data['paper'].labels = ('a', 'b', 'c')
+    data['paper'].metadata = ['shared']
+
+    out = data.subgraph({'paper': subset})
+
+    assert out['paper'].title == expected
+    assert out['paper'].labels == expected
+    assert out['paper'].metadata == ['shared']
+    assert out['paper'].x.tolist() == data['paper'].x[subset].tolist()
+    assert data['paper'].title == ['a', 'b', 'c']
+
+
 def test_hetero_data_empty_subgraph():
     data = HeteroData()
     data.num_node_types = 3
