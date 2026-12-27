@@ -1,3 +1,4 @@
+import pytest
 import torch
 
 from torch_geometric.utils import (
@@ -155,6 +156,27 @@ def test_bipartite_batched_negative_sampling():
 
     assert (adj & neg_adj).sum() == 0
     assert (adj | neg_adj).sum() == edge_index.size(1) + neg_edge_index.size(1)
+
+
+@pytest.mark.parametrize('method', ['sparse', 'dense'])
+@pytest.mark.parametrize('bipartite', [False, True])
+def test_batched_negative_sampling_interleaved_edges(method, bipartite):
+    dst_batch = torch.tensor([0, 0, 0, 1, 1, 1])
+    if bipartite:
+        src_batch = torch.tensor([0, 0, 1, 1])
+        batch = (src_batch, dst_batch)
+        edge_index = torch.tensor([[0, 2, 1, 3], [0, 3, 2, 5]])
+    else:
+        batch = src_batch = dst_batch
+        edge_index = torch.tensor([[0, 3, 1, 4], [1, 4, 2, 5]])
+
+    # Each graph has six possible edges, two of which are positive.
+    neg = batched_negative_sampling(edge_index, batch, num_neg_samples=4,
+                                    method=method)
+    assert neg.size(1) == neg.unique(dim=1).size(1) == 8
+    assert torch.equal(src_batch[neg[0]], dst_batch[neg[1]])
+    assert is_negative(edge_index, neg, (len(src_batch), len(dst_batch)),
+                       bipartite)
 
 
 def test_structured_negative_sampling():

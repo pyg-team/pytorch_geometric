@@ -193,7 +193,11 @@ def batched_negative_sampling(
     else:
         src_batch, dst_batch = batch[0], batch[1]
 
-    split = degree(src_batch[edge_index[0]], dtype=torch.long).tolist()
+    # Splitting by edge counts requires the edges of each graph to be grouped.
+    edge_batch = src_batch[edge_index[0]]
+    if (edge_batch[1:] < edge_batch[:-1]).any():
+        edge_index = edge_index[:, edge_batch.argsort()]
+    split = degree(edge_batch, dtype=torch.long).tolist()
     edge_indices = torch.split(edge_index, split, dim=1)
 
     num_src = degree(src_batch, dtype=torch.long)
