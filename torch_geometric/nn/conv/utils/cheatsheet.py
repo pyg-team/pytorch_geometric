@@ -41,7 +41,10 @@ def supports_bipartite_graphs(cls: str) -> bool:
 
 
 def supports_static_graphs(cls: str) -> bool:
+    from torch_geometric.nn.conv.cugraph import CuGraphModule
     cls = importlib.import_module('torch_geometric.nn.conv').__dict__[cls]
+    if issubclass(cls, CuGraphModule):
+        return False
     return 'node_dim=' not in inspect.getsource(cls.__init__)
 
 
