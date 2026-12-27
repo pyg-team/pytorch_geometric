@@ -35,3 +35,25 @@ def test_cartesian():
             [4, 1, 0.5],
         ]),
     )
+
+
+def test_cartesian_zero_length_edges():
+    pos = torch.tensor([[1.0, 2.0], [1.0, 2.0]], requires_grad=True)
+    edge_index = torch.tensor([[0, 1], [1, 0]])
+
+    data = Cartesian(norm=True)(Data(pos=pos, edge_index=edge_index))
+    assert torch.isfinite(data.edge_attr).all()
+    assert torch.allclose(data.edge_attr, torch.tensor([[0.5, 0.5], [0.5,
+                                                                     0.5]]))
+    data.edge_attr.sum().backward()
+    assert pos.grad is not None and torch.isfinite(pos.grad).all()
+
+    pos_int = torch.tensor([[2, 2], [2, 2]])
+    data_custom = Cartesian(norm=True, interval=(-1.0, 3.0))(Data(
+        pos=pos_int,
+        edge_index=edge_index,
+    ))
+    assert torch.allclose(
+        data_custom.edge_attr,
+        torch.tensor([[1.0, 1.0], [1.0, 1.0]]),
+    )

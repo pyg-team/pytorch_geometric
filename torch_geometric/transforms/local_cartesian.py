@@ -41,13 +41,15 @@ class LocalCartesian(BaseTransform):
         cart = pos[row] - pos[col]
         cart = cart.view(-1, 1) if cart.dim() == 1 else cart
 
-        if self.norm:
+        if self.norm and cart.numel() > 0:
             max_value = scatter(cart.abs(), col, 0, pos.size(0), reduce='max')
             max_value = max_value.max(dim=-1, keepdim=True)[0]
 
             length = self.interval[1] - self.interval[0]
             center = (self.interval[0] + self.interval[1]) / 2
-            cart = length * cart / (2 * max_value[col]) + center
+            scale = 2 * max_value[col]
+            safe_scale = torch.where(scale > 0, scale, torch.ones_like(scale))
+            cart = length * cart / safe_scale + center
 
         if pseudo is not None and self.cat:
             pseudo = pseudo.view(-1, 1) if pseudo.dim() == 1 else pseudo
