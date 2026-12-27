@@ -233,3 +233,43 @@ def test_graph_mask_explainer_regression(
     )
 
     check_explanation(edge_mask_type, node_mask_type, explanation)
+
+
+def test_graph_mask_explainer_restores_model_state():
+    model_config = ModelConfig(
+        mode='binary_classification',
+        task_level='node',
+        return_type='raw',
+    )
+    model = GCN(model_config).eval()
+    requires_grad = [
+        parameter.requires_grad for parameter in model.parameters()
+    ]
+
+    with torch.no_grad():
+        before = model(x, edge_index)
+
+    explainer = Explainer(
+        model=model,
+        algorithm=GraphMaskExplainer(2, epochs=1, log=False),
+        explanation_type='model',
+        node_mask_type=MaskType.attributes,
+        edge_mask_type=MaskType.object,
+        model_config=model_config,
+    )
+    explainer(x, edge_index, index=2)
+
+    with torch.no_grad():
+        after = model(x, edge_index)
+
+    assert torch.equal(before, after)
+    assert [
+        parameter.requires_grad for parameter in model.parameters()
+    ] == requires_grad
+    for module in (model.conv1, model.conv2):
+        assert module.explain is None
+        assert not hasattr(module, 'message_scale')
+        assert not hasattr(module, 'message_replacement')
+        assert not hasattr(module, 'latest_messages')
+        assert not hasattr(module, 'latest_source_embeddings')
+        assert not hasattr(module, 'latest_target_embeddings')

@@ -13,6 +13,9 @@ from torch_geometric.explain.config import MaskType, ModelMode, ModelTaskLevel
 from torch_geometric.nn import MessagePassing
 
 
+_MISSING = object()
+
+
 def explain_message(self, out: Tensor, x_i: Tensor, x_j: Tensor) -> Tensor:
     basis_messages = F.layer_norm(out, (out.size(-1), )).relu()
 
@@ -119,23 +122,80 @@ class GraphMaskExplainer(ExplainerAlgorithm):
         index: Optional[Union[int, Tensor]] = None,
         **kwargs,
     ) -> Explanation:
+        model_state = self._capture_model_state(model)
+        try:
+            hard_node_mask = None
 
-        hard_node_mask = None
+            if self.model_config.task_level == ModelTaskLevel.node:
+                hard_node_mask, hard_edge_mask = self._get_hard_masks(
+                    model, index, edge_index, num_nodes=x.size(0))
+            self._train_explainer(
+                model, x, edge_index, target=target, index=index, **kwargs)
+            node_mask = self._post_process_mask(
+                self.node_feat_mask, hard_node_mask, apply_sigmoid=True)
+            edge_mask = self._explain(model, index=index)
+            edge_mask = edge_mask[:edge_index.size(1)]
 
-        if self.model_config.task_level == ModelTaskLevel.node:
-            hard_node_mask, hard_edge_mask = self._get_hard_masks(
-                model, index, edge_index, num_nodes=x.size(0))
-        self._train_explainer(model, x, edge_index, target=target, index=index,
-                              **kwargs)
-        node_mask = self._post_process_mask(self.node_feat_mask,
-                                            hard_node_mask, apply_sigmoid=True)
-        edge_mask = self._explain(model, index=index)
-        edge_mask = edge_mask[:edge_index.size(1)]
-
-        return Explanation(node_mask=node_mask, edge_mask=edge_mask)
+            return Explanation(node_mask=node_mask, edge_mask=edge_mask)
+        finally:
+            self._restore_model_state(model_state)
 
     def supports(self) -> bool:
         return True
+
+    @staticmethod
+    def _capture_model_state(model: torch.nn.Module):
+        parameters = [(parameter, parameter.requires_grad)
+                      for parameter in model.parameters()]
+        modules = []
+        attributes = [
+            'explain_message', 'message_scale', 'message_replacement',
+            'latest_messages', 'latest_source_embeddings',
+            'latest_target_embeddings', 'propagate'
+        ]
+        for module in model.modules():
+            if not isinstance(module, MessagePassing):
+                continue
+
+            state = {
+                name: module.__dict__.get(name, _MISSING)
+                for name in attributes
+            }
+            state['_explain'] = module._explain
+            state['_user_args'] = module._user_args
+            state['_signature_dict'] = module.inspector._signature_dict.copy()
+            state['_message_replacement_parameter'] = module._parameters.get(
+                'message_replacement', _MISSING)
+            modules.append((module, state))
+
+        return parameters, modules
+
+    @staticmethod
+    def _restore_model_state(model_state):
+        parameters, modules = model_state
+        for parameter, requires_grad in parameters:
+            parameter.requires_grad = requires_grad
+
+        for module, state in modules:
+            for name in [
+                    'explain_message', 'message_scale', 'message_replacement',
+                    'latest_messages', 'latest_source_embeddings',
+                    'latest_target_embeddings', 'propagate'
+            ]:
+                value = state[name]
+                if value is _MISSING:
+                    module.__dict__.pop(name, None)
+                else:
+                    module.__dict__[name] = value
+
+            module._explain = state['_explain']
+            module._user_args = state['_user_args']
+            module.inspector._signature_dict = state['_signature_dict']
+            value = state['_message_replacement_parameter']
+            if value is _MISSING:
+                module._parameters.pop('message_replacement', None)
+            else:
+                module._parameters['message_replacement'] = value
 
     def _hard_concrete(
         self,
