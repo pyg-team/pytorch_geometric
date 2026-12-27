@@ -21,6 +21,9 @@ def test_gnn_cheatsheet():
 
     assert utils.supports_static_graphs('GCNConv')
     assert not utils.supports_static_graphs('GATConv')
+    assert not utils.supports_static_graphs('CuGraphSAGEConv')
+    assert not utils.supports_static_graphs('CuGraphGATConv')
+    assert not utils.supports_static_graphs('CuGraphRGCNConv')
 
     assert utils.supports_lazy_initialization('SAGEConv')
     assert not utils.supports_lazy_initialization('GatedGraphConv')
