@@ -354,6 +354,17 @@ class MyEdgeConv(MessagePassing):
         return edge_attr
 
 
+class MyEdgeUpdater(MessagePassing):
+    def __init__(self):
+        super().__init__()
+
+    def edge_updater(self, edge_index, size=None, **kwargs):
+        return super().edge_updater(edge_index, size=size, **kwargs)
+
+    def edge_update(self, x_j: Tensor, size_i: int) -> Tensor:
+        return x_j.new_tensor([size_i])
+
+
 def test_my_edge_conv():
     x = torch.randn(4, 16)
     edge_index = torch.tensor([[0, 1, 2, 3], [0, 0, 1, 1]])
@@ -371,6 +382,15 @@ def test_my_edge_conv():
     if torch_geometric.typing.WITH_TORCH_SPARSE:
         adj2 = SparseTensor.from_edge_index(edge_index, sparse_sizes=(4, 4))
         assert torch.allclose(conv(x, adj2.t()), out)
+
+
+def test_edge_updater_size():
+    edge_index = torch.tensor([[0, 1], [1, 2]])
+    x = torch.ones(2, 1)
+
+    out = MyEdgeUpdater().edge_updater(edge_index, size=(2, 5), x=x)
+
+    assert torch.equal(out, torch.tensor([5.]))
 
 
 num_pre_hook_calls = 0
