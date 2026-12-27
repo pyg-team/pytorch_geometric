@@ -92,6 +92,17 @@ def test_add_random_edge():
     assert is_undirected(out[0])
     assert is_undirected(out[1])
 
+    # Test an undirected graph where the requested sample count rounds to zero:
+    edge_index = torch.tensor([
+        [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4],
+        [1, 2, 3, 4, 0, 2, 3, 4, 0, 1, 4, 0, 1, 4, 0, 1, 2, 3],
+    ])
+    out = add_random_edge(edge_index, p=0.05, force_undirected=True,
+                          num_nodes=5)
+    assert out[0].equal(edge_index)
+    assert out[1].shape == (2, 0)
+    assert out[1].dtype == torch.long
+
     # Test for bipartite graph:
     seed_everything(7)
     edge_index = torch.tensor([[0, 1, 2, 3, 4, 5], [2, 3, 1, 4, 2, 1]])
