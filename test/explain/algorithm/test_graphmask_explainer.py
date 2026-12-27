@@ -263,9 +263,8 @@ def test_graph_mask_explainer_restores_model_state():
         after = model(x, edge_index)
 
     assert torch.equal(before, after)
-    assert [
-        parameter.requires_grad for parameter in model.parameters()
-    ] == requires_grad
+    assert [parameter.requires_grad
+            for parameter in model.parameters()] == requires_grad
     for module in (model.conv1, model.conv2):
         assert module.explain is None
         assert not hasattr(module, 'message_scale')

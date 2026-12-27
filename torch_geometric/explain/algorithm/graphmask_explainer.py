@@ -12,7 +12,6 @@ from torch_geometric.explain.algorithm import ExplainerAlgorithm
 from torch_geometric.explain.config import MaskType, ModelMode, ModelTaskLevel
 from torch_geometric.nn import MessagePassing
 
-
 _MISSING = object()
 
 
@@ -129,10 +128,11 @@ class GraphMaskExplainer(ExplainerAlgorithm):
             if self.model_config.task_level == ModelTaskLevel.node:
                 hard_node_mask, hard_edge_mask = self._get_hard_masks(
                     model, index, edge_index, num_nodes=x.size(0))
-            self._train_explainer(
-                model, x, edge_index, target=target, index=index, **kwargs)
-            node_mask = self._post_process_mask(
-                self.node_feat_mask, hard_node_mask, apply_sigmoid=True)
+            self._train_explainer(model, x, edge_index, target=target,
+                                  index=index, **kwargs)
+            node_mask = self._post_process_mask(self.node_feat_mask,
+                                                hard_node_mask,
+                                                apply_sigmoid=True)
             edge_mask = self._explain(model, index=index)
             edge_mask = edge_mask[:edge_index.size(1)]
 
