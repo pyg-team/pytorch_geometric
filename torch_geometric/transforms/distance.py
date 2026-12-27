@@ -47,7 +47,8 @@ class Distance(BaseTransform):
             max_val = float(dist.max()) if self.max is None else self.max
 
             length = self.interval[1] - self.interval[0]
-            dist = length * (dist / max_val) + self.interval[0]
+            safe_scale = max_val if max_val > 0 else 1.0
+            dist = length * (dist / safe_scale) + self.interval[0]
 
         if pseudo is not None and self.cat:
             pseudo = pseudo.view(-1, 1) if pseudo.dim() == 1 else pseudo

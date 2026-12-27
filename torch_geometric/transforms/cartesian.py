@@ -49,7 +49,8 @@ class Cartesian(BaseTransform):
 
             length = self.interval[1] - self.interval[0]
             center = (self.interval[0] + self.interval[1]) / 2
-            cart = length * cart / (2 * max_val) + center
+            safe_scale = 2 * max_val if max_val > 0 else 1.0
+            cart = length * cart / safe_scale + center
 
         if pseudo is not None and self.cat:
             pseudo = pseudo.view(-1, 1) if pseudo.dim() == 1 else pseudo
