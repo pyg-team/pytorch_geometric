@@ -25,6 +25,7 @@ from .pan_pool import PANPooling
 from .mem_pool import MemPooling
 from .voxel_grid import voxel_grid
 from .approx_knn import approx_knn, approx_knn_graph
+from ._periodic import _periodic_radius_graph
 
 
 def _batch_to_ptr(
@@ -275,6 +276,8 @@ def radius_graph(
     flow: str = 'source_to_target',
     num_workers: int = 1,
     batch_size: Optional[int] = None,
+    pbc: bool = False,
+    cell: OptTensor = None,
 ) -> Tensor:
     r"""Computes graph edges to all points within a given distance.
 
@@ -286,6 +289,19 @@ def radius_graph(
         x = torch.tensor([[-1.0, -1.0], [-1.0, 1.0], [1.0, -1.0], [1.0, 1.0]])
         batch = torch.tensor([0, 0, 0, 0])
         edge_index = radius_graph(x, r=1.5, batch=batch, loop=False)
+
+    With periodic boundaries, a pair is connected if its minimum-image
+    distance is below :obj:`r`, subject to :obj:`max_num_neighbors`. Each
+    pair occurs at most once per direction, even if several images are in
+    range. The number of images searched grows with the ratio of the
+    cutoff to the cell heights. Only connectivity is returned.
+    Subtracting the original coordinates along an edge does not in general
+    give the minimum-image displacement.
+
+    .. code-block:: python
+
+        x = torch.tensor([[0.1, 0., 0.], [9.9, 0., 0.]])
+        edge_index = radius_graph(x, r=0.3, pbc=True, cell=10 * torch.eye(3))
 
     Args:
         x (torch.Tensor): Node feature matrix
@@ -306,6 +322,13 @@ def radius_graph(
             lies on the GPU. (default: :obj:`1`)
         batch_size (int, optional): The number of examples :math:`B`.
             Automatically calculated if not given. (default: :obj:`None`)
+        pbc (bool, optional): Apply periodic boundary conditions along all
+            three lattice vectors. (default: :obj:`False`)
+        cell (torch.Tensor, optional): Invertible lattice matrix with lattice
+            vectors as rows, of shape :obj:`[3, 3]` (shared) or
+            :obj:`[B, 3, 3]` (one per example). Required for :obj:`pbc=True`,
+            with Cartesian positions :obj:`x` in the same units.
+            (default: :obj:`None`)
 
     :rtype: :class:`torch.Tensor`
 
@@ -328,8 +351,14 @@ def radius_graph(
 
     assert flow in ['source_to_target', 'target_to_source']
     ptr = _batch_to_ptr(batch, batch_size)
-    edge_index = torch.ops.pyg.radius(x, x, ptr, ptr, r, max_num_neighbors,
-                                      num_workers, not loop)
+    if pbc:
+        if cell is None:
+            raise ValueError("'cell' is required for periodic boundaries")
+        edge_index = _periodic_radius_graph(x, r, cell, batch, ptr, loop,
+                                            max_num_neighbors, num_workers)
+    else:
+        edge_index = torch.ops.pyg.radius(x, x, ptr, ptr, r, max_num_neighbors,
+                                          num_workers, not loop)
     return edge_index.flip([0]) if flow == 'source_to_target' else edge_index
 
 
