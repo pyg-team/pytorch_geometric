@@ -94,7 +94,7 @@ full = [
     "h5py",
     "matplotlib",
     "networkx",
-    "numba<0.60.0",
+    "numba",
     "opt_einsum",
     "pandas",
     # See https://github.com/pgmpy/pgmpy/issues/2360.
