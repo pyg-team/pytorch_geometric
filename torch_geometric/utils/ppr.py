@@ -34,7 +34,9 @@ def _get_ppr(  # pragma: no cover
         else:
             inode = target[inode_uint]
 
-        p = {inode: 0.0}
+        # Numba 0.60 cannot lower non-empty dict literals in a parallel loop.
+        p = {}
+        p[inode] = 0.0
         r = {}
         r[inode] = alpha
         q = [inode]
