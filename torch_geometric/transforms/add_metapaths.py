@@ -302,6 +302,10 @@ class AddRandomMetaPaths(BaseTransform):
         """Sample neighbors from :obj:`edge_index` for each node in
         :obj:`subset`.
         """
+        if edge_index.numel() == 0:
+            col = edge_index.new_zeros(subset.size())
+            return col, torch.zeros_like(subset, dtype=torch.bool)
+
         edge_index, _ = edge_index.sort_by('row')
         rowptr = edge_index.get_indptr()
         rowcount = rowptr.diff()[subset]
@@ -314,7 +318,7 @@ class AddRandomMetaPaths(BaseTransform):
         rand.mul_(rowcount.to(rand.dtype).view(-1, 1))
         rand = rand.to(torch.long)
         rand.add_(offset.view(-1, 1))
-        col = edge_index[1][rand].squeeze()
+        col = edge_index[1][rand].squeeze(-1)
         return col, mask
 
     def __repr__(self) -> str:
