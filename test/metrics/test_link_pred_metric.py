@@ -328,6 +328,25 @@ def test_metric_collection(num_src_nodes, num_dst_nodes, num_edges):
     metric_collection.reset()
 
 
+def test_metric_collection_intermediate_compute():
+    metrics = LinkPredMetricCollection([
+        LinkPredPrecision(k=1),
+        LinkPredRecall(k=1, weighted=True),
+    ])
+    edge_label_index = torch.tensor([[0, 0], [1, 2]])
+    edge_label_weight = torch.tensor([3., 1.])
+
+    metrics.update(torch.tensor([[1]]), edge_label_index, edge_label_weight)
+    out = metrics.compute()
+    assert out['LinkPredPrecision@1'] == 1.0
+    assert out['WeightedLinkPredRecall@1'] == 0.75
+
+    metrics.update(torch.tensor([[3]]), edge_label_index, edge_label_weight)
+    out = metrics.compute()
+    assert out['LinkPredPrecision@1'] == 0.5
+    assert out['WeightedLinkPredRecall@1'] == 0.375
+
+
 def test_empty_ground_truth():
     pred = torch.rand(10, 5)
     pred_index_mat = pred.argsort(dim=1)

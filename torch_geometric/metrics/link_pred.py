@@ -394,11 +394,16 @@ class LinkPredMetricCollection(torch.nn.ModuleDict):
             edge_label_weight=edge_label_weight,
         )
 
+        def update_metric(metric: LinkPredMetric) -> None:
+            metric._update(data)
+            if WITH_TORCHMETRICS:
+                # Sharing data bypasses the TorchMetrics update wrapper.
+                metric._computed = None
+                metric._update_count += 1
+
         for metric in self.values():
             if isinstance(metric, LinkPredMetric) and metric.weighted:
-                metric._update(data)
-                if WITH_TORCHMETRICS:
-                    metric._update_count += 1
+                update_metric(metric)
 
         data.edge_label_weight = None
         if hasattr(data, '_pred_rel_mat'):
@@ -410,9 +415,7 @@ class LinkPredMetricCollection(torch.nn.ModuleDict):
 
         for metric in self.values():
             if isinstance(metric, LinkPredMetric) and not metric.weighted:
-                metric._update(data)
-                if WITH_TORCHMETRICS:
-                    metric._update_count += 1
+                update_metric(metric)
 
         for metric in self.values():
             if not isinstance(metric, LinkPredMetric):
