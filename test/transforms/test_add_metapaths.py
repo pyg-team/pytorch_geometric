@@ -229,3 +229,21 @@ def test_add_random_metapaths() -> None:
     new_edge_types = [('a', 'metapath_0', 'c'), ('a', 'metapath_1', 'a')]
     assert meta2['metapath_0'].edge_index.size() == (2, 2)
     assert meta2['metapath_1'].edge_index.size() == (2, 3)
+
+
+def test_add_random_metapaths_single_walk() -> None:
+    data = generate_data()
+    data['a', 'p'].edge_index = tensor([[2], [2]])
+
+    transform = AddRandomMetaPaths([[('a', 'p'), ('p', 'c')]])
+    out = transform(data)
+    assert torch.equal(out['metapath_0'].edge_index, tensor([[2], [1]]))
+
+
+def test_add_random_metapaths_empty_relation() -> None:
+    data = generate_data()
+    data['p', 'c'].edge_index = torch.empty((2, 0), dtype=torch.long)
+
+    transform = AddRandomMetaPaths([[('a', 'p'), ('p', 'c')]])
+    out = transform(data)
+    assert out['metapath_0'].edge_index.size() == (2, 0)
