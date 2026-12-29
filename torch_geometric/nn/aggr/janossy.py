@@ -53,8 +53,8 @@ class JanossyAggregation(Aggregation):
             perm = torch.randperm(x.size(dim), device=x.device)
             group, order = index[perm].sort(stable=True)
             shuffled = x.index_select(dim, perm[order])
-            outs.append(self.aggr(shuffled, group, ptr, dim_size, dim,
-                                  **kwargs))
+            outs.append(
+                self.aggr(shuffled, group, ptr, dim_size, dim, **kwargs))
 
         return torch.stack(outs).mean(dim=0)
 
