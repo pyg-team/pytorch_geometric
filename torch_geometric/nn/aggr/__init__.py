@@ -14,6 +14,7 @@ from .basic import (
 from .quantile import MedianAggregation, QuantileAggregation
 from .lstm import LSTMAggregation
 from .gru import GRUAggregation
+from .janossy import JanossyAggregation
 from .set2set import Set2Set
 from .scaler import DegreeScalerAggregation
 from .equilibrium import EquilibriumAggregation
@@ -43,6 +44,7 @@ __all__ = classes = [
     'QuantileAggregation',
     'LSTMAggregation',
     'GRUAggregation',
+    'JanossyAggregation',
     'Set2Set',
     'DegreeScalerAggregation',
     'SortAggregation',
