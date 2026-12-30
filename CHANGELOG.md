@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Added `torch_geometric.contrib.nn.encoding.RelGTTokenizer` (multi-element tokenizer from RelGT) ([#10926](https://github.com/pyg-team/pytorch_geometric/pull/10926))
+- Added `torch_geometric.contrib.nn.encoding.SubgraphGNNPE` (subgraph GNN positional encoding with random node features from RelGT) ([#10926](https://github.com/pyg-team/pytorch_geometric/pull/10926))
 - Added `torch_geometric.contrib.nn.models.MGNAN` (M-GNAN, an extension of `GNAN` to multivariate shape functions) model plus an example ([#10371](https://github.com/pyg-team/pytorch_geometric/pull/10371))
 
 ### Changed
