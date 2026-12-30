@@ -3,7 +3,7 @@ from typing import Union
 import torch
 from torch import Tensor
 
-from torch_geometric.data import Data, HeteroData
+from torch_geometric.data import Batch, Data, HeteroData
 from torch_geometric.data.datapipes import functional_transform
 from torch_geometric.transforms import BaseTransform
 from torch_geometric.utils import to_undirected
@@ -61,9 +61,20 @@ class ToUndirected(BaseTransform):
                         inv_store[key] = value
 
             else:
+                slices = None
+                if (isinstance(data, Batch) and isinstance(data, Data)
+                        and 'ptr' in data and hasattr(data, '_slice_dict')
+                        and 'edge_index' in data._slice_dict):
+                    slices = data._slice_dict.copy()
+
                 keys, values = [], []
                 for key, value in store.items():
                     if key == 'edge_index':
+                        continue
+                    # Collation metadata can have the same length as the edges.
+                    if (slices is not None and key not in slices
+                            and (key == 'ptr' or key.endswith(
+                                ('_batch', '_ptr')))):
                         continue
 
                     if store.is_edge_attr(key):
@@ -75,5 +86,22 @@ class ToUndirected(BaseTransform):
 
                 for key, value in zip(keys, values):
                     store[key] = value
+
+                if slices is not None:
+                    # Coalescing sorts edges by source node, so node boundaries
+                    # locate the new edge slices even for graphs without edges.
+                    row = store.edge_index[0].contiguous()
+                    ptr = torch.searchsorted(row, data.ptr)
+                    edge_slices = ptr.to(slices['edge_index'].device)
+                    for key in ['edge_index', *keys]:
+                        if key not in slices:
+                            continue
+                        slices[key] = edge_slices
+                        batch_key, ptr_key = f'{key}_batch', f'{key}_ptr'
+                        if (batch_key in store and ptr_key in store
+                                and batch_key not in slices):
+                            store[batch_key] = data.batch[row]
+                            store[ptr_key] = ptr
+                    data._slice_dict = slices
 
         return data
