@@ -53,20 +53,17 @@ class LinkPredMetricData:
 
         # Flatten both prediction and ground-truth indices, and determine
         # overlaps afterwards via `torch.searchsorted`.
-        max_index = max(
-            self.pred_index_mat.max()
-            if self.pred_index_mat.numel() > 0 else 0,
-            self.edge_label_index[1].max()
-            if self.edge_label_index[1].numel() > 0 else 0,
-        ) + 1
-        arange = torch.arange(
-            start=0,
-            end=max_index * self.pred_index_mat.size(0),  # type: ignore
-            step=max_index,  # type: ignore
-            device=self.pred_index_mat.device,
-        ).view(-1, 1)
-        flat_pred_index = (self.pred_index_mat + arange).view(-1)
-        flat_label_index = max_index * self.edge_label_index[0]
+        max_index = self.edge_label_index[1].max()
+        if self.pred_index_mat.numel() > 0:
+            max_index = torch.maximum(max_index, self.pred_index_mat.max())
+
+        # The stride and row offsets can exceed int32 even if item IDs fit.
+        stride = max_index.long() + 1
+        offset = torch.arange(self.pred_index_mat.size(0),
+                              device=self.pred_index_mat.device)
+        offset = offset.view(-1, 1) * stride
+        flat_pred_index = (self.pred_index_mat + offset).view(-1)
+        flat_label_index = stride * self.edge_label_index[0].long()
         flat_label_index = flat_label_index + self.edge_label_index[1]
         flat_label_index, perm = flat_label_index.sort()
         edge_label_weight = self.edge_label_weight

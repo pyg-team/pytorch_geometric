@@ -67,6 +67,18 @@ def test_precision(num_src_nodes, num_dst_nodes, num_edges, batch_size, k):
     metric.reset()
 
 
+@pytest.mark.parametrize('dtype', [torch.int32, torch.int64])
+def test_precision_large_item_indices(dtype):
+    # Both item indices fit in int32, but the flattened second row does not.
+    item = torch.iinfo(torch.int32).max
+    pred_index_mat = torch.tensor([[0], [item]], dtype=dtype)
+    edge_label_index = torch.tensor([[0, 1], [0, item]], dtype=torch.int32)
+
+    metric = LinkPredPrecision(k=1)
+    metric.update(pred_index_mat, edge_label_index)
+    assert metric.compute() == 1.0
+
+
 def test_recall():
     pred_index_mat = torch.tensor([[1, 0], [1, 2], [0, 2]])
     edge_label_index = torch.tensor([[0, 0, 0, 2, 2], [0, 1, 2, 2, 1]])
