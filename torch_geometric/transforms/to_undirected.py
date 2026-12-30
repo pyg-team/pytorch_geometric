@@ -71,11 +71,17 @@ class ToUndirected(BaseTransform):
                 for key, value in store.items():
                     if key == 'edge_index':
                         continue
-                    # Collation metadata can have the same length as the edges.
-                    if (slices is not None and key not in slices
-                            and (key == 'ptr' or key.endswith(
-                                ('_batch', '_ptr')))):
-                        continue
+                    if slices is not None:
+                        # Collation metadata can have the same length as edges.
+                        meta = key == 'ptr' or key.endswith(('_batch', '_ptr'))
+                        if key not in slices and meta:
+                            continue
+                        # Edge attributes must match the edge count in each
+                        # graph, not just across the entire batch.
+                        bounds = slices.get(key)
+                        if (isinstance(bounds, Tensor) and
+                                not torch.equal(bounds, slices['edge_index'])):
+                            continue
 
                     if store.is_edge_attr(key):
                         keys.append(key)

@@ -59,6 +59,31 @@ def test_to_undirected_batch():
     assert out.edge_attr_ptr.tolist() == [0, 4, 4, 6]
 
 
+def test_to_undirected_batch_with_graph_targets():
+    # The total number of edges matches the number of graph labels, but the
+    # per-graph counts differ.
+    graphs = [
+        Data(
+            edge_index=torch.tensor([[0, 1], [1, 2]]),
+            edge_attr=torch.tensor([7., 8.]),
+            y=torch.tensor([17]),
+            num_nodes=3,
+        ),
+        Data(edge_index=torch.empty((2, 0), dtype=torch.long),
+             edge_attr=torch.empty(0), y=torch.tensor([23]), num_nodes=2),
+    ]
+    batch = Batch.from_data_list(graphs, follow_batch=['y'])
+    out = ToUndirected()(batch)
+
+    assert out.y.tolist() == [17, 23]
+    assert out.y_batch.tolist() == [0, 1]
+    assert out.y_ptr.tolist() == [0, 1, 2]
+    first, second = out.to_data_list()
+    assert first.y.item() == 17 and second.y.item() == 23
+    assert first.edge_attr.tolist() == [7., 7., 8., 8.]
+    assert second.edge_attr.numel() == 0
+
+
 def test_hetero_to_undirected():
     edge_index = torch.tensor([[2, 0], [3, 1]])
     edge_weight = torch.randn(edge_index.size(1))
