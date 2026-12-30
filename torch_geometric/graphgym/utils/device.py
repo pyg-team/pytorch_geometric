@@ -9,14 +9,13 @@ from torch_geometric.graphgym.config import cfg
 
 def get_gpu_memory_map():
     """Get the current GPU usage."""
-    if getattr(torch.version, "hip", None) is not None and torch.cuda.is_available():
+    if getattr(torch.version, "hip",
+               None) is not None and torch.cuda.is_available():
         # ROCm/HIP exposes AMD GPUs through torch.cuda; nvidia-smi is absent.
         return np.array([
             (total - free) // (1024 * 1024)
-            for free, total in (
-                torch.cuda.mem_get_info(i)
-                for i in range(torch.cuda.device_count())
-            )
+            for free, total in (torch.cuda.mem_get_info(i)
+                                for i in range(torch.cuda.device_count()))
         ])
     result = subprocess.check_output([
         'nvidia-smi', '--query-gpu=memory.used',
