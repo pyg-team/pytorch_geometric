@@ -135,6 +135,18 @@ def get_gpu_memory_from_nvidia_smi(  # pragma: no cover
 
         return medibyte_to_megabyte(out_device, digits)
 
+    if getattr(torch.version, "hip", None) is not None:
+        # ROCm/HIP exposes AMD GPUs through torch.cuda; nvidia-smi is absent.
+        num_gpus = torch.cuda.device_count()
+        if device < 0 or device >= num_gpus:
+            raise AttributeError(
+                f'GPU {device} not available (found {num_gpus} GPUs)')
+        free, total = torch.cuda.mem_get_info(device)
+        return (
+            medibyte_to_megabyte(free // (1024 * 1024), digits),
+            medibyte_to_megabyte((total - free) // (1024 * 1024), digits),
+        )
+
     CMD = 'nvidia-smi --query-gpu=memory.free --format=csv'
     free_out = parse_memory(sp.check_output(CMD.split()))
 
