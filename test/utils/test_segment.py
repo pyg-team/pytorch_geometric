@@ -81,6 +81,14 @@ def test_segment_logsumexp(device, without_extensions) -> None:
 
 
 if __name__ == '__main__':
+    # Insights on GPU (H100, forward + backward):
+    # * "mean": Prefer `torch._segment_reduce`.
+    # * "min" and "max": Prefer `pyg-lib`.
+    # * "sum": Both CSR implementations performed similarly.
+    #
+    # Insights on CPU (four threads, forward + backward):
+    # * `pyg-lib` was faster than native CSR for all four reductions.
+    # * `scatter(...)` was faster for "sum" and "mean" with indices.
     import argparse
 
     from torch_geometric.typing import WITH_SEGMENT_CSR, pyg_lib
