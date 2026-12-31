@@ -1,4 +1,5 @@
 import warnings
+from pathlib import Path
 from typing import Any, Dict, Optional
 
 import torch
@@ -72,5 +73,18 @@ def train(
         devices='auto' if not torch.cuda.is_available() else cfg.devices,
     )
 
-    trainer.fit(model, datamodule=datamodule)
+    ckpt_path = None
+    if cfg.train.auto_resume:
+        # Lightning uses epoch/step filenames instead of the integer filenames
+        # used by GraphGym's custom training loop.
+        checkpoints = Path(get_ckpt_dir()).glob('epoch=*-step=*.ckpt')
+        latest = max(
+            (path for path in checkpoints if path.is_file()),
+            key=lambda path: (path.stat().st_mtime_ns, path.name),
+            default=None,
+        )
+        if latest is not None:
+            ckpt_path = str(latest)
+
+    trainer.fit(model, datamodule=datamodule, ckpt_path=ckpt_path)
     trainer.test(model, datamodule=datamodule)
