@@ -86,6 +86,9 @@ def negative_sampling(
     if force_undirected:
         num_neg_samples = num_neg_samples // 2
 
+    if num_neg_samples == 0:
+        return edge_index.new_empty((2, 0))
+
     prob = 1. - idx.numel() / population  # Probability to sample a negative.
     sample_size = int(1.1 * num_neg_samples / prob)  # (Over)-sample size.
 
@@ -193,10 +196,11 @@ def batched_negative_sampling(
     else:
         src_batch, dst_batch = batch[0], batch[1]
 
-    split = degree(src_batch[edge_index[0]], dtype=torch.long).tolist()
+    num_src = degree(src_batch, dtype=torch.long)
+    split = degree(src_batch[edge_index[0]], num_nodes=num_src.numel(),
+                   dtype=torch.long).tolist()
     edge_indices = torch.split(edge_index, split, dim=1)
 
-    num_src = degree(src_batch, dtype=torch.long)
     cum_src = cumsum(num_src)[:-1]
 
     if isinstance(batch, Tensor):
