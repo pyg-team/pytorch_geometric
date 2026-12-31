@@ -128,6 +128,22 @@ def test_batched_negative_sampling_edgeless_graphs(method):
     assert sorted(neg.t().tolist()) == [[0, 0], [1, 2], [1, 3]]
 
 
+@pytest.mark.parametrize('method', ['sparse', 'dense'])
+def test_batched_negative_sampling_empty_node_types(method):
+    empty = torch.empty(0, dtype=torch.long)
+    short = torch.tensor([0, 0])
+    long = torch.tensor([0, 0, 1])
+    edge_index = torch.tensor([[0], [1]])
+    for batch in [(short, long), (long, short)]:
+        neg = batched_negative_sampling(edge_index, batch, 4, method)
+        assert sorted(neg.t().tolist()) == [[0, 0], [1, 0], [1, 1]]
+
+    for batch in [empty, (empty, short), (short, empty)]:
+        neg = batched_negative_sampling(edge_index[:, :0], batch, 4, method)
+        assert neg.size() == (2, 0)
+        assert neg.dtype == edge_index.dtype
+
+
 def test_batched_negative_sampling():
     edge_index = torch.as_tensor([[0, 0, 1, 2], [0, 1, 2, 3]])
     edge_index = torch.cat([edge_index, edge_index + 4], dim=1)
