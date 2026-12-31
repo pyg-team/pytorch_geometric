@@ -1,3 +1,4 @@
+import pytest
 import torch
 
 from torch_geometric.utils import (
@@ -105,6 +106,42 @@ def test_bipartite_negative_sampling():
                                        num_neg_samples=2)
     assert neg_edge_index.size(1) == 2
     assert is_negative(edge_index, neg_edge_index, (3, 4), bipartite=True)
+
+
+@pytest.mark.parametrize('method', ['sparse', 'dense'])
+def test_batched_negative_sampling_edgeless_graphs(method):
+    batch = torch.tensor([0, 0, 1, 1])
+    edge_index = torch.tensor([[0], [1]])
+
+    neg = batched_negative_sampling(edge_index, batch, 2, method)
+    assert sorted(neg.t().tolist()) == [[1, 0], [2, 3], [3, 2]]
+
+    empty = edge_index[:, :0]
+    neg = batched_negative_sampling(empty, batch, method=method)
+    assert neg.size() == (2, 0)
+    assert neg.dtype == edge_index.dtype
+    neg = batched_negative_sampling(empty, batch, 2, method)
+    assert sorted(neg.t().tolist()) == [[0, 1], [1, 0], [2, 3], [3, 2]]
+
+    src_batch = torch.tensor([0, 1])
+    neg = batched_negative_sampling(edge_index, (src_batch, batch), 2, method)
+    assert sorted(neg.t().tolist()) == [[0, 0], [1, 2], [1, 3]]
+
+
+@pytest.mark.parametrize('method', ['sparse', 'dense'])
+def test_batched_negative_sampling_empty_node_types(method):
+    empty = torch.empty(0, dtype=torch.long)
+    short = torch.tensor([0, 0])
+    long = torch.tensor([0, 0, 1])
+    edge_index = torch.tensor([[0], [1]])
+    for batch in [(short, long), (long, short)]:
+        neg = batched_negative_sampling(edge_index, batch, 4, method)
+        assert sorted(neg.t().tolist()) == [[0, 0], [1, 0], [1, 1]]
+
+    for batch in [empty, (empty, short), (short, empty)]:
+        neg = batched_negative_sampling(edge_index[:, :0], batch, 4, method)
+        assert neg.size() == (2, 0)
+        assert neg.dtype == edge_index.dtype
 
 
 def test_batched_negative_sampling():

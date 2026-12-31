@@ -86,6 +86,9 @@ def negative_sampling(
     if force_undirected:
         num_neg_samples = num_neg_samples // 2
 
+    if num_neg_samples == 0:
+        return edge_index.new_empty((2, 0))
+
     prob = 1. - idx.numel() / population  # Probability to sample a negative.
     sample_size = int(1.1 * num_neg_samples / prob)  # (Over)-sample size.
 
@@ -193,21 +196,24 @@ def batched_negative_sampling(
     else:
         src_batch, dst_batch = batch[0], batch[1]
 
-    split = degree(src_batch[edge_index[0]], dtype=torch.long).tolist()
-    edge_indices = torch.split(edge_index, split, dim=1)
+    if src_batch.numel() == 0 or dst_batch.numel() == 0:
+        return edge_index.new_empty((2, 0))
 
     num_src = degree(src_batch, dtype=torch.long)
-    cum_src = cumsum(num_src)[:-1]
-
     if isinstance(batch, Tensor):
         num_nodes = num_src.tolist()
-        ptr = cum_src
+        ptr = cumsum(num_src)[:-1]
     else:
         num_dst = degree(dst_batch, dtype=torch.long)
-        cum_dst = cumsum(num_dst)[:-1]
+        # Trailing graphs missing either node type cannot have any edges.
+        size = min(num_src.numel(), num_dst.numel())
+        counts = torch.stack([num_src[:size], num_dst[:size]], dim=1)
+        num_nodes = counts.tolist()
+        ptr = cumsum(counts)[:-1].unsqueeze(-1)
 
-        num_nodes = torch.stack([num_src, num_dst], dim=1).tolist()
-        ptr = torch.stack([cum_src, cum_dst], dim=1).unsqueeze(-1)
+    split = degree(src_batch[edge_index[0]], num_nodes=len(num_nodes),
+                   dtype=torch.long).tolist()
+    edge_indices = torch.split(edge_index, split, dim=1)
 
     neg_edge_indices = []
     for i, edge_index in enumerate(edge_indices):
