@@ -23,9 +23,9 @@ def test_attentional_aggregation(dim):
     out = aggr(x, index)
     assert out.size() == (3, channels) if dim == 2 else (2, 3, channels)
 
-    if (not torch_geometric.typing.WITH_TORCH_SCATTER
+    if (not torch_geometric.typing.WITH_SEGMENT_CSR
             and (dim == 3 or not torch_geometric.typing.WITH_PT20)):
-        with pytest.raises(ImportError, match="requires the 'torch-scatter'"):
+        with pytest.raises(ImportError, match=r"requires pyg-lib>=0\.11\.0"):
             aggr(x, ptr=ptr)
     else:
         assert torch.allclose(out, aggr(x, ptr=ptr))
