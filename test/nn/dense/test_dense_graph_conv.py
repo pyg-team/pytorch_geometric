@@ -87,3 +87,19 @@ def test_dense_graph_conv_with_broadcasting(aggr):
     assert conv(x, adj).size() == (batch_size, num_nodes, channels)
     mask = torch.tensor([1, 1, 1], dtype=torch.bool)
     assert conv(x, adj, mask).size() == (batch_size, num_nodes, channels)
+
+
+def test_dense_graph_conv_max_gradients():
+    conv = DenseGraphConv(2, 2, aggr='max')
+    x = torch.tensor([[[1., 3.], [1., 4.], [5., 6.]]], requires_grad=True)
+    adj = torch.tensor([[1., 1., 0.], [1., 0., 0.], [0., 0., 0.]])
+
+    # The first source wins the tie, and the last node has no neighbors.
+    neighbors = torch.stack(
+        [torch.stack([x[0, 0, 0], x[0, 1, 1]]), x[0, 0],
+         x.new_zeros(2)]).unsqueeze(0)
+    expected = conv.lin_rel(neighbors) + conv.lin_root(x)
+    out = conv(x, adj)
+    torch.testing.assert_close(out, expected)
+    torch.testing.assert_close(torch.autograd.grad(out.sum(), x),
+                               torch.autograd.grad(expected.sum(), x))

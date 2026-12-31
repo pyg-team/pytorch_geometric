@@ -50,7 +50,7 @@ class DenseGraphConv(torch.nn.Module):
         """
         x = x.unsqueeze(0) if x.dim() == 2 else x
         adj = adj.unsqueeze(0) if adj.dim() == 2 else adj
-        B, N, C = x.size()
+        B, N, _ = x.size()
 
         if self.aggr == 'add':
             out = torch.matmul(adj, x)
@@ -58,11 +58,11 @@ class DenseGraphConv(torch.nn.Module):
             out = torch.matmul(adj, x)
             out = out / adj.sum(dim=-1, keepdim=True).clamp_(min=1)
         elif self.aggr == 'max':
-            out = x.unsqueeze(-2).repeat(1, 1, N, 1)
-            adj = adj.unsqueeze(-1).expand(B, N, N, C)
-            out[adj == 0] = float('-inf')
+            mask_adj = (adj == 0).expand(B, N, N)
+            out = torch.where(mask_adj.unsqueeze(-1), float('-inf'),
+                              x.unsqueeze(-2))
             out = out.max(dim=-3)[0]
-            out[out == float('-inf')] = 0.
+            out.masked_fill_(out == float('-inf'), 0.)
         else:
             raise NotImplementedError
 
