@@ -5,6 +5,7 @@ from .basic_gnn import GCN, GraphSAGE, GIN, GAT, PNA, EdgeCNN
 from .jumping_knowledge import JumpingKnowledge, HeteroJumpingKnowledge
 from .meta import MetaLayer
 from .node2vec import Node2Vec
+from .attri2vec import Attri2Vec
 from .deep_graph_infomax import DeepGraphInfomax
 from .autoencoder import InnerProductDecoder, GAE, VGAE, ARGA, ARGVA
 from .signed_gcn import SignedGCN
@@ -50,6 +51,7 @@ __all__ = classes = [
     'HeteroJumpingKnowledge',
     'MetaLayer',
     'Node2Vec',
+    'Attri2Vec',
     'DeepGraphInfomax',
     'InnerProductDecoder',
     'GAE',
