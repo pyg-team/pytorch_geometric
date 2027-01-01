@@ -42,6 +42,15 @@ class Node2Vec(torch.nn.Module):
         num_nodes (int, optional): The number of nodes. (default: :obj:`None`)
         sparse (bool, optional): If set to :obj:`True`, gradients w.r.t. to the
             weight matrix will be sparse. (default: :obj:`False`)
+        negative_sampling_power (float, optional): The exponent
+            :math:`\alpha` applied to the node degree when drawing negative
+            nodes, *i.e.* :math:`P(v) \propto \deg(v)^{\alpha}`. Negative
+            nodes are drawn uniformly over all nodes if
+            :math:`\alpha \le 0` (the default), while :math:`\alpha = 0.75`
+            recovers the unigram noise distribution used by the original
+            Node2Vec and word2vec implementations. Isolated nodes carry zero
+            probability and are never sampled as negative nodes if
+            :math:`\alpha > 0`. (default: :obj:`0.0`)
     """
     def __init__(
         self,
@@ -55,6 +64,7 @@ class Node2Vec(torch.nn.Module):
         num_negative_samples: int = 1,
         num_nodes: Optional[int] = None,
         sparse: bool = False,
+        negative_sampling_power: float = 0.0,
     ):
         super().__init__()
 
@@ -78,11 +88,38 @@ class Node2Vec(torch.nn.Module):
         self.p = p
         self.q = q
         self.num_negative_samples = num_negative_samples
+        self.negative_sampling_power = negative_sampling_power
+        self.register_buffer('neg_cumsum', self._build_neg_cumsum(),
+                             persistent=False)
 
         self.embedding = Embedding(self.num_nodes, embedding_dim,
                                    sparse=sparse)
 
         self.reset_parameters()
+
+    def _build_neg_cumsum(self) -> Optional[Tensor]:
+        r"""Builds the cumulative noise distribution
+        :math:`P(v) \propto \deg(v)^{\alpha}` used to draw negative nodes,
+        where :math:`\alpha` denotes :obj:`negative_sampling_power`.
+        Returns :obj:`None` in case negative nodes are drawn uniformly.
+        """
+        if self.negative_sampling_power <= 0.0:
+            return None
+
+        # The out-degree of every node, extracted from the CSR representation:
+        deg = self.rowptr[1:] - self.rowptr[:-1]
+        probs = deg.to(torch.get_default_dtype()).pow(
+            self.negative_sampling_power)
+
+        total = probs.sum()
+        if float(total) > 0.0:
+            probs = probs / total
+        else:
+            # The graph does not contain a single edge, so fall back to
+            # uniform sampling to avoid a division by zero:
+            probs = torch.full_like(probs, 1.0 / self.num_nodes)
+
+        return probs.cumsum(dim=0)
 
     def reset_parameters(self):
         r"""Resets all learnable parameters of the module."""
@@ -113,8 +150,20 @@ class Node2Vec(torch.nn.Module):
     def neg_sample(self, batch: Tensor) -> Tensor:
         batch = batch.repeat(self.walks_per_node * self.num_negative_samples)
 
-        rw = torch.randint(self.num_nodes, (batch.size(0), self.walk_length),
-                           dtype=batch.dtype, device=batch.device)
+        size = (batch.size(0), self.walk_length)
+        cdf = self.neg_cumsum
+        if cdf is None:
+            rw = torch.randint(self.num_nodes, size, dtype=batch.dtype,
+                               device=batch.device)
+        else:
+            cdf = cdf.to(batch.device)
+            # Draw from the open interval (0, 1] so that nodes carrying zero
+            # probability (*e.g.* isolated nodes) are never returned:
+            prob = 1.0 - torch.rand(size, dtype=cdf.dtype, device=batch.device)
+            rw = torch.searchsorted(cdf.contiguous(), prob.flatten())
+            rw = rw.clamp_(max=self.num_nodes - 1).view(size)
+            rw = rw.to(batch.dtype)
+
         rw = torch.cat([batch.view(-1, 1), rw], dim=-1)
 
         walks = []
