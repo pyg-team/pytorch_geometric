@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - Fixed `TUDataset` download failing with an `SSLCertVerificationError` when the archive server serves an unverifiable certificate chain by downloading archives via `download_url`, which does not verify certificates ([#10316](https://github.com/pyg-team/pytorch_geometric/issues/10316))
+
 - Fixed `examples/llm/glem.py` to recover from the Google Drive quota page served instead of `giant_sagn_scr.pt`, to keep that file in `data/ogb/ext_preds/` outside the folder `ogb` deletes (an existing copy is read in place), and to raise a descriptive `RuntimeError` when the download still fails ([#10806](https://github.com/pyg-team/pytorch_geometric/pull/10806))
 
 - Fixed `HashTensor` string keys with `xxhash>=4.0` ([#10779](https://github.com/pyg-team/pytorch_geometric/pull/10779))
