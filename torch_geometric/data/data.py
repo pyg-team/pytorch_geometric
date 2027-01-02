@@ -728,6 +728,9 @@ class Data(BaseData, FeatureStore, GraphStore):
         Args:
             subset (LongTensor or BoolTensor): The nodes to keep.
         """
+        return self._subgraph(subset)[0]
+
+    def _subgraph(self, subset: Tensor) -> Tuple[Self, Tensor]:
         if 'edge_index' in self:
             edge_index, _, edge_mask = subgraph(
                 subset,
@@ -761,7 +764,7 @@ class Data(BaseData, FeatureStore, GraphStore):
                 cat_dim = self.__cat_dim__(key, value)
                 data[key] = select(value, edge_mask, dim=cat_dim)
 
-        return data
+        return data, edge_mask
 
     def edge_subgraph(self, subset: Tensor) -> Self:
         r"""Returns the induced subgraph given by the edge indices

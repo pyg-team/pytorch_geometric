@@ -608,3 +608,130 @@ def test_torch_nested_batch():
         batch.x.to_padded_tensor(0.0),
         expected.to_padded_tensor(0.0),
     )
+
+
+def test_batch_subgraph():
+    # https://github.com/pyg-team/pytorch_geometric/issues/8439
+    data = Data(x=torch.arange(4), keep=torch.tensor([True, False] * 2))
+    batch = Batch.from_data_list([data, data])
+    out = batch.subgraph(subset=batch.keep)
+    assert out.ptr.tolist() == [0, 2, 4]
+    assert out.batch.tolist() == [0, 0, 1, 1]
+    assert [g.x.tolist() for g in out.to_data_list()] == [[0, 2], [0, 2]]
+    assert batch.ptr.tolist() == [0, 4, 8]
+    assert torch.equal(batch[1].x, data.x)
+
+
+def test_batch_subgraph_with_edges():
+    edge_index = torch.tensor([[0, 1, 2], [1, 2, 0]])
+    data = Data(x=torch.arange(3), edge_index=edge_index, num_nodes=3,
+                edge_attr=torch.arange(3), name='a')
+    batch = Batch.from_data_list([data] * 3, follow_batch=['x', 'edge_attr'])
+    mask = torch.tensor(
+        [True, True, False, False, False, False, False, True, True])
+    out = batch.subgraph(mask)
+
+    assert out.num_graphs == 3
+    assert out.ptr.tolist() == out.x_ptr.tolist() == [0, 2, 2, 4]
+    assert out.batch.tolist() == out.x_batch.tolist() == [0, 0, 2, 2]
+    assert out.edge_attr_ptr.tolist() == [0, 1, 1, 2]
+    assert out.edge_attr_batch.tolist() == [0, 2]
+    for graph, subset in zip(out.to_data_list(), mask.chunk(3)):
+        expected = data.subgraph(subset)
+        assert graph.num_nodes == expected.num_nodes
+        assert torch.equal(graph.x, expected.x)
+        assert torch.equal(graph.edge_index, expected.edge_index)
+        assert torch.equal(graph.edge_attr, expected.edge_attr)
+        assert graph.name == expected.name
+    assert torch.equal(batch[2].edge_index, data.edge_index)
+    assert batch[2].num_nodes == 3
+
+    # Here the pointer vector has as many entries as there are nodes.
+    empty = out.subgraph(torch.zeros(4, dtype=torch.bool))
+    assert empty.ptr.tolist() == [0, 0, 0, 0]
+    assert [g.num_nodes for g in empty.to_data_list()] == [0, 0, 0]
+
+    out.x_ptr[1] = 0
+    assert out.ptr.tolist() == [0, 2, 2, 4]
+    assert out[2].edge_index.tolist() == [[0], [1]]
+
+
+def test_batch_subgraph_metadata():
+    data = Data(x=torch.arange(3), edge_index=torch.tensor([[0], [1]]),
+                y=torch.tensor(7), x_ptr=torch.tensor([10, 20]))
+    batch = Batch.from_data_list([data, data])
+    out = batch.subgraph(torch.tensor([True, False, True, True, True, False]))
+    assert 'x_batch' not in out
+    assert out.y.tolist() == [7, 7]
+    assert [g.x_ptr.tolist() for g in out.to_data_list()] == [[10, 20]] * 2
+
+    # Total lengths match, but only the edge slices match time.
+    batch = Batch.from_data_list([
+        Data(x=torch.arange(3), edge_index=torch.tensor([[0, 1], [1, 2]]),
+             time=torch.tensor([10, 20])),
+        Data(x=torch.arange(1), edge_index=torch.tensor([[0, 0], [0, 0]]),
+             time=torch.tensor([30, 40])),
+    ])
+    out = batch.subgraph(torch.tensor([True, True, False, True]))
+    assert [g.time.tolist() for g in out.to_data_list()] == [[10], [30, 40]]
+
+
+def test_batch_subgraph_without_edge_index():
+    # Edge attribute slices disambiguate node attributes named 'edge_*'.
+    batch = Batch.from_data_list([
+        Data(node_feat=torch.arange(3), edge_deg=torch.tensor([10, 20, 30]),
+             edge_attr=torch.tensor([1])),
+        Data(node_feat=torch.arange(1), edge_deg=torch.tensor([40]),
+             edge_attr=torch.tensor([2, 3, 4])),
+    ])
+    out = batch.subgraph(torch.tensor([True, False, True, True]))
+    graphs = out.to_data_list()
+    assert [g.edge_deg.tolist() for g in graphs] == [[10, 30], [40]]
+    assert [g.edge_attr.tolist() for g in graphs] == [[1], [2, 3, 4]]
+    assert [g.num_nodes for g in graphs] == [2, 1]
+    assert all('num_nodes' not in g for g in graphs)
+
+    # Without connectivity, preserve all edges even if lengths coincide.
+    data = Data(x=torch.arange(2), edge_attr=torch.tensor([10, 20]))
+    batch = Batch.from_data_list([data, data])
+    out = batch.subgraph(torch.tensor([True, False, True, False]))
+    assert [g.edge_attr.tolist() for g in out.to_data_list()] == [[10, 20]] * 2
+
+
+def test_batch_subgraph_custom_increment():
+    class MatrixIncData(Data):
+        def __inc__(self, key, value, *args):
+            if key == 'edge_index':
+                return torch.tensor([[self.num_nodes], [self.num_nodes]])
+            return super().__inc__(key, value, *args)
+
+    edge_index = torch.tensor([[0, 1], [1, 2]])
+    data = MatrixIncData(x=torch.arange(3), edge_index=edge_index)
+    batch = Batch.from_data_list([data, data])
+    out = batch.subgraph(torch.tensor([False, True, True, True, True, False]))
+    assert out[1].edge_index.tolist() == [[0], [1]]
+
+
+def test_batch_subgraph_after_transform():
+    data = Data(x=torch.arange(3), edge_attr=torch.arange(2), y=1)
+    batch = Batch.from_data_list([data, data])
+    mask = torch.tensor([True, False, True, True, True, True])
+    batch.y = torch.arange(6)
+    assert batch.subgraph(mask).y.tolist() == [0, 2, 3, 4, 5]
+
+    batch.edge_index = torch.tensor([[0, 1, 3, 4], [1, 2, 4, 5]])
+    assert batch.subgraph(mask).edge_attr.tolist() == [0, 1]
+
+
+def test_batch_subgraph_custom_access():
+    class ViewData(Data):
+        def __getitem__(self, key):
+            value = super().__getitem__(key)
+            return value + 1 if key == 'target' else value
+
+    data = ViewData(x=torch.arange(3), target=torch.tensor([3]), label=1)
+    batch = Batch.from_data_list([data, data], exclude_keys=['label'])
+    out = batch.subgraph(torch.ones(6, dtype=torch.bool))
+    assert out.target.tolist() == [3, 3]
+    assert out['target'].tolist() == [4, 4]
+    assert 'label' not in out
