@@ -1,7 +1,7 @@
 import os.path as osp
 from typing import Callable, List, Optional
 
-from torch_geometric.data import Data, InMemoryDataset
+from torch_geometric.data import Data, InMemoryDataset, download_url
 from torch_geometric.io import fs, read_tu_data
 
 
@@ -194,10 +194,25 @@ class TUDataset(InMemoryDataset):
 
     def download(self) -> None:
         url = self.cleaned_url if self.cleaned else self.url
-        fs.cp(f'{url}/{self.name}.zip', self.raw_dir, extract=True)
-        for filename in fs.ls(osp.join(self.raw_dir, self.name)):
-            fs.mv(filename, osp.join(self.raw_dir, osp.basename(filename)))
-        fs.rm(osp.join(self.raw_dir, self.name))
+        # `download_url` does not verify SSL certificates: the archive server
+        # may serve a certificate chain that fails verification (e.g. a
+        # self-signed certificate), which `fs.cp` (via aiohttp) rejects.
+        zip_path = osp.join(self.raw_dir, f'{self.name}.zip')
+        if fs.exists(zip_path):
+            # A leftover archive (e.g. from an earlier failed run) would make
+            # `download_url` skip the download and reuse the stale file.
+            fs.rm(zip_path)
+        try:
+            zip_path = download_url(f'{url}/{self.name}.zip', self.raw_dir)
+            fs.cp(zip_path, self.raw_dir, extract=True)
+            for filename in fs.ls(osp.join(self.raw_dir, self.name)):
+                fs.mv(filename, osp.join(self.raw_dir, osp.basename(filename)))
+        finally:
+            if fs.exists(zip_path):
+                fs.rm(zip_path)
+            inner_dir = osp.join(self.raw_dir, self.name)
+            if fs.exists(inner_dir):
+                fs.rm(inner_dir)
 
     def process(self) -> None:
         self.data, self.slices, sizes = read_tu_data(self.raw_dir, self.name)
