@@ -501,8 +501,15 @@ class LinkPredMAP(LinkPredMetric):
     Precision), considering the order of relevant items within the
     top-:math:`k`.
 
-    MAP @ :math:`k` can provide a more comprehensive view of ranking quality
-    than precision alone.
+    For each source node with :math:`R > 0` relevant items, sum the precision
+    at each relevant rank in the top-:math:`k` and divide by
+    :math:`\min(R, k)`. Here, :math:`R` includes relevant items outside the
+    top-:math:`k`. MAP averages these scores over source nodes with at least
+    one relevant item.
+
+    For example, if the only relevant items rank first and fifth, average
+    precision at 3 is :math:`1 / 2 = 0.5`. At 5, it is
+    :math:`(1 + 2 / 5) / 2 = 0.7`.
 
     Args:
         k (int): The number of top-:math:`k` predictions to evaluate against.

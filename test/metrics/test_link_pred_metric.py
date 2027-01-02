@@ -137,6 +137,16 @@ def test_map():
     metric.reset()
 
 
+@pytest.mark.parametrize('k,expected', [(1, 1.0), (3, 0.5), (5, 0.7)])
+def test_map_cutoff(k, expected):
+    pred_index_mat = torch.tensor([[0, 3, 2, 1, 4]])
+    edge_label_index = torch.tensor([[0, 0], [0, 4]])
+
+    metric = LinkPredMAP(k=k)
+    metric.update(pred_index_mat[:, :k], edge_label_index)
+    assert float(metric.compute()) == pytest.approx(expected)
+
+
 def test_ndcg():
     pred_index_mat = torch.tensor([[1, 0], [1, 2], [0, 2]])
     edge_label_index = torch.tensor([[0, 0, 0, 2, 2], [0, 1, 2, 2, 1]])
