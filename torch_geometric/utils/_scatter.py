@@ -193,10 +193,12 @@ def group_argsort(
     return_consecutive: bool = False,
     stable: bool = False,
 ) -> Tensor:
-    r"""Returns the indices that sort the tensor :obj:`src` along a given
-    dimension in ascending order by value.
-    In contrast to :meth:`torch.argsort`, sorting is performed in groups
-    according to the values in :obj:`index`.
+    r"""Returns the zero-based rank of each element of :obj:`src` within
+    its group, as defined by :obj:`index`.
+    The output at position :obj:`i` gives the position of :obj:`src[i]`
+    in its sorted group.
+    For a single group, apply :meth:`torch.argsort` to the ranks to
+    recover the sorting permutation.
 
     Args:
         src (torch.Tensor): The source tensor.
@@ -207,17 +209,22 @@ def group_argsort(
             (default: :obj:`None`)
         descending (bool, optional): Controls the sorting order (ascending or
             descending). (default: :obj:`False`)
-        return_consecutive (bool, optional): If set to :obj:`True`, will not
-            offset the output to start from :obj:`0` for each group.
+        return_consecutive (bool, optional): If set to :obj:`True`, ranks
+            continue across groups in increasing order of group ID.
             (default: :obj:`False`)
         stable (bool, optional): Controls the relative order of equivalent
             elements. (default: :obj:`False`)
 
     Example:
-        >>> src = torch.tensor([0, 1, 5, 4, 3, 2, 6, 7, 8])
-        >>> index = torch.tensor([0, 0, 1, 1, 1, 1, 2, 2, 2])
+        >>> src = torch.tensor([4, 1, 5, 3, 2])
+        >>> index = torch.tensor([0, 0, 1, 0, 1])
         >>> group_argsort(src, index)
-        tensor([0, 1, 3, 2, 1, 0, 0, 1, 2])
+        tensor([2, 0, 1, 1, 0])
+        >>> ranks = group_argsort(src, index, return_consecutive=True)
+        >>> ranks
+        tensor([2, 0, 4, 1, 3])
+        >>> src[ranks.argsort()]
+        tensor([1, 3, 4, 2, 5])
     """
     # Only implemented under certain conditions for now :(
     assert src.dim() == 1 and index.dim() == 1
