@@ -584,6 +584,80 @@ def test_torch_sparse_batch(layout):
     assert torch.equal(out[0], torch.cat([edge_index, edge_index + 3], 1))
     assert torch.equal(out[1], torch.cat([edge_attr, edge_attr], 0))
 
+    for example in [batch[0], batch[1], *batch.to_data_list()]:
+        assert example.x.size() == (3, 4)
+        assert example.x.layout in {torch.sparse_coo, torch.sparse_csr}
+        assert torch.equal(example.x.to_dense(), x_dense)
+
+        assert example.adj.size() == (3, 3)
+        assert example.adj.layout == layout
+        ex_edge_index, ex_edge_attr = to_edge_index(
+            example.adj.to_sparse(layout=torch.sparse_csr))
+        assert torch.equal(ex_edge_index, edge_index)
+        assert torch.equal(ex_edge_attr, edge_attr)
+
+
+@withPackage('torch>=2.0.0')
+@pytest.mark.parametrize('layout', [
+    torch.sparse_coo,
+    torch.sparse_csr,
+    torch.sparse_csc,
+])
+def test_torch_sparse_batch_separate_varied_and_hetero(layout):
+    ei1 = torch.tensor([[0, 1], [1, 2]])
+    ew1 = torch.tensor([1.0, 2.0])
+    adj1 = to_torch_sparse_tensor(ei1, ew1, size=3, layout=layout)
+    data1 = Data(x=torch.randn(3, 2).to_sparse(layout=layout), adj_t=adj1)
+
+    ei2 = torch.empty((2, 0), dtype=torch.long)
+    ew2 = torch.empty((0, ))
+    adj2 = to_torch_sparse_tensor(ei2, ew2, size=0, layout=layout)
+    data2 = Data(x=torch.empty((0, 2)).to_sparse(layout=layout), adj_t=adj2)
+
+    ei3 = torch.tensor([[0, 1], [1, 0]])
+    ew3 = torch.tensor([3.0, 4.0])
+    adj3 = to_torch_sparse_tensor(ei3, ew3, size=2, layout=layout)
+    data3 = Data(x=torch.randn(2, 2).to_sparse(layout=layout), adj_t=adj3)
+
+    batch = Batch.from_data_list([data1, data2, data3])
+    data_list = batch.to_data_list()
+    assert len(data_list) == 3
+
+    for orig, sep in zip([data1, data2, data3], data_list):
+        assert sep.x.size() == orig.x.size()
+        assert torch.equal(sep.x.to_dense(), orig.x.to_dense())
+        assert sep.adj_t.layout == layout
+        assert sep.adj_t.size() == orig.adj_t.size()
+        assert torch.equal(sep.adj_t.to_dense(), orig.adj_t.to_dense())
+
+    hd1 = HeteroData()
+    hd1['a'].x = torch.randn(3, 2)
+    hd1['b'].x = torch.randn(4, 2)
+    hd1['b', 'to',
+        'a'].adj_t = to_torch_sparse_tensor(torch.tensor([[0, 3], [1, 2]]),
+                                            torch.tensor([1.0, 2.0]),
+                                            size=(4, 3), layout=layout)
+
+    hd2 = HeteroData()
+    hd2['a'].x = torch.randn(2, 2)
+    hd2['b'].x = torch.randn(1, 2)
+    hd2['b', 'to',
+        'a'].adj_t = to_torch_sparse_tensor(torch.tensor([[0], [1]]),
+                                            torch.tensor([5.0]), size=(1, 2),
+                                            layout=layout)
+
+    hbatch = Batch.from_data_list([hd1, hd2])
+    hlist = hbatch.to_data_list()
+    assert len(hlist) == 2
+    for orig, sep in zip([hd1, hd2], hlist):
+        assert sep['b', 'to', 'a'].adj_t.layout == layout
+        assert sep['b', 'to', 'a'].adj_t.size() == orig['b', 'to',
+                                                        'a'].adj_t.size()
+        assert torch.equal(
+            sep['b', 'to', 'a'].adj_t.to_dense(),
+            orig['b', 'to', 'a'].adj_t.to_dense(),
+        )
+
 
 def test_torch_nested_batch():
     from torch.nested import nested_tensor

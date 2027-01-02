@@ -7,7 +7,7 @@ from torch_geometric import EdgeIndex, Index
 from torch_geometric.data.data import BaseData
 from torch_geometric.data.storage import BaseStorage
 from torch_geometric.typing import SparseTensor, TensorFrame
-from torch_geometric.utils import narrow
+from torch_geometric.utils import is_sparse, is_torch_sparse_tensor, narrow
 
 T = TypeVar('T')
 
@@ -67,7 +67,7 @@ def _separate(
     decrement: bool,
 ) -> Any:
 
-    if isinstance(values, Tensor):
+    if isinstance(values, Tensor) and not is_sparse(values):
         # Narrow a `torch.Tensor` based on `slices`.
         # NOTE: We need to take care of decrementing elements appropriately.
         key = str(key)
@@ -93,15 +93,18 @@ def _separate(
 
         return value
 
-    elif isinstance(values, SparseTensor) and decrement:
-        # Narrow a `SparseTensor` based on `slices`.
+    elif is_sparse(values) and decrement:
+        # Narrow a sparse tensor based on `slices`.
         # NOTE: `cat_dim` may return a tuple to allow for diagonal stacking.
         key = str(key)
         cat_dim = batch.__cat_dim__(key, values, store)
         cat_dims = (cat_dim, ) if isinstance(cat_dim, int) else cat_dim
         for i, dim in enumerate(cat_dims):
             start, end = int(slices[idx][i]), int(slices[idx + 1][i])
-            values = values.narrow(dim, start, end - start)
+            if is_torch_sparse_tensor(values):
+                values = narrow(values, dim, start, end - start)
+            else:
+                values = values.narrow(dim, start, end - start)
         return values
 
     elif isinstance(values, TensorFrame):
